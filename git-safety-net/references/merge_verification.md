@@ -743,8 +743,16 @@ Classify every exact artifact path recorded by this task before proposing cleanu
 | Payload status | Terminal action |
 |---|---|
 | Every ref, diff, copied byte, and metadata item is on the maintained survivor or proven intentionally superseded | Eligible for separately authorized retirement after stating that deletion removes this recovery route |
-| Any content exists only in the backup | Keep it; the artifact is still the delivery copy, not temporary residue |
+| Any content exists only in the backup | Keep its only recovery copy. Check separately whether the user requested delivery and where they can use the content. |
 | Any content is unresolved, or one artifact mixes cleared and unresolved payloads | Keep the whole artifact; do not let the cleared entries authorize deletion of the unresolved ones |
+
+For example, a retired branch may contain a useful study, an obsolete roadmap and a prototype.
+When the user asked to deliver valuable work on `main`, compare each item with the current project.
+Publish the missing study and its supporting evidence through the project's research index. Follow
+the link on the published `main` and open the report. Keep today's roadmap in force. If the product
+already supports the prototype's workflow, identify the live entry and the check that demonstrates
+it before marking the prototype superseded. An inventory-only request ends with those findings
+and the recovery location.
 
 Use the same evidence that cleared the source: trial-merge or the supersession ladder for refs;
 blob/path comparison for committed content; byte hashes or symlink targets for copied dirty and
