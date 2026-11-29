@@ -295,6 +295,7 @@ _LANDING_NEXT_STEPS = {
     "merge_tree_conflict": "Resolve the integration conflict and rerun checks on the resulting candidate.",
     "merge_tree_error": "Verify local Git objects and merge-tree support without changing HEAD or the worktree.",
     "checks_missing": "Verify required-check evidence for this PR; an empty read is not a pass.",
+    "checks_incomplete": "Check-run pages did not match the reported count; reread the exact commit.",
     "checks_pending": "Wait for the reported checks to reach a terminal state, then reread them once.",
     "checks_failed": "Inspect and repair the failed checks before another landing attempt.",
     "checks_cancelled": "Inspect the cancelled checks and obtain a fresh authorized run before landing.",
@@ -692,11 +693,51 @@ def _classify_commit_status(state):
     return "unknown"
 
 
-def _flatten_api_pages(result, step, attempts):
+def _flatten_api_pages(result, step, attempts, *, items_key=None):
     pages = _decode_landing_json(getattr(result, "stdout", ""), list, step, attempts)
-    if any(not isinstance(page, list) for page in pages):
+    if not pages:
         raise LandingHalt("unknown", "invalid_json", step=step, attempts=attempts)
-    return [row for page in pages for row in page]
+    if items_key is None:
+        if any(not isinstance(page, list) for page in pages):
+            raise LandingHalt("unknown", "invalid_json", step=step, attempts=attempts)
+        return [row for page in pages for row in page]
+    if any(not isinstance(page, dict) or not isinstance(page.get(items_key), list)
+           or type(page.get("total_count")) is not int or page["total_count"] < 0 for page in pages):
+        raise LandingHalt("unknown", "invalid_json", step=step, attempts=attempts)
+    rows = [row for page in pages for row in page[items_key]]
+    if any(not isinstance(row, dict) or type(row.get("id")) is not int or row["id"] <= 0 for row in rows):
+        raise LandingHalt("unknown", "invalid_json", step=step, attempts=attempts)
+    unique_ids = {row["id"] for row in rows}
+    if len(unique_ids) != len(rows) or any(page["total_count"] != len(rows) for page in pages):
+        raise LandingHalt("unknown", "checks_incomplete", step=step, attempts=attempts)
+    return rows
+
+
+def _commit_status_head(row, repo, host):
+    sha = row.get("sha")
+    if "url" not in row:
+        return sha.lower() if isinstance(sha, str) and re.fullmatch(r"[0-9a-fA-F]{40}", sha) else None
+    url = row["url"]
+    if not isinstance(url, str):
+        return None
+    try:
+        parsed = urlsplit(url)
+    except ValueError:
+        return None
+    host = host.casefold()
+    cloud_host = host == "github.com" or host.endswith(".ghe.com")
+    authority = f"api.{host}" if cloud_host else host
+    prefix = "" if cloud_host else "/api/v3"
+    if parsed.scheme != "https" or parsed.netloc.casefold() != authority or parsed.query or parsed.fragment:
+        return None
+    match = re.fullmatch(rf"{prefix}/repos/{re.escape(repo)}/statuses/([0-9a-f]{{40}})",
+                         parsed.path, re.IGNORECASE)
+    if not match:
+        return None
+    bound = match[1].lower()
+    if "sha" in row and (not isinstance(sha, str) or sha.lower() != bound):
+        return None
+    return bound
 
 
 def _read_landing_checks(receipt, repo, host, env, run, deadline_at, monotonic, sleep):
@@ -719,7 +760,8 @@ def _read_landing_checks(receipt, repo, host, env, run, deadline_at, monotonic, 
          f"repos/{repo}/commits/{head}/check-runs?per_page=100"],
         env, run, _CHECKS_READ_POLICY, deadline_at, monotonic, sleep, step,
         failure_reason="checks_unavailable")
-    check_runs = _flatten_api_pages(check_runs_result, step, check_runs_attempts)
+    check_runs = _flatten_api_pages(check_runs_result, step, check_runs_attempts,
+                                    items_key="check_runs")
     receipt["checks"]["sources"]["check_runs"] = len(check_runs)
     for row in check_runs:
         if (not isinstance(row, dict)
@@ -764,29 +806,35 @@ def _read_landing_checks(receipt, repo, host, env, run, deadline_at, monotonic, 
         failure_reason="checks_unavailable")
     statuses = _flatten_api_pages(statuses_result, step, statuses_attempts)
     receipt["checks"]["sources"]["statuses"] = len(statuses)
+    seen_contexts = set()
     for row in statuses:
+        status_head = _commit_status_head(row, repo, host) if isinstance(row, dict) else None
         if (not isinstance(row, dict)
-                or not {"context", "state", "sha", "target_url"} <= row.keys()
+                or not {"context", "state", "target_url"} <= row.keys()
                 or not isinstance(row["context"], str) or not row["context"]
                 or not isinstance(row["state"], str) or not row["state"]
-                or not isinstance(row["sha"], str)
-                or not re.fullmatch(r"[0-9a-fA-F]{40}", row["sha"])
+                or status_head is None
                 or (row["target_url"] is not None and not isinstance(row["target_url"], str))):
             _landing_stop(receipt, "unknown", "checks_invalid", step=step,
                           attempts=statuses_attempts)
-        if row["sha"].lower() != head:
+        if status_head != head:
             items.append({
                 "source": "statuses",
                 "name": row["context"],
                 "state": row["state"],
                 "bucket": "unknown",
-                "head": row["sha"].lower(),
+                "head": status_head,
                 "link": row["target_url"],
                 "classification": "unknown",
             })
             summary["unknown"] += 1
             _landing_stop(receipt, "unknown", "checks_head_mismatch", step=step,
                           attempts=statuses_attempts)
+        # GitHub returns newest statuses first, with case-insensitive contexts.
+        context = row["context"].casefold()
+        if context in seen_contexts:
+            continue
+        seen_contexts.add(context)
         classification = _classify_commit_status(row["state"])
         summary[classification] += 1
         items.append({
@@ -794,7 +842,7 @@ def _read_landing_checks(receipt, repo, host, env, run, deadline_at, monotonic, 
             "name": row["context"],
             "state": row["state"].casefold(),
             "bucket": classification,
-            "head": row["sha"].lower(),
+            "head": status_head,
             "link": row["target_url"],
             "classification": classification,
         })

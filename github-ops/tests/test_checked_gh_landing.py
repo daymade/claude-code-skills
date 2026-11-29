@@ -50,7 +50,7 @@ def pr_data(**overrides):
     return data
 
 
-def check_row(classification, head=HEAD):
+def check_row(classification, head=HEAD, *, name="required-test", check_id=1):
     runs = {
         "pass": ("completed", "success"),
         "pending": ("in_progress", None),
@@ -61,7 +61,8 @@ def check_row(classification, head=HEAD):
     }
     status, conclusion = runs[classification]
     return {
-        "name": "required-test",
+        "id": check_id,
+        "name": name,
         "status": status,
         "conclusion": conclusion,
         "head_sha": head,
@@ -115,7 +116,7 @@ class FakeRun:
         if command[:2] == ["gh", "api"] and "check-runs" in command[-1]:
             value = self._take(self.checks)
             if isinstance(value, list):
-                return result(json.dumps([value]))
+                return result(json.dumps([{"total_count": len(value), "check_runs": value}]))
             return value
         if command[:2] == ["gh", "api"] and command[-1].endswith("/statuses?per_page=100"):
             value = self._take(self.statuses)
@@ -324,6 +325,101 @@ class LandingPreflightTests(unittest.TestCase):
         self.assert_outcome(code, receipt, 2, "unknown", "checks_missing")
         self.assertEqual(receipt["checks_provenance"], "commit_scoped")
         self.assertEqual(receipt["checks"]["sources"], {"check_runs": 0, "statuses": 0})
+
+    def test_reads_all_check_run_pages_and_commit_statuses(self):
+        pages = [
+            {"total_count": 4, "check_runs": [check_row("pass", name="one", check_id=1),
+                                               check_row("pass", name="two", check_id=2)]},
+            {"total_count": 4, "check_runs": [check_row("pass", name="three", check_id=3),
+                                               check_row("pass", name="four", check_id=4)]},
+        ]
+        status = {"context": "legacy", "state": "success", "target_url": None,
+                  "url": f"https://api.github.com/repos/acme/widgets/statuses/{HEAD}"}
+        code, receipt = invoke(FakeRun(checks=[result(json.dumps(pages))], statuses=[[status]]))
+        self.assert_outcome(code, receipt, 0, "ready", "ready")
+        self.assertEqual(receipt["checks"]["sources"], {"check_runs": 4, "statuses": 1})
+        self.assertEqual([row["name"] for row in receipt["checks"]["items"]],
+                         ["one", "two", "three", "four", "legacy"])
+
+    def test_malformed_check_run_pages_fail_closed(self):
+        for page in ({}, {"check_runs": None}, [check_row("pass")],
+                     {"check_runs": [], "total_count": True}):
+            with self.subTest(page=page):
+                code, receipt = invoke(FakeRun(checks=[result(json.dumps([page]))]))
+                self.assert_outcome(code, receipt, 2, "unknown", "invalid_json")
+
+    def test_partial_check_run_pages_do_not_pass(self):
+        page = {"total_count": 4, "check_runs": [check_row("pass")]}
+        code, receipt = invoke(FakeRun(checks=[result(json.dumps([page]))]))
+        self.assert_outcome(code, receipt, 2, "unknown", "checks_incomplete")
+
+    def test_duplicate_check_run_ids_do_not_pair_an_incomplete_read_with_a_pass(self):
+        row = check_row("pass")
+        page = {"total_count": 2, "check_runs": [row]}
+        code, receipt = invoke(FakeRun(checks=[result(json.dumps([page, page]))]))
+        self.assert_outcome(code, receipt, 2, "unknown", "checks_incomplete")
+
+    def test_check_run_page_requires_valid_row_ids(self):
+        row = check_row("pass")
+        for malformed in ({key: value for key, value in row.items() if key != "id"},
+                          {**row, "id": False}):
+            page = {"total_count": 1, "check_runs": [malformed]}
+            code, receipt = invoke(FakeRun(checks=[result(json.dumps([page]))]))
+            self.assert_outcome(code, receipt, 2, "unknown", "invalid_json")
+
+    def test_missing_check_run_pages_do_not_pass_with_a_passing_status(self):
+        status = {"context": "legacy", "state": "success", "sha": HEAD, "target_url": None}
+        code, receipt = invoke(FakeRun(checks=[result("[]")], statuses=[[status]]))
+        self.assert_outcome(code, receipt, 2, "unknown", "invalid_json")
+
+    def test_status_url_binds_the_repository_and_commit(self):
+        paths = (
+            (f"https://api.github.com/repos/acme/widgets/statuses/{OTHER}", {}, "checks_head_mismatch"),
+            (f"https://api.github.com/repos/acme/other/statuses/{HEAD}", {}, "checks_invalid"),
+            (f"https://example.invalid/repos/acme/widgets/statuses/{HEAD}", {}, "checks_invalid"),
+            (f"https://api.github.com/repos/acme/widgets/statuses/{OTHER}", {"sha": HEAD}, "checks_invalid"),
+        )
+        for url, extra, reason in paths:
+            with self.subTest(url=url, extra=extra):
+                status = {"context": "legacy", "state": "success", "target_url": None, "url": url, **extra}
+                code, receipt = invoke(FakeRun(checks=[[]], statuses=[[status]]))
+                self.assert_outcome(code, receipt, 2, "unknown", reason)
+
+    def test_status_url_accepts_enterprise_api_origins(self):
+        for host, api_root in (
+            ("tenant.ghe.com", "https://api.tenant.ghe.com"),
+            ("github.example.net", "https://github.example.net/api/v3"),
+        ):
+            with self.subTest(host=host):
+                row = {"url": f"{api_root}/repos/acme/widgets/statuses/{HEAD}"}
+                self.assertEqual(checked._commit_status_head(row, "acme/widgets", host), HEAD)
+
+    def test_commit_status_classifies_only_the_latest_row_per_context(self):
+        status_url = f"https://api.github.com/repos/acme/widgets/statuses/{HEAD}"
+        outcomes = (
+            ("success", "pending", 0, "ready", "ready"),
+            ("success", "failure", 0, "ready", "ready"),
+            ("pending", "success", 4, "pending", "checks_pending"),
+            ("failure", "success", 3, "blocked", "checks_failed"),
+        )
+        for latest, previous, expected_code, status, reason in outcomes:
+            with self.subTest(latest=latest, previous=previous):
+                pages = [
+                    [{"context": "Legacy/CI", "state": latest, "target_url": None, "url": status_url}],
+                    [{"context": "legacy/ci", "state": previous, "target_url": None, "url": status_url}],
+                ]
+                code, receipt = invoke(FakeRun(checks=[[]], statuses=[result(json.dumps(pages))]))
+                self.assert_outcome(code, receipt, expected_code, status, reason)
+                self.assertEqual(receipt["checks"]["sources"]["statuses"], 2)
+                self.assertEqual([(row["name"], row["state"]) for row in receipt["checks"]["items"]],
+                                 [("Legacy/CI", latest)])
+
+    def test_old_status_with_the_same_context_must_bind_to_the_reviewed_commit(self):
+        current = {"context": "legacy", "state": "success", "target_url": None,
+                   "url": f"https://api.github.com/repos/acme/widgets/statuses/{HEAD}"}
+        wrong_commit = {**current, "url": f"https://api.github.com/repos/acme/widgets/statuses/{OTHER}"}
+        code, receipt = invoke(FakeRun(checks=[[]], statuses=[[current, wrong_commit]]))
+        self.assert_outcome(code, receipt, 2, "unknown", "checks_head_mismatch")
 
     def test_unknown_check_bucket_is_not_pass(self):
         fake = FakeRun(checks=[[check_row("unknown")]], statuses=[[]])

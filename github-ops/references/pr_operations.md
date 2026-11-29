@@ -421,10 +421,21 @@ mode is mutually exclusive with `--publication-preflight`,
 number, URL, open/non-draft state, base and head; `git merge-tree --write-tree`
 without touching HEAD or the worktree; commit-scoped check-runs and statuses for
 the exact reviewed head; and a final PR mergeability read. Check rows are bound
-by their own `head_sha`/`sha`, so an A→B→A PR-head window cannot transfer B's
+by their own `head_sha` or commit-status URL, so an A→B→A PR-head window cannot transfer B's
 check evidence to A; any mismatched row is `unknown/checks_head_mismatch`.
 The receipt records `checks_provenance=commit_scoped`. `skipping` is never a
 pass.
+
+GitHub groups each page of check runs under `check_runs` and returns each page
+of commit statuses as an array. Inconsistent check-run counts or repeated
+check-run IDs report `unknown/checks_incomplete`. For commit statuses, the
+receipt counts all retrieved rows in `sources` and classifies the newest row
+for each case-insensitive context.
+
+If both sources return zero rows, the receipt
+reports `unknown/checks_missing`. Run the [publication preflight](#basic-pr-creation)
+to read active rules and legacy branch protection before deciding whether
+required checks are absent or still expected.
 
 Git child processes set `GIT_NO_REPLACE_OBJECTS=1`, so repository `refs/replace/*`
 cannot silently change the local merge-tree object graph. Local Git version,
