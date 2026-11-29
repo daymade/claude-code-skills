@@ -142,7 +142,7 @@ List every object rather than reporting category totals:
 
 | Image ID | Repository:tag | Engine size evidence | Host physical release estimate | Referenced by running containers | Referenced by stopped containers | Decision |
 |---|---|---|---|---|---|---|
-| <id> | <repo:tag> | <SIZE / SHARED / UNIQUE from `docker system df -v`> | <unknown or defensible upper bound> | <names/none> | <names/none> | <preserve/confirm exact removal> |
+| <id> | <repo:tag> | <Size / SharedSize / UniqueSize from the Step 2A projection, or unknown> | <unknown or defensible upper bound> | <names/none> | <names/none> | <preserve/confirm exact removal> |
 
 ### Containers
 
