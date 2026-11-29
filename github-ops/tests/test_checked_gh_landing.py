@@ -50,7 +50,7 @@ def pr_data(**overrides):
     return data
 
 
-def check_row(classification, head=HEAD):
+def check_row(classification, head=HEAD, *, name="required-test"):
     runs = {
         "pass": ("completed", "success"),
         "pending": ("in_progress", None),
@@ -61,7 +61,7 @@ def check_row(classification, head=HEAD):
     }
     status, conclusion = runs[classification]
     return {
-        "name": "required-test",
+        "name": name,
         "status": status,
         "conclusion": conclusion,
         "head_sha": head,
@@ -115,7 +115,7 @@ class FakeRun:
         if command[:2] == ["gh", "api"] and "check-runs" in command[-1]:
             value = self._take(self.checks)
             if isinstance(value, list):
-                return result(json.dumps([value]))
+                return result(json.dumps([{"total_count": len(value), "check_runs": value}]))
             return value
         if command[:2] == ["gh", "api"] and command[-1].endswith("/statuses?per_page=100"):
             value = self._take(self.statuses)
@@ -324,6 +324,26 @@ class LandingPreflightTests(unittest.TestCase):
         self.assert_outcome(code, receipt, 2, "unknown", "checks_missing")
         self.assertEqual(receipt["checks_provenance"], "commit_scoped")
         self.assertEqual(receipt["checks"]["sources"], {"check_runs": 0, "statuses": 0})
+
+    def test_reads_all_check_run_pages_and_commit_statuses(self):
+        pages = [
+            {"total_count": 4, "check_runs": [check_row("pass", name="one"),
+                                               check_row("pass", name="two")]},
+            {"total_count": 4, "check_runs": [check_row("pass", name="three"),
+                                               check_row("pass", name="four")]},
+        ]
+        status = {"context": "legacy", "state": "success", "sha": HEAD, "target_url": None}
+        code, receipt = invoke(FakeRun(checks=[result(json.dumps(pages))], statuses=[[status]]))
+        self.assert_outcome(code, receipt, 0, "ready", "ready")
+        self.assertEqual(receipt["checks"]["sources"], {"check_runs": 4, "statuses": 1})
+        self.assertEqual([row["name"] for row in receipt["checks"]["items"]],
+                         ["one", "two", "three", "four", "legacy"])
+
+    def test_malformed_check_run_pages_fail_closed(self):
+        for page in ({}, {"check_runs": None}, [check_row("pass")]):
+            with self.subTest(page=page):
+                code, receipt = invoke(FakeRun(checks=[result(json.dumps([page]))]))
+                self.assert_outcome(code, receipt, 2, "unknown", "invalid_json")
 
     def test_unknown_check_bucket_is_not_pass(self):
         fake = FakeRun(checks=[[check_row("unknown")]], statuses=[[]])

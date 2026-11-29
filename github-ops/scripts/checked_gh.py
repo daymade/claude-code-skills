@@ -692,8 +692,10 @@ def _classify_commit_status(state):
     return "unknown"
 
 
-def _flatten_api_pages(result, step, attempts):
+def _flatten_api_pages(result, step, attempts, *, items_key=None):
     pages = _decode_landing_json(getattr(result, "stdout", ""), list, step, attempts)
+    if items_key is not None:
+        pages = [page.get(items_key) if isinstance(page, dict) else None for page in pages]
     if any(not isinstance(page, list) for page in pages):
         raise LandingHalt("unknown", "invalid_json", step=step, attempts=attempts)
     return [row for page in pages for row in page]
@@ -719,7 +721,8 @@ def _read_landing_checks(receipt, repo, host, env, run, deadline_at, monotonic, 
          f"repos/{repo}/commits/{head}/check-runs?per_page=100"],
         env, run, _CHECKS_READ_POLICY, deadline_at, monotonic, sleep, step,
         failure_reason="checks_unavailable")
-    check_runs = _flatten_api_pages(check_runs_result, step, check_runs_attempts)
+    check_runs = _flatten_api_pages(check_runs_result, step, check_runs_attempts,
+                                    items_key="check_runs")
     receipt["checks"]["sources"]["check_runs"] = len(check_runs)
     for row in check_runs:
         if (not isinstance(row, dict)

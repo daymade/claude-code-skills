@@ -426,6 +426,11 @@ check evidence to A; any mismatched row is `unknown/checks_head_mismatch`.
 The receipt records `checks_provenance=commit_scoped`. `skipping` is never a
 pass.
 
+GitHub groups each page of check runs under `check_runs` and returns each page
+of commit statuses as an array. If both sources return zero rows, the receipt
+reports `unknown/checks_missing`. Read the [live publication policy](#coordinate-publication-before-expensive-checks)
+before deciding whether required checks are absent or still expected.
+
 Git child processes set `GIT_NO_REPLACE_OBJECTS=1`, so repository `refs/replace/*`
 cannot silently change the local merge-tree object graph. Local Git version,
 attributes/drivers, partial or shallow state can still differ from GitHub's
