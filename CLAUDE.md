@@ -648,8 +648,8 @@ Context-veto CLI regressions live in
 ### Feishu User Login Recovery
 
 When the version-matched identity guide requires restoring an authorized user
-login, enter [authorization recovery](lark-cli-router/references/auth-recovery.md).
-Keep device-flow commands, continuation and account/result verification there.
+login, or the user has just completed consent and the original read needs to
+resume, enter [authorization recovery](lark-cli-router/references/auth-recovery.md).
 For authorized bulk page- or minute-permission updates, cross-tenant grants,
 export/copy settings, or interrupted permission batches, enter
 [permission-batch recovery](lark-cli-router/references/permission-batch-recovery.md)
