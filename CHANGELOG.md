@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **git-safety-net** (`git-safety-net` v1.31.1 → v1.31.2). Clarify when to keep the only recovery copy and how to verify delivery of a useful report from a retired branch that also held superseded work.
+
 - **git-safety-net** (`git-safety-net` v1.31.0 → v1.31.1): Explicitly prohibit using a single/blanket offline backup archive (`git bundle` + `.diff` + copied untracked files) to sweep-delete unreviewed branches or dirty worktrees as closeout; require four-way per-item content disposition (`LAND` / `SUPERSEDED` / `DISCARD` / `KEEP`) in `SKILL.md` Outcome contract & Mode E, align `references/merge_verification.md` and `references/recovery_playbook.md` so already-merged/superseded items retire without an archive graveyard and external exports stay limited to short-lived single-target rollback guards or explicit user export requests, and add eval #13.
 - **local-codex** (`daymade-codex` v2.4.25 → v2.4.26). Check managed workers for CLI version and model parity after verifying the local controller, including when it already runs the target release.
 - **read-codex-history** (`daymade-claude-code` v5.3.20 → v5.3.21). Attribute interrupted terminals before lookup, reconcile already-reopened IDs, and route an authorized Ghostty reopen by destination.
