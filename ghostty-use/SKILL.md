@@ -1,12 +1,12 @@
 ---
 name: ghostty-use
 description: >-
-  Snapshots local Codex/Claude/agy CLI sessions across terminals and restores IDs
-  in Ghostty after reboot (保存会话/重启前备份/恢复窗口), audits survivors, and makes change-only
-  automatic backups (定期增量快照). Handles unmanaged Codex account switches
-  (额度耗尽换号); Minions native_runtime uses Account Manager. Supports background
-  /compact and targeted Ghostty terminal input (批量压缩 Ghostty 会话). Not --resume help,
-  screenshots or tmux.
+  Backs up local Codex/Claude/agy sessions across terminals, restores IDs in Ghostty after reboot,
+  and locates open recovered tabs (保存会话/重启前备份/恢复窗口/会话找不到).
+  Audits survivors and makes automatic change-only backups (定期增量快照). Switches unmanaged
+  Codex accounts (额度耗尽换号); Minions native_runtime uses Account Manager.
+  Runs targeted Ghostty input and background /compact (批量压缩 Ghostty 会话).
+  Not --resume help, screenshots or tmux.
 ---
 
 # ghostty-use
@@ -56,6 +56,7 @@ Record the original terminal owner separately from the destination layout.
 | Quitting for an update / reboot ("重启前保存会话") | `snapshot` |
 | Periodic backup, save only changes ("定期增量快照") | Read automatic-snapshots.md, then `ghostty_watch.py install --apply` |
 | Rebooted, want tabs back ("恢复之前的窗口") | Inspect snapshot coverage first. If absent, outdated or partial (unresolved TUIs or retained-unverified rows), follow [candidate selection](references/session_liveness.md#select-recovery-candidates-by-a-time-window) before reconstructing the selected manifest and restoring it |
+| "I can't find the restored sessions" / "我看不到这些会话" | [Locate the existing Ghostty tabs](references/restore_mechanics.md#locate-already-open-recovered-tabs) and identify their windows before considering another restore |
 | "Was anything lost?" / suspicion after restore | `check`; when coverage is partial, follow [candidate selection](references/session_liveness.md#select-recovery-candidates-by-a-time-window) before claiming the set is complete |
 | Snapshot looks too large, or "which sessions were active after <time>?" | Follow [time-window selection](references/session_liveness.md#select-recovery-candidates-by-a-time-window) before choosing a restore set |
 | One specific session to bring back | `restore --only <id-prefix>` |
@@ -295,6 +296,7 @@ user-local data outside the skill bundle; no default mapping ships.
 | Symptom | Cause / fix |
 |---|---|
 | `restore` reports `NOT OBSERVED` | reconcile the current wanted set first; retry only still-wanted IDs, excluding intentional closures |
+| Recovered sessions are hard to find in Ghostty | [Locate their current windows and tabs](references/restore_mechanics.md#locate-already-open-recovered-tabs) |
 | `no-artifact` on a Codex session | the verified indexed session has no usable rollout; resume remains best-effort |
 | `unknown` Codex liveness | reader/index unavailable or identity ambiguous; resolve the dependency/store instead of choosing the first filename match |
 | `dead-channel` sessions restored anyway | expected: history reopens, session stops at `/login`; re-auth or switch provider |
