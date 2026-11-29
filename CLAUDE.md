@@ -1000,6 +1000,9 @@ For a failed fast-forward, a partly synchronized checkout, or a shared-checkout 
 [guarded checkout recovery procedure](git-safety-net/references/prevention_practices.md#guarded-checkout-recovery).
 For local snapshot failures involving an index lock or commit-hook refusal, use its
 [snapshot recovery procedure](git-safety-net/references/recovery_playbook.md#blocked-local-snapshots).
+When a tracked file is absent from the worktree, use its
+[unmaterialized LFS triage](git-safety-net/references/recovery_playbook.md#a-missing-working-tree-file-may-be-an-unmaterialized-lfs-object)
+before reporting loss; the procedure owns carrier enumeration and the local-versus-remote conclusion boundary.
 For Tibo's application retry and acceptance, follow
 [the forecast journal owner](tibo-reset-codex/references/forecast-feedback.md#快照诊断与显式恢复).
 For inherited upload restrictions, source paths hidden by ignore rules, or selected/delegated
