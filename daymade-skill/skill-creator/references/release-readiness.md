@@ -176,6 +176,31 @@ includes `$REPO_ROOT/scripts/git-mainline-guard.mjs`,
 dispatcher and the Skill Creator scripts used by the release checker. Treat this
 list as a current observation, not a substitute for reading the live hook imports.
 
+### Preflight the local installation target
+
+When the authorized result includes local availability, check the actual
+consumer entry before preparing the release candidate. For a source-backed
+entry, resolve it to the canonical checkout using
+[`source_contract`](source-location-and-activation.md), then record the
+checkout serving the entry and its state. Use that checkout, not the release
+worktree, for these read-only commands:
+
+```bash
+python3 "<skill-creator>/scripts/source_contract.py" audit "<canonical Skill directory>" \
+  --repo "<canonical checkout>" --install-path "<actual installed entry>"
+git --no-optional-locks -C "<checkout serving the installed entry>" symbolic-ref --quiet --short HEAD
+git --no-optional-locks -C "<checkout serving the installed entry>" rev-parse HEAD
+git --no-optional-locks -C "<checkout serving the installed entry>" status --porcelain=v1 --untracked-files=all
+```
+
+A symbolic-ref exit of 1 with a readable HEAD indicates a detached checkout. A feature
+branch or changes in the adoption scope require an ownership check before
+planning local adoption, even if the release worktree is clean. Use the source
+owner's adoption route for shared work. For a versioned cache, record the
+actual active cache path and version and use its owner's normal update path.
+An unresolved local handoff can remain pending while independently authorized
+publication proceeds. Repeat the consumer check after publication.
+
 ### Post-publication local adoption
 
 Run this gate only after the reviewed candidate is reachable at the published ref
