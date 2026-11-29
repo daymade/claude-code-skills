@@ -171,6 +171,9 @@ and recovery checks on the original SID.
 For a local Codex upgrade, follow
 [the coordinated CLI and App Server upgrade](references/shared-daemon-maintenance.md#upgrade-the-cli-and-shared-app-server-together).
 
+After local verification, apply the [fleet parity check](references/shared-daemon-maintenance.md#verify-managed-fleet-parity)
+before closing the upgrade.
+
 For native automatic-update eligibility, an authorized shared-daemon restart
 or package replacement, or fault recovery when Codex hooks or spawns fail with
 `Too many open files`, read
