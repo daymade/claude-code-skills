@@ -129,6 +129,17 @@ is loading. This procedure adds native observation, not a new script readiness c
 Do not send prompts, resume the old business task or make model requests just to
 test an open-only restoration.
 
+If the requested layout is one session per Tab, match each session to a distinct
+native Ghostty Tab in the requested window. Read back the Tab group and its
+terminal TTYs. With an authorized input surface, test wheel scrolling in each
+affected window and each distinct terminal setup, such as a direct TUI and a
+tmux-backed fullscreen TUI. Start at the live end of an idle conversation with
+enough history to scroll. Scroll up and back down over the conversation body.
+Check that an earlier part of the transcript comes into view, the composer text
+stays the same, and the view returns to its starting position. If the wheel
+cycles earlier inputs, leaves the transcript still, or cannot be tested, report
+the interaction failure or gap before declaring the restore ready to use.
+
 For a complete no-foreground GUI pass, keep this acceptance separate from the
 paste-based restore and run a bounded traversal:
 
