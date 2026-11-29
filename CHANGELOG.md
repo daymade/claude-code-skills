@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **read-codex-history** (`daymade-claude-code` v5.3.20 → v5.3.21). Attribute interrupted terminals before lookup, reconcile already-reopened IDs, and route an authorized Ghostty reopen by destination.
+- **ghostty-use** (`ghostty-use` v1.17.2 → v1.17.3). Correlate remote-client exits with local terminal and exact session evidence. Verify native Tab layout and that wheel scrolling moves the transcript while preserving composer text.
 - **local-codex** (`daymade-codex` v2.4.24 → v2.4.25): Document exact-release standalone CLI and shared App Server prerelease upgrades and avoid duplicate SQLite integrity scans during diagnostics.
 - **skill-creator** (`daymade-skill` v1.84.7 → v1.84.8). Generate release review templates that require a recorded passing verdict before attestation, and document the three paths to assign for a public Skill release.
 - **frontend-visual-qa** (`frontend-visual-qa` v1.22.11 → v1.22.12): Add remote Electron CDP capture over loopback `--remote-debugging-port` (with multi-window URL target filtering and macOS Cocoa `-AppleLanguages` locale checks) to `references/journey-and-page-contracts.md`, and add the fixed-width dialog/onboarding lengthened-copy horizontal overflow trap (`minmax(0, 1fr)` + `white-space: normal`) to `references/interaction-complexity-and-motion.md`.

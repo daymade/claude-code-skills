@@ -55,6 +55,9 @@ candidate.
    If no activity cutoff was requested, use the recovery context to bound lookup,
    not to declare older tabs closed. Inspect known snapshot/retained IDs separately
    from time-window additions; early last activity does not exclude those IDs.
+   For a remote-access client restart, apply the
+   [host and interruption checks](https://github.com/daymade/claude-code-skills/blob/main/daymade-claude-code/read-codex-history/references/terminal-session-recovery.md#bind-the-affected-surface)
+   before querying history.
 2. Report automatic backup coverage separately: recorded IDs, identified at
    capture, retained-unverified IDs, and unresolved TUIs. A retained row is neither
    confirmed live nor confirmed closed. Use the
@@ -93,6 +96,9 @@ candidate.
    membership evidence. Separate past-snapshot rows from additional verified
    terminal-origin candidates: terminal origin does not prove Ghostty membership
    or that the tab remained open at shutdown. Do not infer either from a matching cwd.
+   After a remote-client restart,
+   [correlate the interrupted set and exclude live IDs](https://github.com/daymade/claude-code-skills/blob/main/daymade-claude-code/read-codex-history/references/terminal-session-recovery.md#correlate-the-interrupted-set)
+   before freezing the restore manifest.
 7. Once the user selects the wanted IDs, freeze that exact set with the existing
    `reconstruct --only ... --out ...` route and carry the same manifest through
    preview, restore and reconciliation. Keep the original snapshot unchanged.

@@ -12,6 +12,10 @@ directory” from the current environment; do not replace a home directory with
 the filesystem root. Ask only for facts the host cannot reveal. While an answer
 is pending, inspect the known directory's index rather than assuming an emulator.
 
+After a remote-access client restarts, use process ancestry, terminal TTYs and
+multiplexer sockets to establish which machine and process hosted the terminal.
+Use the client's exit and relaunch times to anchor the interruption.
+
 Use Ghostty snapshots only after establishing that Ghostty hosted the affected
 terminal. Treat an estimated count as a recollection, not a filter or an identity
 test: a snapshot with a similar count can describe unrelated work.
@@ -45,6 +49,15 @@ exact reader's original-input and lineage evidence to identify the work. A nativ
 host's read-thread tool can supply the original messages when its contract covers
 that identity; do not require that host-specific tool on other installations.
 
+## Correlate the interrupted set
+
+When timestamped shell execution records such as Atuin are available on the
+affected machine, correlate CLI launch and exit times with indexed session
+timestamps, cwd and verified IDs. Coincident exits can corroborate membership
+alongside the other evidence. Keep ambiguous matches unverified. Reconcile the
+IDs with live terminal processes and exclude already-reopened sessions from the
+missing set before handing it to a restore workflow.
+
 When an earlier recovery is mentioned, first inspect the same directory's indexed
 titles and verify the selected old conversation. Read its actual method and
 outcome before calling it a successful precedent. Keep partial recovery partial.
@@ -65,8 +78,12 @@ For each candidate, provide its task summary, full ID, last relevant time and:
 | Was it one of the lost terminals? | Recorded terminal/client-to-session binding or the user's identification | Directory, recency and matching counts alone do not establish this |
 | Is it running or restored? | Current identity-bound runtime evidence; after authorized reopening, reconciliation at the consuming terminal | `notLoaded`, a missing argv ID or an unheld writer lock alone does not prove all execution stopped |
 
-State the identified records and the remaining attribution gap separately. Do not
-label a candidate list as restored windows. Keep this Skill read-only; hand an
-authorized reopening or continuation to its execution owner with the verified
-IDs and unresolved boundaries. Reuse Ghostty recovery only for confirmed Ghostty
-surfaces. Do not reopen terminals during an identification-only request.
+State the identified records and the remaining attribution gap separately.
+Report a restored session only after checking the destination runtime. Keep
+this Skill read-only and hand authorized reopening or continuation to its
+execution owner with the verified IDs and unresolved boundaries. If the user
+chose Ghostty for reopening, use
+[Ghostty exact-set recovery](https://github.com/daymade/claude-code-skills/blob/main/ghostty-use/SKILL.md#no-suitable-snapshot-reconstruct-the-recovery-manifest)
+even when the original terminal had a different owner. Retain that original
+owner in the evidence. Stop after reporting the records for an
+identification-only request.

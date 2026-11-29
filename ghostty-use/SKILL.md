@@ -46,6 +46,10 @@ focus, tab selection, and the clipboard alone.
 For missing Codex terminals without confirmed Ghostty ownership, load the installed
 `read-codex-history` Skill and follow its
 [terminal-session recovery recipe](https://github.com/daymade/claude-code-skills/blob/main/daymade-claude-code/read-codex-history/references/terminal-session-recovery.md).
+If the user has authorized Ghostty as the destination for verified sessions from
+another terminal host, use the history reader to establish the original IDs, then
+use this Skill to [reconstruct and reopen the exact set](#no-suitable-snapshot-reconstruct-the-recovery-manifest).
+Record the original terminal owner separately from the destination layout.
 
 | You just said / want | Run |
 |---|---|
