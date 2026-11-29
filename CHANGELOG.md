@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-- **github-ops** (v1.20.7 → v1.20.8). Parse paginated GitHub check runs in the landing preflight and report valid empty responses as missing check evidence.
+- **github-ops** (v1.20.7 → v1.20.8). Parse complete GitHub check-run pages and bind legacy commit statuses to the reviewed commit in the landing preflight.
 
 - **setup-notifications-via-wecom** (`setup-notifications-via-wecom` v1.3.0 → v1.4.0). Reconcile reviewed historical unknown/interrupted notification receipts through a dry-run and hash-bound ledger without resending, deleting, rewriting, or marking them delivered; keep new unknowns active and preserve `45009` as the retryable outcome.
 - **macos-cleaner** (`daymade-macos` v1.34.38 → v1.34.39). Classify retired Docker data before backing it up and verify useful records at their destination. Limit inventory output to necessary metadata and disable volume seeding during content inspection.

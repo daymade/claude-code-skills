@@ -332,7 +332,8 @@ class LandingPreflightTests(unittest.TestCase):
             {"total_count": 4, "check_runs": [check_row("pass", name="three"),
                                                check_row("pass", name="four")]},
         ]
-        status = {"context": "legacy", "state": "success", "sha": HEAD, "target_url": None}
+        status = {"context": "legacy", "state": "success", "target_url": None,
+                  "url": f"https://api.github.com/repos/acme/widgets/statuses/{HEAD}"}
         code, receipt = invoke(FakeRun(checks=[result(json.dumps(pages))], statuses=[[status]]))
         self.assert_outcome(code, receipt, 0, "ready", "ready")
         self.assertEqual(receipt["checks"]["sources"], {"check_runs": 4, "statuses": 1})
@@ -340,10 +341,34 @@ class LandingPreflightTests(unittest.TestCase):
                          ["one", "two", "three", "four", "legacy"])
 
     def test_malformed_check_run_pages_fail_closed(self):
-        for page in ({}, {"check_runs": None}, [check_row("pass")]):
+        for page in ({}, {"check_runs": None}, [check_row("pass")],
+                     {"check_runs": [], "total_count": True}):
             with self.subTest(page=page):
                 code, receipt = invoke(FakeRun(checks=[result(json.dumps([page]))]))
                 self.assert_outcome(code, receipt, 2, "unknown", "invalid_json")
+
+    def test_partial_check_run_pages_do_not_pass(self):
+        page = {"total_count": 4, "check_runs": [check_row("pass")]}
+        code, receipt = invoke(FakeRun(checks=[result(json.dumps([page]))]))
+        self.assert_outcome(code, receipt, 2, "unknown", "checks_incomplete")
+
+    def test_missing_check_run_pages_do_not_pass_with_a_passing_status(self):
+        status = {"context": "legacy", "state": "success", "sha": HEAD, "target_url": None}
+        code, receipt = invoke(FakeRun(checks=[result("[]")], statuses=[[status]]))
+        self.assert_outcome(code, receipt, 2, "unknown", "invalid_json")
+
+    def test_status_url_binds_the_repository_and_commit(self):
+        paths = (
+            (f"https://api.github.com/repos/acme/widgets/statuses/{OTHER}", {}, "checks_head_mismatch"),
+            (f"https://api.github.com/repos/acme/other/statuses/{HEAD}", {}, "checks_invalid"),
+            (f"https://example.invalid/repos/acme/widgets/statuses/{HEAD}", {}, "checks_invalid"),
+            (f"https://api.github.com/repos/acme/widgets/statuses/{OTHER}", {"sha": HEAD}, "checks_invalid"),
+        )
+        for url, extra, reason in paths:
+            with self.subTest(url=url, extra=extra):
+                status = {"context": "legacy", "state": "success", "target_url": None, "url": url, **extra}
+                code, receipt = invoke(FakeRun(checks=[[]], statuses=[[status]]))
+                self.assert_outcome(code, receipt, 2, "unknown", reason)
 
     def test_unknown_check_bucket_is_not_pass(self):
         fake = FakeRun(checks=[[check_row("unknown")]], statuses=[[]])
