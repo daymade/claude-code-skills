@@ -413,8 +413,10 @@ Historical equality alone never proves current completeness or intent.
 
 This is manual supersession evidence, not a MERGED verdict or permission to delete. A published
 commit belonging to another ref must not be presented as this leftover's PR merge commit.
-Retirement still follows Mode E: explicit authority for the exact target, a verified narrow
-backup, current ref equality and occupancy checks, plus the worktree checks below when applicable.
+Retirement still follows Mode E: explicit authority for the exact target, the
+[Preservation before retirement](#preservation-before-retirement) decision (skipping unnecessary
+offline archive exports once content is proven delivered/superseded), current ref equality and
+occupancy checks, plus the worktree checks below when applicable.
 
 ## Converging many branches to one main through single-writer windows
 
@@ -579,7 +581,13 @@ specifically about *how the absorption itself lands*.
 
 ### 3. Preserve refs and dirty WIP through different channels
 
-This section creates refs, objects, external backups, or hosted state. Run it only while the
+This section creates refs, objects, external backups, or hosted state **only as a short-lived
+rollback guard around an active convergence/rewrite step** (for example, saving a colliding
+untracked file across a fast-forward and restoring it immediately after, or exporting a specific
+ref whose exact pre-squash commit identity the user asked to keep). **Never use this section to
+bundle multiple unreviewed branches or dirty worktrees into a single catch-all offline archive so
+you can delete the live Git objects** — complete per-item content disposition (`LAND` /
+`SUPERSEDED` / `DISCARD` / `KEEP`) first. Run it only while the
 exclusive writer window from Step 1 remains valid. If another writer resumes, stop before the next
 mutation; the frozen evidence remains useful, but it does not authorize continuing.
 
@@ -763,9 +771,11 @@ printf 'ABSENT %s\n' "$ARTIFACT_PATH"
 ```
 
 Choose the terminal claim from the user's current authorized outcome rather than treating these as
-interchangeable states. **Retain recovery:** a verified recovery set may remain by design once every
-original item has an explicit delivery, supersession, or retention outcome and the retained paths
-are named. **No leftovers in the authorized set:** that recovery set's continued presence is not a
+interchangeable states. **Retain recovery:** applies only to a pre-existing or explicitly
+user-requested recovery artifact once every original item already has an explicit delivery,
+supersession, discard, or live-retention outcome and the retained paths are named — never create a
+single catch-all offline backup of unreviewed branches or dirty worktrees and claim "Retain
+recovery" as closeout. **No leftovers in the authorized set:** that recovery set's continued presence is not a
 lawful terminal state. Every original retirement target must be delivered or proven intentionally
 superseded, no unresolved or backup-only payload may remain, and every separately authorized
 temporary artifact must be retired and independently proven absent. Name maintained or
@@ -909,7 +919,11 @@ that is a different outcome from clone retirement and should not be smuggled int
 ## Preservation before retirement
 
 Use this decision for named branch/worktree retirement, including the convergence procedure above.
-Apply the preceding clone procedure's complete survivor proof to independent clones; branch-tip
+**Never create a single/blanket offline backup archive (`git bundle` + diff + untracked dump) to
+retire unreviewed branches or dirty worktrees without per-item disposition.** First audit every
+unresolved branch and dirty worktree against fresh `origin/main` into `LAND`, `SUPERSEDED`,
+`DISCARD`, or `KEEP` (leave unresolved/active items in place as real Git objects rather than
+parking them in an offline graveyard). Apply the preceding clone procedure's complete survivor proof to independent clones; branch-tip
 ancestry alone cannot exempt their metadata, reflogs or unreachable objects. Submodule repositories,
 stashes and unique uncommitted bytes retain their own preservation procedures.
 
@@ -918,15 +932,22 @@ stashes and unique uncommitted bytes retain their own preservation procedures.
    retained carrier. To use remote main as the exact-object carrier, require
    `git merge-base --is-ancestor <tip> <verified-main-sha>` to exit 0.
    Check command errors separately from a genuine non-ancestor result.
-2. When that exact commit remains reachable through the retained remote main, and the checkout's
+2. When that exact commit remains reachable through the retained remote main, or every change has
+   already been proven content-contained / hunk-verified superseded on `origin/main` (and the user
+   does not specifically require retaining pre-squash commit OIDs), and the checkout's
    tracked, untracked and ignored inventories contain no unique bytes threatened by removal, skip
-   the redundant history bundle. Record the refs and SHAs in the existing task manifest instead.
-   This is exact-object preservation: squash/content-only containment does not establish it.
-3. Otherwise preserve the unique state through its existing recovery procedure. Prefer an existing
+   any offline history bundle. Record the refs, SHAs, and per-item content verdicts in the task
+   manifest instead. Keep exact-object vs. content-only containment distinct: squash/content-only
+   containment does not preserve the pre-squash commit SHA, so create a targeted export only if the
+   user explicitly needs that historical SHA preserved.
+3. Otherwise — only for a genuinely threatened single-target rollback guard around an active
+   destructive step, or an explicit user-requested export of a named item — preserve the unique
+   state through its existing recovery procedure. Prefer an existing
    durable carrier before choosing a history export. A content-contained squash tip whose exact
-   identity is still required needs a durable ref or verified export; do not
-   infer that the replacement commit preserves every original object. Preserve dirty/ignored bytes
-   separately because a Git bundle cannot capture them.
+   identity is explicitly required needs a durable ref or verified export; do not
+   infer that the replacement commit preserves every original object. Preserve unique ignored/dirty
+   bytes separately only when needed for an authorized single-target step, never to sweep-delete
+   unreviewed dirty worktrees into an offline graveyard.
 4. `git_export_before_drop.sh --branch <ref>` includes all reachable ancestors, even for a tiny
    branch diff. Before a required export, inspect the selected revision/object set and its size
    (for example `git rev-list --disk-usage --objects <full-ref>`; this is an estimate of selected
@@ -1128,7 +1149,9 @@ the worktree itself has no uncommitted files, and a detached worktree HEAD is ab
    Separately prove the kept checkout's recorded HEAD and index/worktree state are unchanged.
 9. **Retire its branch separately:** prefer `git branch -d <branch>`. Worktree-removal authority
    does not authorize branch deletion. If Git refuses after a
-   proven squash/supersession case, require the verified backup and explicit deletion authority
+   proven squash/supersession case, require the [Supersession triage](#supersession-triage--is-this-leftover-a-live-wip-or-a-superseded-draft-mode-es-method) content proof, the
+   [Preservation before retirement](#preservation-before-retirement) decision (creating a targeted
+   export only when exact pre-squash identity is explicitly needed), and explicit deletion authority
    before `-D`. A worktree removal does not itself prove a remote branch may be deleted.
 
 The recovery artifacts created in step 6 may later follow § Retire task-owned temporary recovery
