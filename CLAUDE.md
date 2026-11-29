@@ -1002,7 +1002,7 @@ For first-push route selection, branch publication or PR creation, read
 [the publication preflight and recipe](github-ops/references/pr_operations.md#basic-pr-creation)
 before preparing the task checkout, including sparse and `--no-checkout` worktrees.
 
-For repository recovery or convergence under concurrent work, enter
+For repository recovery, a divergent local `main`, or convergence under concurrent work, enter
 [git-safety-net's Outcome contract](git-safety-net/SKILL.md#outcome-contract--keep-the-safety-net-subordinate-to-the-users-job).
 For branch or ref retirement, follow
 [Preservation before retirement](git-safety-net/references/merge_verification.md#preservation-before-retirement).
@@ -1010,8 +1010,10 @@ For consolidating completed-task evidence, enter
 [task evidence closeout](daymade-macos/macos-cleaner/references/task-evidence-closeout.md).
 For stash export or independent recovery, follow the
 [stash recovery procedure](git-safety-net/references/recovery_playbook.md#export-and-recover-selected-stashes).
-For final resource readback against the original inventory, follow the
-[terminal-state procedure](git-safety-net/references/merge_verification.md#5-prove-the-user-visible-terminal-state).
+For convergence closeout, follow
+[content delivery and resource verification](git-safety-net/references/merge_verification.md#5-prove-the-user-visible-terminal-state).
+When work survives only in a backup, use the
+[recovery-copy and report-delivery procedure](git-safety-net/references/merge_verification.md#6-retire-task-owned-temporary-recovery-artifacts).
 For a failed fast-forward, a partly synchronized checkout, or a shared-checkout sync blocked by dirty or diverged state, use its
 [guarded checkout recovery procedure](git-safety-net/references/prevention_practices.md#guarded-checkout-recovery).
 For local snapshot failures involving an index lock or commit-hook refusal, use its
@@ -1135,8 +1137,6 @@ route above before treating another writer's unrelated changes as a reason to
 leave the task waiting. This does not permit overwriting that writer's files or
 claiming the whole checkout is current.
 
-For divergent local `main`, recovery-material selection or branch/worktree retirement,
-follow [git-safety-net](git-safety-net/SKILL.md).
 For named linked-worktree retirement, including a materialized Git LFS file, follow the
 [worktree retirement procedure](git-safety-net/references/merge_verification.md#worktree-retirement--prove-the-checkout-is-disposable-before-removal)
 for preparation, recovery and current-state verification.
