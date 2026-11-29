@@ -614,9 +614,8 @@ For company slots or human adjudication of a short match inside a longer name, f
 [minimum occurrence checks](daymade-audio/transcript-fixer/references/dictionary_identity_and_context.md#minimum-occurrence-checks-for-name-candidates).
 For finite written wording evidence, follow
 [written wording evidence](daymade-audio/transcript-fixer/references/review_queue_dashboard.md#written-evidence-for-ordinary-wording).
-Use the [CLI reference](daymade-audio/transcript-fixer/references/script_parameters.md#fix_transcriptionpy)
-to select the command; `fix_transcription.py` dispatch and command-combination
-checks own accepted combinations.
+For correction commands, use the [CLI reference](daymade-audio/transcript-fixer/references/script_parameters.md#fix_transcriptionpy).
+For preview, trap scans and term probes, use [Preview and evidence commands](daymade-audio/transcript-fixer/references/script_parameters.md#preview-and-evidence-commands).
 For domain-context location, configuration-directory selection or homophone-veto
 authoring, enter the [Domain Context Guide](daymade-audio/transcript-fixer/references/domain_context_guide.md).
 For project-bound queue appends or domain-only metadata repair, enter
@@ -1077,8 +1076,9 @@ local `main` guarantees divergence the moment its PR merges. These rules keep
 Before pushing shipped Skill changes, follow
 [skill release readiness](daymade-skill/skill-creator/references/release-readiness.md).
 The existing pre-push entry checks committed current-review evidence for the exact head.
-Local installed-content adoption is a post-publication gate only when local availability
-is authorized; do not make it a pre-push prerequisite or claim parity from publication alone.
+For releases that include local availability, follow the
+[installation target preflight](daymade-skill/skill-creator/references/release-readiness.md#preflight-the-local-installation-target)
+and [local adoption](daymade-skill/skill-creator/references/release-readiness.md#post-publication-local-adoption).
 
 `.githooks/pre-commit` and `.githooks/pre-push` dispatch to
 `scripts/git-mainline-guard.mjs`, which rejects direct local-main work and stale
