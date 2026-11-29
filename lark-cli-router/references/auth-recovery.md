@@ -35,6 +35,17 @@ selections are already authorized. `--authorization-confirmed` records the
 caller's authorization check; it does not obtain consent or permit extra scopes.
 Never omit the selector and fall back to the CLI's all-domain default.
 
+Before issuing the link, resolve the verified profile's authorized scope policy.
+Use the broadest scope already approved for that account that the app and CLI can request in one flow.
+When the approval explicitly covers all available domains, use the explicit all-domain selector supported by
+the installed CLI. Check app-enabled and already-granted scopes separately, and include any still-needed,
+supported and approved scopes outside the domain preset in the same request. Carry the authorized selection
+and excludes forward when recovering the same flow.
+Within that approval, use the longest duration and renewal option the verified service supports.
+When the CLI provides no lifetime selector, the provider sets credential expiry.
+The deadline on the authorization link is the time to complete consent. Read the actual credential and
+refresh evidence after completion.
+
 `start` issues `--no-wait --json`, privately stores the code, starts a session-owned
 background polling worker and returns the original `verification_url`, deadline,
 flow ID and PID immediately. Show that URL unchanged in the same turn's final
@@ -101,4 +112,5 @@ Every helper result leaves `business_read` required. Return to the selected
 version-matched domain guide and perform its narrowest authorized target read
 with the same explicit `--profile` and `--as user`. Only that result establishes
 usable access to the requested resource. Keep unrelated scope gaps separate;
-permission denial stops that target/profile/identity route.
+permission denial stops that target/profile/identity route. When the user confirms consent, resume by
+reading the original flow and performing that target read as soon as the bound credentials are verified.
