@@ -120,6 +120,40 @@ If any enumerated surface is excluded, the script is out of scope because it has
 Use the authorized checkout/ref's own `status`, `HEAD`, `git log HEAD --not --remotes`, and exact
 remote-ref lookup instead, and state that other worktrees/refs/tags/reflogs/stashes/danglers were not audited.
 
+### A missing working-tree file may be an unmaterialized LFS object
+
+A missing `.mp4`, image or other filter-managed path is not sufficient evidence of data loss.
+Check the exact committed representation before deciding whether recovery is needed:
+
+```bash
+git -C <repo> show HEAD:'<exact path>' | git lfs pointer --check --strict --stdin
+git -C <repo> lfs ls-files --long --size --json -I '<exact path>' HEAD
+git -C <repo> lfs env
+```
+
+The first command identifies a canonical LFS pointer; the second supplies the full OID and
+size without changing the checkout. The third exposes the local carrier layout. Enumerate
+`LocalMediaDir` and every `LocalReferenceDirs` entry (the latter is populated by reference
+clones/alternates), then compare each candidate object's byte count and SHA-256 with the
+pointer. Do not treat `lfs ls-files`'s `downloaded` flag as a complete inventory: it can be
+false while a reference carrier still supplies the object. Record one of these distinct states:
+
+| Observation | Permitted conclusion |
+|---|---|
+| No committed path, non-pointer blob, or noncanonical pointer | This probe does not establish an LFS payload; continue ordinary file/content triage |
+| Pointer and matching object in `LocalMediaDir` or any `LocalReferenceDirs` carrier | `unmaterialized_but_locally_recoverable`; the missing worktree file is not lost data |
+| Configured carrier is unreadable or its bytes cannot be validated | Local state is unknown; preserve available carriers and resolve that exact gap |
+| Pointer exists but every accessible configured carrier lacks a matching object | Local payload is unavailable or corrupt; preserve any remaining carrier and use the repository's authorized recovery route |
+| Pointer and a matching local carrier exist, remote not checked | Local recoverability only; remote persistence is unknown |
+
+Do not run `git lfs fsck` as a read-only probe: it can move corrupted objects into
+`.git/lfs/bad`. Do not fetch, smudge, restore or delete the only carrier merely to answer
+this audit. When remote persistence is part of the claim, query the configured endpoint
+for the exact OID or perform an authorized fetch into a temporary location, then verify
+the retrieved bytes. The worktree-retirement proof in
+[worktree-retirement-helper.md](worktree-retirement-helper.md#materialized-files-in-the-shared-lfs-store)
+answers a different question and does not replace this general loss triage.
+
 - **The zero-risk verdict requires completed scans and no pending local state.** That means no
   local-only commits, dirty/unavailable worktrees, stashes, reflog-only/dangling commits, or non-commit refs
   awaiting manual object-preservation review. An incomplete scan cannot establish this verdict.

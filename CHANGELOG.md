@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **claude-code-hooks** (`daymade-claude-code` v5.3.21 → v5.3.22). Route recurring inspection blocks to the audit guide and verify a valid original input and a matching must-block case.
 
 - **lark-cli-router** (v1.0.8 → v1.0.9). Request the approved profile scope in one authorization, distinguish the consent deadline from credential lifetime and renewal, and resume the original target read after consent.
+- **git-safety-net** (`git-safety-net` v1.31.2 → v1.32.0). Distinguish missing working-tree files from unmaterialized LFS payloads during loss audits; verify the exact pointer, OID, size and local object before reporting loss, and keep local recoverability separate from remote persistence.
 
 - **skill-creator** (`daymade-skill` v1.84.8 → v1.84.9). Inspect the actual local installation route and checkout before preparing releases that include local availability.
 - **git-safety-net** (`git-safety-net` v1.31.1 → v1.31.2). Clarify when to keep the only recovery copy and how to verify delivery of a useful report from a retired branch that also held superseded work.
@@ -531,6 +532,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **ghostty-use** (v1.11.3 → v1.11.4): Document the resolver-replay diagnosis for active-but-unresolved sessions, the empty-tab unresolved case, and the kimi-cu side-channel snapshot check with its window-visibility versus process-liveness boundary.
 - **ghostty-use** (v1.11.2 → v1.11.3): Raise the bounded transcript-identity head budget from 256KB to 1MB so Claude sessions with large front-loaded system records resolve to their transcripts instead of failing closed into unresolved live TUIs; foreign, missing or invalid sessionId heads and over-budget files remain rejected.
 - **asr-transcribe-to-text** (`daymade-audio` v1.57.5 → v1.57.6): Preserve original-speed upload and source-time review requirements; make metered speedup conditional on user permission and a verified mapping back to the original media.
+- **tibo-reset-codex** (`tibo-reset-codex` v2.8.3 → v2.8.4). Route renewal planning through the account SOP, calculate remaining work from current inputs, and judge balance changes from the verified account window.
 - **tibo-reset-codex** (`tibo-reset-codex` v2.8.2 → v2.8.3). Plan banked resets against verified renewal dates and distinguish redeeming a reset from consuming the restored allowance.
 - **tibo-reset-codex** (v2.8.1 → v2.8.2): Route monitor-stop requests directly to the actual host's lifecycle procedure; preserve read-only research boundaries and verify all in-scope schedulers stopped without querying reset sources.
 
