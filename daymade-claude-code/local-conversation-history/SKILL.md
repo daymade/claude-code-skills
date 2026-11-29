@@ -4,7 +4,8 @@ description: >-
   Entry point for local AI conversation history across Claude Code, Codex, Kimi CLI, and
   Antigravity (agy): routes each request to its owning reader or continuation skill and keeps
   cross-provider scope. Use when the platform is unknown or plural ("what was I working on", "we
-  discussed this once") or for Kimi/Antigravity history. Load the owning skill directly when clear.
+  discussed this once"), Kimi/Antigravity history, or taking over Antigravity work in the
+  current agent. Load the owning skill directly when clear.
 argument-hint: "[keywords | session-id | workspace-path]"
 ---
 
@@ -36,7 +37,7 @@ on, and whether the user wants **evidence** (what was said/done) or
 | Claude Code | `daymade-claude-code:read-claude-code-history` | `daymade-claude-code:continue-claude-code-work` |
 | OpenAI Codex | `daymade-claude-code:read-codex-history` | `daymade-claude-code:continue-codex-work` |
 | Kimi CLI | `read-claude-code-history`, with the Kimi scope named — see **Provider scope** | no continuation skill exists |
-| Antigravity (`agy`) | `read-claude-code-history`, with the Antigravity scope named — see **Provider scope** | no continuation skill exists (use `agy --resume <id>` only on explicit user request) |
+| Antigravity (`agy`) | `read-claude-code-history`, with the Antigravity scope named — see **Provider scope** | [Take over Antigravity work](references/antigravity-takeover.md) in the current agent |
 
 Resumption always follows a read. The continuation skills require a verified
 read receipt; routing straight to them without one is a defect, not a shortcut.

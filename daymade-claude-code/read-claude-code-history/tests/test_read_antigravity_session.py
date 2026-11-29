@@ -559,6 +559,28 @@ class TestReadAntigravitySession(unittest.TestCase):
         self.assertEqual(data["files_changed"], [str(self.ws_alpha / "config.md")])
         self.assertEqual(data["terminal_assistant_reply"]["text"], "All done and verified.")
 
+    def test_timeline_and_original_record_respect_takeover_boundary(self) -> None:
+        base = ["--app-data-dir", str(self.store), "--session", "conv-alpha-001", "--format", "json"]
+        rc, out, _ = self._run_cli([*base, "--timeline", "--through-step", "3"])
+        self.assertEqual(rc, 0)
+        timeline = json.loads(out)
+        self.assertEqual(timeline["through_step"], 3)
+        self.assertEqual(timeline["steps"][0]["text"], "First user prompt with details")
+        self.assertTrue(all(row["step_index"] <= 3 for row in timeline["steps"]))
+        self.assertTrue(timeline["coverage"]["full_transcript_present"])
+
+        rc, out, _ = self._run_cli([*base, "--step", "0", "--original-record"])
+        self.assertEqual(rc, 0)
+        row = json.loads(out)["steps"][0]["original_record"]
+        self.assertEqual(row["step_index"], 0)
+        self.assertEqual(row["type"], "USER_INPUT")
+        self.assertIn("<USER_REQUEST>", row["content"])
+        self.assertNotIn("_line", row)
+
+        rc, out, _ = self._run_cli([*base, "--verbatim-inputs", "--through-step", "3"])
+        self.assertEqual(rc, 0)
+        self.assertEqual([item["step_index"] for item in json.loads(out)["user_inputs"]], [0])
+
     def test_subagents_and_step_range_hydrate_only_truncated_full_records(self) -> None:
         rc, out, _ = self._run_cli(
             [

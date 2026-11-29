@@ -582,6 +582,8 @@ def _load_full_steps(full_path: Path, needed_steps: set[int]) -> dict[int, dict[
                 rec = json.loads(line)
             except ValueError:
                 continue
+            if not isinstance(rec, dict):
+                continue
             idx = rec.get("step_index")
             if isinstance(idx, int) and idx in needed_steps:
                 found[idx] = rec
@@ -642,6 +644,9 @@ def read_session(
     tool_evidence: bool = False,
     tool_name: str | None = None,
     contains: str | None = None,
+    timeline: bool = False,
+    through_step: int | None = None,
+    original_record: bool = False,
 ) -> dict[str, Any]:
     conv_id = validate_conversation_id(conv_id)
     brain_root = (app_data_dir / "brain").resolve(strict=False)
@@ -651,6 +656,8 @@ def read_session(
 
     compact_path = conv_dir / ".system_generated" / "logs" / "transcript.jsonl"
     full_path = conv_dir / ".system_generated" / "logs" / "transcript_full.jsonl"
+    if any(not path.resolve().is_relative_to(conv_dir) for path in (compact_path, full_path)):
+        raise ValueError("Transcript path escapes its conversation directory")
     if not compact_path.is_file():
         return {
             "mode": "session",
@@ -701,6 +708,12 @@ def read_session(
             except ValueError:
                 parse_errors += 1
                 continue
+            if not isinstance(rec, dict):
+                parse_errors += 1
+                continue
+            idx = rec.get("step_index")
+            if through_step is not None and (type(idx) is not int or idx > through_step):
+                continue
             rec["_line"] = line_no
             steps.append(rec)
 
@@ -712,7 +725,7 @@ def read_session(
             idx = r.get("step_index")
             if isinstance(idx, int) and lo <= idx <= hi and r.get("truncated_fields"):
                 hydrate_needed.add(idx)
-    elif full or verbatim_inputs or subagents_only or tool_evidence:
+    elif full or verbatim_inputs or subagents_only or tool_evidence or timeline:
         for r in steps:
             idx = r.get("step_index")
             if not isinstance(idx, int) or not r.get("truncated_fields"):
@@ -720,7 +733,7 @@ def read_session(
             t = r.get("type")
             if full:
                 hydrate_needed.add(idx)
-            elif verbatim_inputs and t == "USER_INPUT":
+            elif (verbatim_inputs or timeline) and t == "USER_INPUT":
                 hydrate_needed.add(idx)
             elif subagents_only and any(
                 tc.get("name") == "invoke_subagent" for tc in (r.get("tool_calls") or [])
@@ -733,12 +746,18 @@ def read_session(
     hydrated_steps: list[dict[str, Any]] = []
     for r in steps:
         idx = r.get("step_index")
-        if isinstance(idx, int) and idx in full_map:
-            merged = dict(full_map[idx])
+        candidate = full_map.get(idx) if type(idx) is int else None
+        if candidate and all(
+            r.get(key) == candidate.get(key) for key in ("type", "source", "created_at")
+        ):
+            merged = dict(candidate)
             merged["_hydrated_from_full"] = True
             hydrated_steps.append(merged)
         else:
             hydrated_steps.append(r)
+
+    if timeline:
+        return build_timeline(conv_id, summary_meta, hydrated_steps, parse_errors, full_path.is_file(), through_step)
 
     subagent_files = _load_subagent_metadata(conv_dir)
 
@@ -767,6 +786,10 @@ def read_session(
                         {"name": tc.get("name"), "args": unwrap_tool_args(tc.get("args"))}
                         for tc in r["tool_calls"]
                     ]
+                if original_record:
+                    item["original_record"] = {
+                        key: val for key, val in r.items() if key not in ("_line", "_hydrated_from_full")
+                    }
                 selected.append(item)
         return {
             "mode": "step_range",
@@ -775,6 +798,7 @@ def read_session(
             "step_range": f"{lo}..{hi}",
             "transcript_path": str(compact_path),
             "full_transcript_present": full_path.is_file(),
+            "parse_errors": parse_errors,
             "steps": selected,
         }
 
@@ -797,6 +821,8 @@ def read_session(
             "title": summary_meta.get("title", ""),
             "transcript_path": str(compact_path),
             "count": len(inputs),
+            "through_step": through_step,
+            "parse_errors": parse_errors,
             "user_inputs": inputs,
         }
 
@@ -951,6 +977,11 @@ def read_session(
         "summary_metadata": summary_meta,
         "db_warning": db_err,
         "step_count": len(hydrated_steps),
+        "last_step_index": max(
+            (r["step_index"] for r in hydrated_steps if type(r.get("step_index")) is int),
+            default=None,
+        ),
+        "through_step": through_step,
         "parse_errors": parse_errors,
         "time_range": {"first": first_ts, "last": last_ts},
         "models": models_seen,
@@ -962,6 +993,59 @@ def read_session(
         "system_message_count": len(system_messages),
         "recent_system_messages": system_messages[-10:],
         "terminal_assistant_reply": last_assistant_reply,
+    }
+
+
+def build_timeline(
+    conv_id: str, metadata: dict[str, Any], records: list[dict[str, Any]],
+    parse_errors: int, full_transcript_present: bool, through_step: int | None,
+) -> dict[str, Any]:
+    steps = []
+    seen: set[int] = set()
+    duplicates: set[int] = set()
+    for record in records:
+        index = record.get("step_index")
+        if type(index) is not int or index < 0:
+            continue
+        if index in seen:
+            duplicates.add(index)
+        seen.add(index)
+        kind = record.get("type")
+        body = record.get("content") or ""
+        if not isinstance(body, str):
+            body = json.dumps(body, ensure_ascii=False)
+        if kind == "USER_INPUT":
+            body = extract_user_text(body)
+        limit = 16000 if kind in ("USER_INPUT", "PLANNER_RESPONSE") else 1200
+        steps.append({
+            "step_index": index,
+            "type": kind,
+            "source": record.get("source"),
+            "status": record.get("status"),
+            "created_at": record.get("created_at"),
+            "text": body[:limit],
+            "preview_clipped": len(body) > limit,
+            "truncated_fields": record.get("truncated_fields") or [],
+            "tools": [
+                call["name"] for call in record.get("tool_calls") or []
+                if isinstance(call, dict) and isinstance(call.get("name"), str)
+            ],
+        })
+    steps.sort(key=lambda row: row["step_index"])
+    return {
+        "mode": "timeline",
+        "status": "ok",
+        "conversation_id": conv_id,
+        "summary_metadata": metadata,
+        "through_step": through_step,
+        "coverage": {
+            "parse_errors": parse_errors,
+            "unanchored_steps": len(records) - len(steps),
+            "duplicate_steps": sorted(duplicates),
+            "missing_step_count": max(seen) + 1 - len(seen) if seen else 0,
+            "full_transcript_present": full_transcript_present,
+        },
+        "steps": steps,
     }
 
 
@@ -1198,6 +1282,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--verbatim-inputs", action="store_true", help="With --session: print chronological verbatim USER_INPUT ledger")
     parser.add_argument("--subagents", action="store_true", help="With --session: list registered subagents and invoke_subagent prompts")
     parser.add_argument("--step", help="With --session: read exact step index or N:M range (hydrating truncated_fields from transcript_full.jsonl)")
+    parser.add_argument("--timeline", action="store_true", help="With --session: emit anchored previews and transcript coverage as JSON")
+    parser.add_argument("--through-step", type=int, help="With --session: omit records after this inclusive handoff boundary")
+    parser.add_argument("--original-record", action="store_true", help="With --step N and JSON: include the original unprojected record")
     parser.add_argument("--tool-evidence", action="store_true", help="With --session: extract tool calls and paired GENERIC results")
     parser.add_argument("--tool", help="With --tool-evidence: filter by exact tool name")
     parser.add_argument("--contains", help="With --tool-evidence: case-insensitive literal substring filter")
@@ -1209,13 +1296,19 @@ def main(argv: list[str] | None = None) -> int:
     if primary_modes != 1:
         parser.error("Specify exactly one of --list, --query, or --session")
     session_submodes = sum(
-        bool(x) for x in (args.verbatim_inputs, args.subagents, args.step is not None, args.tool_evidence)
+        bool(x) for x in (args.verbatim_inputs, args.subagents, args.step is not None, args.tool_evidence, args.timeline)
     )
-    session_only = session_submodes > 0 or bool(args.tool or args.contains)
+    session_only = session_submodes > 0 or bool(args.tool or args.contains) or args.through_step is not None
     if session_only and args.session is None:
-        parser.error("--verbatim-inputs, --subagents, --step, --tool-evidence, --tool, and --contains require --session")
+        parser.error("Session evidence options require --session")
     if session_submodes > 1:
-        parser.error("Specify at most one of --verbatim-inputs, --subagents, --step, or --tool-evidence")
+        parser.error("Specify at most one session evidence view")
+    if args.through_step is not None and args.through_step < 0:
+        parser.error("--through-step must be nonnegative")
+    if args.timeline and args.format != "json":
+        parser.error("--timeline requires --format json")
+    if args.original_record and (args.step is None or ":" in args.step or args.format != "json"):
+        parser.error("--original-record requires a single --step N and --format json")
     if (args.tool or args.contains) and not args.tool_evidence:
         parser.error("--tool and --contains require --tool-evidence")
     if args.sort is not None and not args.list:
@@ -1237,6 +1330,9 @@ def main(argv: list[str] | None = None) -> int:
                 tool_evidence=args.tool_evidence,
                 tool_name=args.tool,
                 contains=args.contains,
+                timeline=args.timeline,
+                through_step=args.through_step,
+                original_record=args.original_record,
             )
         elif args.query is not None:
             payload = query_sessions(

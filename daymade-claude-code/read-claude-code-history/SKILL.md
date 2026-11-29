@@ -409,10 +409,17 @@ Use the bundled zero-dependency reader `scripts/read_antigravity_session.py` —
 <skill-dir>/scripts/read_antigravity_session.py --session <CONVERSATION_ID> --subagents [--full]
 <skill-dir>/scripts/read_antigravity_session.py --session <CONVERSATION_ID> --step <N[:M]>
 <skill-dir>/scripts/read_antigravity_session.py --session <CONVERSATION_ID> --tool-evidence [--tool <NAME>] [--contains <TEXT>]
+
+# Anchored timeline for local viewers, plus one original source record on demand
+<skill-dir>/scripts/read_antigravity_session.py --session <CONVERSATION_ID> --timeline --format json
+<skill-dir>/scripts/read_antigravity_session.py --session <CONVERSATION_ID> --step <N> --original-record --format json
 ```
 
 Key invariants:
 
+- Use `--through-step N` across evidence views to freeze the inclusive original-work
+  boundary for a takeover. Timeline previews report clipping and coverage. A missing
+  step number is a gap in the retained log, with no claim about why it is absent.
 - Opens `conversation_summaries.db` strictly read-only (`?mode=ro`) and refuses to fall back to a
   raw corpus scan when the DB is missing or conversations are unindexed; always read the reported
   `unindexed_brain_dirs`, `stale_db_timestamp_count`, and `fts_indexed_conversations` coverage numbers.
