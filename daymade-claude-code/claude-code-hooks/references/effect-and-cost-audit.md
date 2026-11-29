@@ -51,6 +51,24 @@ invocation boundaries and both rule results. Duplicate selection is a
 configuration candidate; equivalent predicates are a source overlap candidate.
 Neither alone proves that a real call was blocked twice.
 
+## Triage repeated inspection failures
+
+When the same rule again blocks because its inspection could not finish, start
+with the current native result. A successful rewritten command leaves the
+original decision unjudged. Identify the blocking rule, its disposition and
+the inspection error. Count confirmed policy denials, blocking inspection
+failures and nonblocking diagnostics separately using the host's result contract.
+
+Take one original failure from a bounded time or session window. Verify that
+the intended action is allowed and the input is valid for that host before
+executing anything. For a shell parser failure, check syntax in the actual
+dialect and distinguish here-document data from any body the command would
+execute. Replay the original input shape in isolation and put a synthetic
+must-block action through the same path. Check the rule's decision and reason
+on both cases. After an authorized repair, also verify the legitimate shape
+through the native consumer. Treat production failure counts as triage signals
+until the underlying decisions have been adjudicated.
+
 ## Diagnose scanner-backed guards
 
 For a slow commit or push, bind the installed dispatcher and scanner owner to
