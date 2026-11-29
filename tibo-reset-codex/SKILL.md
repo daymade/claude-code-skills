@@ -96,6 +96,7 @@ stdin/heredoc 及 Python/Node 子进程调用却可能报 `Failed to start ego l
   核实、时间仍适用的实时读数时直接复用；缺失、查询期间发生切号或新事件使旧读数失效时，
   再按[账号 SOP](references/account-usage.md#实时-api只读一个明确账号)补查并保存同次读数与
   `account_ref`；计数比较和字段判读也沿该入口执行。本条不授权切号或兑换备用。
+  同一额度问题涉及续费或降档时，按[续费前使用备用重置](references/account-usage.md#续费前使用备用重置)核对日期、可兑状态和实际完成点。
   **scan 与 banked 独立执行并分别记录退出状态**：`scan_rollouts.py` 无快照时退出非零，
   只表示所选窗口没有观测，不能据此认定没有重置，也不能短路实时 banked 查询。参数、
   读取或运行错误仍保留失败／unknown；不要用 `|| true` 吞掉错误。

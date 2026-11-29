@@ -7,6 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **tibo-reset-codex** (`tibo-reset-codex` v2.8.2 → v2.8.3). Plan banked resets against verified renewal dates and distinguish redeeming a reset from consuming the restored allowance.
 - **lark-cli-router** (v1.0.8 → v1.0.9). Request the approved profile scope in one authorization, distinguish the consent deadline from credential lifetime and renewal, and resume the original target read after consent.
 
 - **skill-creator** (`daymade-skill` v1.84.8 → v1.84.9). Inspect the actual local installation route and checkout before preparing releases that include local availability.
