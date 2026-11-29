@@ -202,7 +202,7 @@ docker run --rm --name <INSPECTION_CONTAINER_NAME> \
   --security-opt=no-new-privileges \
   --mount type=bind,src=/var/lib/docker,dst=/x,readonly \
   <LOCALLY_PRESENT_FULL_IMAGE_ID> sh -c "df -h /x; du -d 1 -h /x"
-docker ps -a --filter "name=^/<INSPECTION_CONTAINER_NAME>$"
+docker ps -a --filter "name=^/<INSPECTION_CONTAINER_NAME>$" --format '{{.ID}} {{.Status}}'
 ```
 
 The final query must be empty. If no suitable image is already present, stop with analysis incomplete or submit a separate image-pull plan; never let this diagnostic command pull implicitly.
@@ -249,14 +249,17 @@ docker ps -a --filter "volume=<VOLUME_NAME>" --format "{{.Names}}"
 # Verify ownership, usefulness and existing deletion authorization before planning removal.
 ```
 
-**Database Volume Red Flag Rule**: If volume name contains mysql, postgres, redis, mongo, or mariadb, content inspection is mandatory before any deletion proposal. This inspection creates a temporary container, so it happens only after the main skill's inspection-only authorization gate. Resolve an already-present full image ID and assign an exact temporary-container name:
+**Database Volume Red Flag Rule**: If volume name contains mysql, postgres, redis, mongo, or mariadb, content inspection is mandatory before any deletion proposal. This inspection creates a temporary container, so it happens only after the main skill's inspection-only authorization gate. Resolve an already-present full image ID and assign an exact temporary-container name.
+
+For each volume mount below, record the approved volume's name, driver, creation time and mountpoint via `docker volume inspect --format '{{.Name}} {{.Driver}} {{.CreatedAt}} {{.Mountpoint}}'`. Recheck those fields immediately before the mount and after the helper exits. `volume-nocopy` disables Docker's volume seeding, and `readonly` prevents helper writes. Docker can create a missing volume by name. If another writer can remove or replace a volume during these checks, coordinate an inspection window or keep that volume unresolved. A failed lookup, missing or changed identity field, or unsupported mount flag stops inspection of the affected volume.
+
 ```bash
 docker run --rm --name <INSPECTION_CONTAINER_NAME> \
   --pull=never --network=none --read-only --cap-drop=ALL \
   --security-opt=no-new-privileges \
-  --mount type=volume,src=<VOLUME_NAME>,dst=/data,readonly \
+  --mount type=volume,src=<VOLUME_NAME>,dst=/data,readonly,volume-nocopy \
   <LOCALLY_PRESENT_FULL_IMAGE_ID> sh -c "ls -la /data; du -d 1 -h /data"
-docker ps -a --filter "name=^/<INSPECTION_CONTAINER_NAME>$"
+docker ps -a --filter "name=^/<INSPECTION_CONTAINER_NAME>$" --format '{{.ID}} {{.Status}}'
 ```
 
 The final query must be empty. Any command failure, missing local image, unexpected write requirement, or residual temporary container stops the investigation. Establish that the source copy can be retired before including it in an exact deletion plan. Use the main Skill's existing authorization check before execution. Inspection approval only covers inspection.
@@ -277,8 +280,9 @@ Inspect every candidate rather than sampling and extrapolating, but keep the sco
 docker run --rm --name <INSPECTION_CONTAINER_NAME> \
   --pull=never --network=none --read-only --cap-drop=ALL \
   --security-opt=no-new-privileges \
-  --mount type=volume,src=<EXACT_APPROVED_VOLUME_NAME>,dst=/data,readonly \
-  <LOCALLY_PRESENT_FULL_IMAGE_ID> find /data -type f -print
+  --mount type=volume,src=<EXACT_APPROVED_VOLUME_NAME>,dst=/data,readonly,volume-nocopy \
+  <LOCALLY_PRESENT_FULL_IMAGE_ID> find /data -mindepth 1 -maxdepth 1 -print
+docker ps -a --filter "name=^/<INSPECTION_CONTAINER_NAME>$" --format '{{.ID}} {{.Status}}'
 ```
 
 Any volume reported non-empty goes through the full Database Volume Red Flag inspection above before deletion. Do not delete based on the sample-and-extrapolate shortcut this rule exists to warn against.
@@ -286,7 +290,7 @@ Any volume reported non-empty goes through the full Database Volume Red Flag ins
 **Large cohorts of automated/CI anonymous dangling volumes (dozens to hundreds):** spawning one inspection container per volume does not scale, yet the database-volume safeguard and mount-isolation boundary still apply. Follow a two-step separation without weakening coverage:
 
 1. **Separate named volumes from 64-hex anonymous dangling volumes first** using `docker volume ls -f dangling=true -q` and `docker volume inspect --format '{{.Name}} {{.CreatedAt}} {{len .Labels}}' <EXACT_ID>`. Keep named volumes and volumes with unclear provenance out of the bulk cohort for individual ownership review.
-2. **Batch-inspect exact enumerated anonymous candidates via native read-only volume mounts** under the same inspection-only authorization gate (using an already-present full image ID, an exact temporary-container name, `--pull=never --network=none --read-only --cap-drop=ALL --security-opt=no-new-privileges`, and bounded batches of `--mount type=volume,src=<EXACT_ID>,dst=/vols/<EXACT_ID>,readonly` — never host-mounting `/var/lib/docker/volumes` and never discovering new volumes inside the loop). Check every mounted volume for any file (`find /vols/<EXACT_ID> -mindepth 1 -maxdepth 1 -print`), then verify container cleanup with `docker ps -a --filter "name=^/<INSPECTION_CONTAINER_NAME>$"` (must be empty). **Any volume reported non-empty** stays out of bulk cleanup and enters the full individual Database Volume Red Flag inspection above. Only verified-empty anonymous IDs from the exact enumerated set can proceed to the main Skill's deletion authorization check for per-object `docker volume rm <EXACT_ID>` commands.
+2. **Batch-inspect exact enumerated anonymous candidates via native read-only volume mounts** under the same inspection-only authorization and identity checks. Use the helper flags above and bounded batches of `--mount type=volume,src=<EXACT_ID>,dst=/vols/<EXACT_ID>,readonly,volume-nocopy`. Check every mounted volume for any entry (`find /vols/<EXACT_ID> -mindepth 1 -maxdepth 1 -print`), then verify helper absence with the projected container lookup above. **Any volume reported non-empty** stays out of bulk cleanup and enters the full individual Database Volume Red Flag inspection above. Only verified-empty anonymous IDs from the exact enumerated set can proceed to the main Skill's deletion authorization check for per-object `docker volume rm <EXACT_ID>` commands.
 
 ## Step 2D: Root-Cause Fix — Stop the Source, Not Just the Symptom
 

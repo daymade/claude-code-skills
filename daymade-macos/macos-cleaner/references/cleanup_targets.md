@@ -160,7 +160,7 @@ After confirming no active investigation needs the logs, move exact named files/
 
 ### High-value developer caches: preserve by default
 
-These were explicit decision points in the original skill and remain reachable for any named-cache request. A cache can be rebuildable and still be valuable. Measure the exact live path and ask whether its rebuild/redownload cost is acceptable before proposing removal — but an acceptable cost is not by itself sufficient: under the Phase 2 entry gate, these targets enter an action set only on verified never-used evidence or an explicit user direction naming the target.
+These were explicit decision points in the original skill and remain reachable for any named-cache request. A cache can be rebuildable and still be valuable. Measure the exact live path and establish acceptable rebuild or download cost before proposing removal. Apply the Phase 2 entry gate for never-used evidence or explicit user direction, including its Docker-specific instruction for previously used containers.
 
 | Target | Value retained | Real deletion impact | Default |
 |---|---|---|---|
@@ -191,7 +191,7 @@ Do not reopen a broad Mole scan for a named developer cache. Resolve one exact p
 | Hugging Face cache | Active service/project values for `HF_HOME`, `HF_HUB_CACHE`, or `XDG_CACHE_HOME` | `~/.cache/huggingface` only as a candidate | Prefer the installed Hugging Face cache-management command after verifying its current help. Without a verified supported control, keep internal cache subsets; whole inactive cache Trash is a separate user decision. |
 | ModelScope cache | Active service/project cache configuration | `~/.cache/modelscope` only as a candidate | Prefer the installed ModelScope cache-management command after verifying its current help. Without one, keep internal subsets; whole inactive cache Trash needs explicit redownload approval. |
 | JetBrains caches | **Help → Diagnostic Tools → Special Files and Folders** or `idea.system.path` | `~/Library/Caches/JetBrains/<product><version>` | Quit the IDE; prefer its cache invalidation UI. An exact cache for an uninstalled/retired product version may go to Trash. Never target config/plugins/local history by assuming every JetBrains directory is cache. |
-| Stopped Docker container | `docker inspect <exact-name-or-id>` plus `docker ps -a` | None | Use `references/docker_analysis.md`; stopped status alone never authorizes removal. |
+| Stopped Docker container | Projected identity, state and image from Step 2A of `references/docker_analysis.md` | None | Use Step 2C to account for the writable layer and mounted data, then bind the exact object to the applicable cleanup instruction. |
 
 #### uv cache retirement
 
