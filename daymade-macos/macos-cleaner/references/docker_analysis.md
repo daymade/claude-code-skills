@@ -4,7 +4,9 @@ Detailed Docker analysis workflow referenced from `SKILL.md`. Use this when deve
 
 ## Step 2A: Docker Deep Analysis
 
-Phase 1 is metadata-only. `docker info`, `docker image ls`, `docker ps -a`, `docker volume ls`, `docker system df -v`, `docker image inspect`, and `docker builder du` query existing daemon state. Do not run `docker run`, pull an image, or mount a volume in this phase. If metadata cannot establish a volume's value, stop and use the separately authorized inspection gate in Step 2C.
+Phase 1 is metadata-only. The inventory commands below query existing daemon state. Do not run `docker run`, pull an image, or mount a volume in this phase. If metadata cannot establish a volume's value, stop and use the separately authorized inspection gate in Step 2C.
+
+For container, image, or volume inspection, project only the fields needed for the decision. For example, `docker container inspect --format '{{.Id}} {{.State.Status}} {{.Image}}' <EXACT_CONTAINER_ID>` returns identity and runtime state. Keep raw environment, entrypoint, command, label, and volume option values out of logs and inventory artifacts because they can contain credentials. The default `docker ps` and verbose disk-usage table include command arguments.
 
 Use agent team to analyze Docker resources in parallel for comprehensive coverage:
 
@@ -22,11 +24,17 @@ docker ps -a --filter "ancestor=<IMAGE_ID>" --format "{{.Names}}\t{{.Status}}"
 
 **Agent 2 — Containers and Volumes**:
 ```bash
-# All containers with status
-docker ps -a --format "table {{.Names}}\t{{.Image}}\t{{.Status}}\t{{.Size}}"
+# All containers with status and writable size
+docker ps -a --size --format "table {{.ID}}\t{{.Names}}\t{{.Image}}\t{{.Status}}\t{{.Size}}"
 
-# Full per-image, per-container, and per-volume allocation tables
-docker system df -v
+# Per-image and per-volume allocation, projected before display
+(
+  set -o pipefail
+  docker system df --verbose --format json | jq -e '
+    select(has("Images") and has("Volumes")) |
+    {images: [(.Images // [])[] | {ID, Size, SharedSize, UniqueSize, Containers}],
+     volumes: [(.Volumes // [])[] | {Name, Links, Size}]}'
+)
 
 # Identify dangling volumes
 docker volume ls -f dangling=true
@@ -34,6 +42,8 @@ docker volume ls -f dangling=true
 # For each volume, check which container uses it
 docker ps -a --filter "volume=<VOLUME_NAME>" --format "{{.Names}}"
 ```
+
+If the installed Docker CLI lacks verbose JSON output or the projection fails, use the summary and scoped observations. Record unavailable per-object sizes as unknown.
 
 **Agent 3 — System Level**:
 ```bash
@@ -55,11 +65,11 @@ done
 
 Docker's numbers use different scopes. Do not copy an image's displayed `SIZE` into the plan as bytes guaranteed to return to the macOS Data volume.
 
-- In the Images table from `docker system df -v`, `UNIQUE SIZE` is the best upper bound for deleting the final reference to one image. `SHARED SIZE` cannot be assigned to one deletion; it is released only when no remaining image references those layers. Multiple tags may point to the same image ID, so deleting one tag may release zero.
+- In the projected image usage, `UniqueSize` is the best upper bound for deleting the final reference to one image. `SharedSize` cannot be assigned to one deletion; it is released only when no remaining image references those layers. Multiple tags may point to the same image ID, so deleting one tag may release zero.
 - Container `SIZE` is the writable layer estimate inside the Docker VM. Treat it as an upper bound until the exact container is removed.
 - Local-volume `SIZE` is allocation inside the Docker VM. It is not proof that the host APFS volume will immediately gain the same amount.
 - If shared-layer effects or runtime details prevent a defensible per-object number, write `unknown` or `upper bound: <value>` in the Phase-2 report. An honest unknown satisfies the contract; a false precise number does not.
-- **A summed total needs a second method before it enters a plan.** Adding per-image `UNIQUE SIZE` values can miss shared layers and container references. Recompute the total from a second direction (`docker system df -v` aggregate, or the shared-layer graph built from `docker image inspect` over every candidate) and treat any disagreement as a stop.
+- **A summed total needs a second method before it enters a plan.** Adding per-image `UniqueSize` values can miss shared layers and container references. Check the total against the applicable `docker system df` aggregate or the shared-layer graph built from `docker image inspect --format '{{json .RootFS.Layers}}'` over every candidate. Treat any disagreement as a stop.
 - On OrbStack, report VM object release and host-volume free space separately; use Step 2B for image discovery and version-specific reclaim behavior.
 
 ### Exact-record BuildKit eviction
@@ -189,10 +199,10 @@ Once external adoption is confirmed and a distinct legacy file has zero live ref
 docker image ls --no-trunc
 docker run --rm --name <INSPECTION_CONTAINER_NAME> \
   --pull=never --network=none --read-only --cap-drop=ALL \
-  --security-opt=no-new-privileges \
+  --security-opt=no-new-privileges --entrypoint /bin/sh \
   --mount type=bind,src=/var/lib/docker,dst=/x,readonly \
-  <LOCALLY_PRESENT_FULL_IMAGE_ID> sh -c "df -h /x; du -d 1 -h /x"
-docker ps -a --filter "name=^/<INSPECTION_CONTAINER_NAME>$"
+  <LOCALLY_PRESENT_FULL_IMAGE_ID> -ec 'df -h /x && du -d 1 -h /x'
+docker ps -a --filter "name=^/<INSPECTION_CONTAINER_NAME>$" --format '{{.ID}} {{.Status}}'
 ```
 
 The final query must be empty. If no suitable image is already present, stop with analysis incomplete or submit a separate image-pull plan; never let this diagnostic command pull implicitly.
@@ -236,39 +246,56 @@ Do not stop a running container or infer disposal permission from its state.
 docker ps -a --filter "volume=<VOLUME_NAME>" --format "{{.Names}}"
 
 # If empty → check if database volume (see below)
-# If not database → still inspect ownership/value, then ask about: docker volume rm <VOLUME_NAME>
+# Verify ownership, usefulness and existing deletion authorization before planning removal.
 ```
 
-**Database Volume Red Flag Rule**: If volume name contains mysql, postgres, redis, mongo, or mariadb, content inspection is mandatory before any deletion proposal. This inspection creates a temporary container, so it happens only after the main skill's inspection-only authorization gate. Resolve an already-present full image ID and assign an exact temporary-container name:
+**Database Volume Red Flag Rule**: If volume name contains mysql, postgres, redis, mongo, or mariadb, content inspection is mandatory before any deletion proposal. This inspection creates a temporary container, so it happens only after the main skill's inspection-only authorization gate. Pin a trusted, locally present probe image by full ID, with a compatible `/bin/sh` and probe utilities (for example, BusyBox tools in Alpine). Verify `docker image inspect --format '{{len .Config.Volumes}}' <IMAGE_ID>` returns `0` to exclude image-declared mounts. Assign an exact temporary-container name and override the image entrypoint.
+
+For each volume mount below, record the approved volume's name, driver, creation time and mountpoint via `docker volume inspect --format '{{.Name}} {{.Driver}} {{.CreatedAt}} {{.Mountpoint}}'`. Recheck those fields immediately before the mount and after the helper exits. `volume-nocopy` disables Docker's volume seeding, and `readonly` prevents helper writes. Docker can create a missing volume by name. If another writer can remove or replace a volume during these checks, coordinate an inspection window or keep that volume unresolved. A failed lookup, missing or changed identity field, or unsupported mount flag stops inspection of the affected volume.
+
 ```bash
 docker run --rm --name <INSPECTION_CONTAINER_NAME> \
   --pull=never --network=none --read-only --cap-drop=ALL \
-  --security-opt=no-new-privileges \
-  --mount type=volume,src=<VOLUME_NAME>,dst=/data,readonly \
-  <LOCALLY_PRESENT_FULL_IMAGE_ID> sh -c "ls -la /data; du -d 1 -h /data"
-docker ps -a --filter "name=^/<INSPECTION_CONTAINER_NAME>$"
+  --security-opt=no-new-privileges --entrypoint /bin/sh \
+  --mount type=volume,src=<VOLUME_NAME>,dst=/data,readonly,volume-nocopy \
+  <LOCALLY_PRESENT_FULL_IMAGE_ID> -ec 'ls -la /data && du -d 1 -h /data && printf "scan-complete /data\n"'
+docker ps -a --filter "name=^/<INSPECTION_CONTAINER_NAME>$" --format '{{.ID}} {{.Status}}'
 ```
 
-The final query must be empty. Any command failure, missing local image, unexpected write requirement, or residual temporary container stops the investigation. Only after the user confirms the inspected data is not needed may the agent prepare a separate exact deletion plan.
+Require Docker exit 0, a `scan-complete /data` line and an empty final helper query. Missing output, any command failure, missing local image, unexpected write requirement, or residual temporary container stops the investigation. Establish that the source copy can be retired before including it in an exact deletion plan. Use the main Skill's existing authorization check before execution. Inspection approval only covers inspection.
 
 **This rule also applies to anonymous volumes with no name to match against.** A volume's opaque name and missing container references do not establish its value. PostgreSQL data directories (`pg_wal`, `global/pg_control`) can survive their containers. Inspect content under the same authorization gate before proposing deletion.
+
+Classify data before creating a backup. Account for the container's writable layer and every mount in the authorized scope.
+
+- **Rebuildable fixture or verified duplicate.** Verify the seed or the authoritative copy covers the useful data. Proceed through the exact deletion gate without making another backup.
+- **Unique useful data.** Check that the intended destination, access, and dependencies are ready. Transfer the useful data through the supported import path and independently read it back at the destination before retiring its source. When transfer is deferred, identify the retained source or existing verified reconstruction inputs and record any pending import. Retire the old source only after its useful data is recovered or independently shown to be reconstructible.
+- **Unknown value or ownership.** Keep the source while resolving the uncertainty. Make a temporary recovery copy only for a specific operation that needs it, then retire it when the recovery dependency is cleared.
+
+Recheck the exact resources and their live references before disposal. If identity, usage, or recovery evidence changes, stop and reassess the affected resources.
 
 Inspect every candidate rather than sampling and extrapolating, but keep the scope auditable: enumerate the exact approved volume names in the inspection plan and run one authorized read-only mount command per name. Do not discover a new population inside an execution loop.
 
 ```bash
 docker run --rm --name <INSPECTION_CONTAINER_NAME> \
   --pull=never --network=none --read-only --cap-drop=ALL \
-  --security-opt=no-new-privileges \
-  --mount type=volume,src=<EXACT_APPROVED_VOLUME_NAME>,dst=/data,readonly \
-  <LOCALLY_PRESENT_FULL_IMAGE_ID> find /data -type f -print
+  --security-opt=no-new-privileges --entrypoint /bin/sh \
+  --mount type=volume,src=<EXACT_APPROVED_VOLUME_NAME>,dst=/data,readonly,volume-nocopy \
+  <LOCALLY_PRESENT_FULL_IMAGE_ID> -euc '
+    set -o pipefail
+    for target in "$@"; do
+      output_bytes=$(find "$target" -mindepth 1 -maxdepth 1 -print | wc -c)
+      printf "scan-complete %s %d\n" "$target" "$output_bytes"
+    done' probe /data
+docker ps -a --filter "name=^/<INSPECTION_CONTAINER_NAME>$" --format '{{.ID}} {{.Status}}'
 ```
 
-Any volume reported non-empty goes through the full Database Volume Red Flag inspection above before deletion. Do not delete based on the sample-and-extrapolate shortcut this rule exists to warn against.
+Require Docker exit 0, exactly one `scan-complete <path> <bytes>` line for each expected mount target, and an empty final helper query. A byte count of zero means the scan found no directory entries. Positive counts go to the full Database Volume Red Flag inspection above. Missing, duplicate or unexpected results leave the affected batch unresolved.
 
 **Large cohorts of automated/CI anonymous dangling volumes (dozens to hundreds):** spawning one inspection container per volume does not scale, yet the database-volume safeguard and mount-isolation boundary still apply. Follow a two-step separation without weakening coverage:
 
-1. **Separate named volumes from 64-hex anonymous dangling volumes first** using `docker volume ls -f dangling=true -q` and `docker volume inspect` (`Labels`, `CreatedAt`). Keep every named volume out of the bulk cohort for individual ownership review.
-2. **Batch-inspect exact enumerated anonymous candidates via native read-only volume mounts** under the same inspection-only authorization gate (using an already-present full image ID, an exact temporary-container name, `--pull=never --network=none --read-only --cap-drop=ALL --security-opt=no-new-privileges`, and bounded batches of `--mount type=volume,src=<EXACT_ID>,dst=/vols/<EXACT_ID>,readonly` — never host-mounting `/var/lib/docker/volumes` and never discovering new volumes inside the loop). Check every mounted volume for any file (`find /vols/<EXACT_ID> -mindepth 1 -maxdepth 1 -print`), then verify container cleanup with `docker ps -a --filter "name=^/<INSPECTION_CONTAINER_NAME>$"` (must be empty). **Any volume reported non-empty** stays out of bulk cleanup and enters the full individual Database Volume Red Flag inspection above; only verified-empty anonymous IDs from the exact enumerated set proceed to explicit user confirmation using per-object `docker volume rm <EXACT_ID>` commands.
+1. **Separate named volumes from 64-hex anonymous dangling volumes first** using `docker volume ls -f dangling=true -q` and `docker volume inspect --format '{{.Name}} {{.CreatedAt}} {{len .Labels}}' <EXACT_ID>`. Keep named volumes and volumes with unclear provenance out of the bulk cohort for individual ownership review.
+2. **Batch-inspect exact enumerated anonymous candidates via native read-only volume mounts** under the same inspection-only authorization and identity checks. Use the helper above with a bounded list of `--mount type=volume,src=<EXACT_ID>,dst=/vols/<EXACT_ID>,readonly,volume-nocopy` flags. Pass the same explicit `/vols/<EXACT_ID>` paths after `probe` to the shell loop. Require one result for every path and verify helper absence. **Any volume reported non-empty** stays out of bulk cleanup and enters the full individual Database Volume Red Flag inspection above. Only verified-empty anonymous IDs from the exact enumerated set can proceed to the main Skill's deletion authorization check for per-object `docker volume rm <EXACT_ID>` commands.
 
 ## Step 2D: Root-Cause Fix — Stop the Source, Not Just the Symptom
 
