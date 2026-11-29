@@ -259,7 +259,7 @@ def _create_fake_store(root: Path) -> Path:
             "type": "GENERIC",
             "status": "DONE",
             "created_at": "2026-11-20T04:28:06Z",
-            "content": "README_CONTENT_SHORT...",
+            "content": "README_CONTENT_FULL...",
             "truncated_fields": ["content"],
         },
         {
@@ -601,8 +601,15 @@ class TestReadAntigravitySession(unittest.TestCase):
         self.assertEqual(rc, 0)
         step = json.loads(out)["steps"][0]
         self.assertFalse(step["hydrated_from_full"])
-        self.assertEqual(step["original_record"]["content"], "README_CONTENT_SHORT...")
+        self.assertEqual(step["original_record"]["content"], "README_CONTENT_FULL...")
         self.assertEqual(step["truncated_fields"], ["content"])
+
+        full.write_text(json.dumps({**duplicate, "content": "unverified competing expansion"}) + "\n", encoding="utf-8")
+        rc, out, _ = self._run_cli([*base, "--step", "2", "--original-record"])
+        self.assertEqual(rc, 0)
+        step = json.loads(out)["steps"][0]
+        self.assertFalse(step["hydrated_from_full"])
+        self.assertEqual(step["original_record"]["content"], "README_CONTENT_FULL...")
 
     def test_large_timeline_preserves_extended_only_anchors(self) -> None:
         base = ["--app-data-dir", str(self.store), "--session", "conv-alpha-001", "--format", "json"]

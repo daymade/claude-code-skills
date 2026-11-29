@@ -644,6 +644,20 @@ def parse_step_range(spec: str) -> tuple[int, int]:
     return lo, hi
 
 
+def compatible_expansion(compact: dict[str, Any], expanded: dict[str, Any]) -> bool:
+    if any(compact.get(key) != expanded.get(key) for key in ("type", "source", "created_at")):
+        return False
+    if "content" not in (compact.get("truncated_fields") or []):
+        return True
+    preview, body = compact.get("content"), expanded.get("content")
+    if not isinstance(preview, str) or not isinstance(body, str):
+        return False
+    # Native shortened records retain the head of the text. Compare a short
+    # witness rather than treating the provider's middle-cut marker as content.
+    prefix = preview.removesuffix("...").removesuffix("…")[:128]
+    return bool(prefix) and body.startswith(prefix)
+
+
 def transcript_paths(app_data_dir: Path, conv_id: str) -> tuple[Path, Path, Path]:
     brain = (app_data_dir / "brain").resolve()
     directory = brain / validate_conversation_id(conv_id)
@@ -789,9 +803,7 @@ def read_session(
     for r in steps:
         idx = r.get("step_index")
         candidate = full_map.get(idx) if type(idx) is int else None
-        if candidate and all(
-            r.get(key) == candidate.get(key) for key in ("type", "source", "created_at")
-        ):
+        if candidate and compatible_expansion(r, candidate):
             merged = dict(candidate)
             merged["_hydrated_from_full"] = True
             hydrated_steps.append(merged)
