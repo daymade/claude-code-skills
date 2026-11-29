@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import argparse
 from datetime import datetime, timezone
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -26,7 +27,7 @@ import re
 import sqlite3
 import stat
 import sys
-from typing import Any
+from typing import Any, Callable
 from urllib.parse import unquote, urlparse
 
 DEFAULT_APP_DATA_DIR = Path.home() / ".gemini" / "antigravity-cli"
@@ -569,11 +570,15 @@ def query_sessions(
     }
 
 
-def _load_full_steps(full_path: Path, needed_steps: set[int]) -> dict[int, dict[str, Any]]:
-    """Stream transcript_full.jsonl and return ONLY the requested step_index records."""
-    if not needed_steps or not full_path.is_file():
+def _load_full_steps(
+    full_path: Path, needed_steps: set[int],
+    include_extended_only: Callable[[int], bool] | None = None,
+) -> dict[int, dict[str, Any]]:
+    """Return unambiguous selected records from the extended transcript."""
+    if not (needed_steps or include_extended_only) or not full_path.is_file():
         return {}
     found: dict[int, dict[str, Any]] = {}
+    ambiguous: set[int] = set()
     with open(full_path, "r", encoding="utf-8", errors="replace") as fh:
         for line in fh:
             if not line.strip():
@@ -585,10 +590,15 @@ def _load_full_steps(full_path: Path, needed_steps: set[int]) -> dict[int, dict[
             if not isinstance(rec, dict):
                 continue
             idx = rec.get("step_index")
-            if isinstance(idx, int) and idx in needed_steps:
+            if type(idx) is not int or idx in ambiguous:
+                continue
+            if idx not in needed_steps and not (include_extended_only and include_extended_only(idx)):
+                continue
+            if idx in found:
+                found.pop(idx)
+                ambiguous.add(idx)
+            else:
                 found[idx] = rec
-                if len(found) == len(needed_steps):
-                    break
     return found
 
 
@@ -634,6 +644,32 @@ def parse_step_range(spec: str) -> tuple[int, int]:
     return lo, hi
 
 
+def transcript_paths(app_data_dir: Path, conv_id: str) -> tuple[Path, Path, Path]:
+    brain = (app_data_dir / "brain").resolve()
+    directory = brain / validate_conversation_id(conv_id)
+    if directory.resolve() != directory:
+        raise ValueError("Conversation identity does not match its directory")
+    logs = directory / ".system_generated" / "logs"
+    compact, full = (logs / name for name in ("transcript.jsonl", "transcript_full.jsonl"))
+    if any(not path.resolve().is_relative_to(directory) for path in (compact, full)):
+        raise ValueError("Transcript path escapes its conversation directory")
+    return directory, compact, full
+
+
+def transcript_revision(app_data_dir: Path, conv_id: str) -> str:
+    witnesses = []
+    for path in transcript_paths(app_data_dir, conv_id)[1:]:
+        try:
+            entry = path.stat()
+        except FileNotFoundError:
+            witnesses.append(None)
+        else:
+            if not stat.S_ISREG(entry.st_mode):
+                raise ValueError("Transcript is not a regular file")
+            witnesses.append((entry.st_dev, entry.st_ino, entry.st_size, entry.st_mtime_ns, entry.st_ctime_ns))
+    return hashlib.sha256(json.dumps(witnesses).encode()).hexdigest()
+
+
 def read_session(
     app_data_dir: Path,
     conv_id: str,
@@ -648,16 +684,7 @@ def read_session(
     through_step: int | None = None,
     original_record: bool = False,
 ) -> dict[str, Any]:
-    conv_id = validate_conversation_id(conv_id)
-    brain_root = (app_data_dir / "brain").resolve(strict=False)
-    conv_dir = (brain_root / conv_id).resolve(strict=False)
-    if conv_dir.parent != brain_root:
-        raise ValueError(f"Conversation directory escapes brain root: {conv_id!r}")
-
-    compact_path = conv_dir / ".system_generated" / "logs" / "transcript.jsonl"
-    full_path = conv_dir / ".system_generated" / "logs" / "transcript_full.jsonl"
-    if any(not path.resolve().is_relative_to(conv_dir) for path in (compact_path, full_path)):
-        raise ValueError("Transcript path escapes its conversation directory")
+    conv_dir, compact_path, full_path = transcript_paths(app_data_dir, conv_id)
     if not compact_path.is_file():
         return {
             "mode": "session",
@@ -699,6 +726,7 @@ def read_session(
 
     steps: list[dict[str, Any]] = []
     parse_errors = 0
+    unplaced_records = 0
     with open(compact_path, "r", encoding="utf-8", errors="replace") as fh:
         for line_no, raw in enumerate(fh, 1):
             if not raw.strip():
@@ -712,8 +740,12 @@ def read_session(
                 parse_errors += 1
                 continue
             idx = rec.get("step_index")
-            if through_step is not None and (type(idx) is not int or idx > through_step):
-                continue
+            if through_step is not None:
+                if type(idx) is not int or idx < 0:
+                    unplaced_records += 1
+                    continue
+                if idx > through_step:
+                    continue
             rec["_line"] = line_no
             steps.append(rec)
 
@@ -742,7 +774,17 @@ def read_session(
             elif tool_evidence and t in ("PLANNER_RESPONSE", "GENERIC"):
                 hydrate_needed.add(idx)
 
-    full_map = _load_full_steps(full_path, hydrate_needed)
+    retained_indices = {
+        r["step_index"] for r in steps if type(r.get("step_index")) is int
+    }
+
+    def extended_only(index: int) -> bool:
+        if index < 0 or index in retained_indices or (through_step is not None and index > through_step):
+            return False
+        return step_range is None or step_range[0] <= index <= step_range[1]
+
+    include_extended = extended_only if timeline or step_range is not None or through_step is not None else None
+    full_map = _load_full_steps(full_path, hydrate_needed, include_extended)
     hydrated_steps: list[dict[str, Any]] = []
     for r in steps:
         idx = r.get("step_index")
@@ -755,11 +797,24 @@ def read_session(
             hydrated_steps.append(merged)
         else:
             hydrated_steps.append(r)
+    expanded_only = [dict(row, _hydrated_from_full=True) for idx, row in full_map.items() if idx not in retained_indices]
+    if expanded_only:
+        hydrated_steps.extend(expanded_only)
+        hydrated_steps.sort(key=lambda row: row["step_index"] if type(row.get("step_index")) is int else -1)
 
     if timeline:
-        return build_timeline(conv_id, summary_meta, hydrated_steps, parse_errors, full_path.is_file(), through_step)
+        packet = build_timeline(conv_id, summary_meta, hydrated_steps, parse_errors, full_path.is_file(), through_step)
+        packet["coverage"]["unanchored_steps"] += unplaced_records
+        return packet
 
     subagent_files = _load_subagent_metadata(conv_dir)
+    unplaced_subagents = 0
+    if through_step is not None:
+        unplaced_subagents = sum(type(row["spawn_step_index"]) is not int for row in subagent_files)
+        subagent_files = [
+            row for row in subagent_files
+            if type(row["spawn_step_index"]) is int and 0 <= row["spawn_step_index"] <= through_step
+        ]
 
     # Specialized mode: exact step range
     if step_range is not None:
@@ -787,18 +842,21 @@ def read_session(
                         for tc in r["tool_calls"]
                     ]
                 if original_record:
+                    del item["content"]
+                    item.pop("tool_calls", None)
                     item["original_record"] = {
                         key: val for key, val in r.items() if key not in ("_line", "_hydrated_from_full")
                     }
                 selected.append(item)
         return {
             "mode": "step_range",
-            "status": "ok",
+            "status": "ok" if not original_record or len(selected) == 1 else "missing_or_ambiguous",
             "conversation_id": conv_id,
             "step_range": f"{lo}..{hi}",
             "transcript_path": str(compact_path),
             "full_transcript_present": full_path.is_file(),
             "parse_errors": parse_errors,
+            "unplaced_records": unplaced_records,
             "steps": selected,
         }
 
@@ -823,6 +881,7 @@ def read_session(
             "count": len(inputs),
             "through_step": through_step,
             "parse_errors": parse_errors,
+            "unplaced_records": unplaced_records,
             "user_inputs": inputs,
         }
 
@@ -848,6 +907,7 @@ def read_session(
             "full_transcript_present": full_path.is_file(),
             "parse_errors": parse_errors,
             "registered_subagents": subagent_files,
+            "unplaced_subagents": unplaced_subagents,
             "invoke_subagent_calls": dispatches,
         }
 
@@ -983,10 +1043,12 @@ def read_session(
         ),
         "through_step": through_step,
         "parse_errors": parse_errors,
+        "unplaced_records": unplaced_records,
         "time_range": {"first": first_ts, "last": last_ts},
         "models": models_seen,
         "compaction_checkpoints": checkpoints,
         "subagents": subagent_files,
+        "unplaced_subagents": unplaced_subagents,
         "user_inputs": user_inputs,
         "tool_counts": dict(sorted(tool_counts.items(), key=lambda kv: (-kv[1], kv[0]))),
         "files_changed": files_changed,
@@ -1259,6 +1321,23 @@ def clip_output(text: str, max_bytes: int) -> str:
     return clipped + notice
 
 
+def encode_json(payload: dict[str, Any], max_bytes: int) -> str:
+    if payload.get("mode") != "timeline":
+        return json.dumps(payload, ensure_ascii=False, indent=2) + "\n"
+    # Preserve the step index if the display projection is too large. The
+    # original-record view still reads the retained source on explicit request.
+    out = json.dumps(payload, ensure_ascii=False, separators=(",", ":")) + "\n"
+    limit = 8000
+    while max_bytes > 0 and len(out.encode("utf-8")) > max_bytes and limit >= 125:
+        for step in payload.get("steps", []):
+            if len(step["text"]) > limit:
+                step["text"] = step["text"][:limit]
+                step["preview_clipped"] = True
+        out = json.dumps(payload, ensure_ascii=False, separators=(",", ":")) + "\n"
+        limit //= 2
+    return out
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="Read indexed metadata, FTS5 search results, and exact-session evidence from local Antigravity (agy) history."
@@ -1285,6 +1364,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--timeline", action="store_true", help="With --session: emit anchored previews and transcript coverage as JSON")
     parser.add_argument("--through-step", type=int, help="With --session: omit records after this inclusive handoff boundary")
     parser.add_argument("--original-record", action="store_true", help="With --step N and JSON: include the original unprojected record")
+    parser.add_argument("--expect-revision", help="With --session: require the transcript revision observed in a prior JSON read")
     parser.add_argument("--tool-evidence", action="store_true", help="With --session: extract tool calls and paired GENERIC results")
     parser.add_argument("--tool", help="With --tool-evidence: filter by exact tool name")
     parser.add_argument("--contains", help="With --tool-evidence: case-insensitive literal substring filter")
@@ -1298,7 +1378,7 @@ def main(argv: list[str] | None = None) -> int:
     session_submodes = sum(
         bool(x) for x in (args.verbatim_inputs, args.subagents, args.step is not None, args.tool_evidence, args.timeline)
     )
-    session_only = session_submodes > 0 or bool(args.tool or args.contains) or args.through_step is not None
+    session_only = session_submodes > 0 or bool(args.tool or args.contains or args.expect_revision) or args.through_step is not None
     if session_only and args.session is None:
         parser.error("Session evidence options require --session")
     if session_submodes > 1:
@@ -1309,6 +1389,8 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("--timeline requires --format json")
     if args.original_record and (args.step is None or ":" in args.step or args.format != "json"):
         parser.error("--original-record requires a single --step N and --format json")
+    if args.expect_revision is not None and not re.fullmatch(r"[0-9a-f]{64}", args.expect_revision):
+        parser.error("--expect-revision must be a 64-character lowercase hex string")
     if (args.tool or args.contains) and not args.tool_evidence:
         parser.error("--tool and --contains require --tool-evidence")
     if args.sort is not None and not args.list:
@@ -1319,6 +1401,9 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         if args.session is not None:
+            revision = transcript_revision(app_data_dir, args.session)
+            if args.expect_revision is not None and args.expect_revision != revision:
+                raise ValueError("Transcript revision changed. Read the conversation again.")
             step_rng = parse_step_range(args.step) if args.step is not None else None
             payload = read_session(
                 app_data_dir=app_data_dir,
@@ -1334,6 +1419,9 @@ def main(argv: list[str] | None = None) -> int:
                 through_step=args.through_step,
                 original_record=args.original_record,
             )
+            if transcript_revision(app_data_dir, args.session) != revision:
+                raise ValueError("Transcript changed during the read. Read the conversation again.")
+            payload["source_revision"] = revision
         elif args.query is not None:
             payload = query_sessions(
                 app_data_dir=app_data_dir,
@@ -1357,7 +1445,7 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     if args.format == "json":
-        out = json.dumps(payload, ensure_ascii=False, indent=2) + "\n"
+        out = encode_json(payload, args.max_output_bytes)
         raw_len = len(out.encode("utf-8"))
         if args.max_output_bytes > 0 and raw_len > args.max_output_bytes:
             trunc_env = {

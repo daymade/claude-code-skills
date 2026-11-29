@@ -418,8 +418,9 @@ Use the bundled zero-dependency reader `scripts/read_antigravity_session.py` —
 Key invariants:
 
 - Use `--through-step N` across evidence views to freeze the inclusive original-work
-  boundary for a takeover. Timeline previews report clipping and coverage. A missing
-  step number is a gap in the retained log, with no claim about why it is absent.
+  boundary for a takeover. Use the JSON `source_revision` with `--expect-revision`
+  to bind follow-up reads to the same transcript files. Timeline previews report
+  clipping and coverage. A missing step number marks a gap in the retained log.
 - Opens `conversation_summaries.db` strictly read-only (`?mode=ro`) and refuses to fall back to a
   raw corpus scan when the DB is missing or conversations are unindexed; always read the reported
   `unindexed_brain_dirs`, `stale_db_timestamp_count`, and `fts_indexed_conversations` coverage numbers.
