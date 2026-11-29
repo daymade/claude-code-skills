@@ -885,6 +885,9 @@ label and message at a human confirmation gate. Unknown target identity fails
 fast. Automatic self delivery also requires the config-bound sender path and
 digest; a matching basename is not identity. A pending item is not a delivery
 receipt, and an automatic outbox path gets one non-retrying HTTP attempt.
+Reviewed historical unknowns follow the notification Skill's reconciliation
+contract: preserve original bytes in a hash-bound ledger, never resend or mark
+them delivered, and keep new unknowns active.
 
 ### Testing Skills Locally
 
