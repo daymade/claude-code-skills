@@ -644,7 +644,10 @@ restore the complete verified WIP set after materializing the new base.
 
 While retaining exclusive writer ownership, fetch again, re-query hosting branches/PRs, and
 re-enumerate local refs. Compare each tip with the frozen ref manifest and, when present, the verified
-bundle heads. Recheck that the retained remote carrier still contains each exempted exact commit.
+bundle heads. Recheck each exemption according to its class: the retained remote carrier still
+contains each exact-object exempted commit, the verified `origin/main` base is at or ahead of the
+audited SHA for each content-contained / hunk-verified `SUPERSEDED` item (no bundle created), and
+explicit permanent-discard approval is on record for each audited `DISCARD` item.
 A new branch, changed tip, lost carrier, or late PR inside the change-authorized set is new evidence:
 stop and reclassify; rebuild a recovery export only when the new threatened state needs one. A newly discovered collaborator object
 does not silently join that set; record it as inspect-only or excluded and rebuild only if the next
@@ -661,7 +664,8 @@ If every local/hosted branch, associated PR head, and linked worktree path in th
 explicitly change-authorized, the task is complete only when all are independently true. Before any
 terminal claim, reconcile every original inventory row and frozen path to an explicit outcome:
 content delivered and current-consumer behavior verified, intentionally superseded through the
-ladder, intentionally caller-retained, inspect-only/excluded and untouched, or unresolved. A
+ladder, explicitly user-approved permanent discard after per-item content audit, intentionally
+caller-retained, inspect-only/excluded and untouched, or unresolved. A
 preserved export is recovery evidence, not delivery; every unresolved item remains unfinished.
 
 - for local one-main, the primary checkout is attached to `main` and the entire current
@@ -673,8 +677,8 @@ preserved export is recovery evidence, not delivery; every unresolved item remai
 - the index has no staged residue from the convergence;
 - every pre-existing WIP path still byte-matches its frozen source/backup, even if Git now reports
   a different tracked/untracked classification;
-- until separately authorized artifact retirement completes, the recovery bundle still verifies
-  and lists the retired exact tips.
+- when a recovery bundle or artifact was created, it still verifies and lists the retired exact tips
+  until separately authorized artifact retirement completes.
 
 After establishing the semantic and publication evidence above, bind the requested resource readback
 to the first frozen manifest and its preparation-time hash:
@@ -776,8 +780,8 @@ user-requested recovery artifact once every original item already has an explici
 supersession, discard, or live-retention outcome and the retained paths are named — never create a
 single catch-all offline backup of unreviewed branches or dirty worktrees and claim "Retain
 recovery" as closeout. **No leftovers in the authorized set:** that recovery set's continued presence is not a
-lawful terminal state. Every original retirement target must be delivered or proven intentionally
-superseded, no unresolved or backup-only payload may remain, and every separately authorized
+lawful terminal state. Every original retirement target must be delivered, proven intentionally
+superseded, or explicitly user-approved as permanent `DISCARD` after per-item content audit; no unresolved or backup-only payload may remain, and every separately authorized
 temporary artifact must be retired and independently proven absent. Name maintained or
 caller-retained refs explicitly instead of counting them as delivered. Inspect-only or excluded
 active collaborator WIP stays untouched and separately reported; neither outcome expands authority
@@ -956,9 +960,16 @@ stashes and unique uncommitted bytes retain their own preservation procedures.
    objects at restore time; verify that recovery before relying on it. Do not silently change the
    existing helper's self-contained export contract.
 5. Immediately before deletion, require the current authorized tip to equal the frozen SHA and
-   independently recheck the retained carrier. A moved ref or lost carrier reopens classification;
-   the absence of a bundle does not remove this final gate. After removal, verify the commit still
-   resolves through its retained carrier or required recovery artifact.
+   independently recheck its pre-removal precondition by disposition class: (a) for an exact-object
+   carrier exemption, recheck the retained remote carrier still contains `<tip>`; (b) for a
+   content-contained / hunk-verified `SUPERSEDED` item with no bundle, recheck `origin/main` still
+   resolves at or ahead of the audited SHA without regression; (c) for an audited `DISCARD` item,
+   confirm the per-item content summary and explicit user permanent-discard approval are recorded.
+   A moved ref, lost carrier, or reverted base reopens classification; the absence of a bundle does
+   not remove this final gate. After removal, verify the matching postcondition: the commit still
+   resolves through its retained carrier or required recovery artifact for (a), the audited
+   `origin/main` base still resolves at or ahead of the audited SHA (pre-squash OID intentionally
+   waived) for (b), or the retired ref is absent for (c).
 6. When the retained carrier is an annotated archive tag, independently read back both remote
    identities before deleting the branch: `refs/tags/<tag>` must equal the local annotated tag
    object, and `refs/tags/<tag>^{}` must equal the frozen branch tip. A read with both exact patterns,

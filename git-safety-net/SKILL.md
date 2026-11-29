@@ -131,7 +131,9 @@ report-only until the user expands the authorized targets.
    ref to still equal its frozen manifest SHA (and bundle head when export was required).
    A new branch, a moved tip, or a new parallel
    PR reopens classification and the preservation decision; rebuild a required recovery export,
-   or revalidate the retained carrier for an exact-object exemption. Do not delete against a stale inventory.
+   revalidate the retained carrier for an exact-object exemption, or re-verify the audited
+   `origin/main` base for a hunk-verified `SUPERSEDED` exemption (or confirm explicit
+   permanent-discard approval for `DISCARD`). Do not delete against a stale inventory.
    **Scope has a fourth axis: OWNERSHIP.** Repository visibility does not make every visible object
    part of this task. Partition discovered refs/worktrees/PRs into change-authorized, inspect-only,
    and explicitly excluded sets before acting; compute cleanup success over the authorized set.
@@ -717,9 +719,11 @@ evidence are satisfied:
 - Stashes: drop from the **highest index down** (`drop stash@{2}` before `stash@{1}`) — indices
   shift as you drop, and top-down keeps every number meaning what your backup filenames say.
 - Linked worktrees: complete [Worktree retirement](references/merge_verification.md#worktree-retirement--prove-the-checkout-is-disposable-before-removal).
-- Local branches: prefer `git branch -d` (refuses unmerged); use `-D` only for items Step 1
-  proved merged/superseded (with a targeted rollback export only when the preservation decision
-  requires preserving an exact unlanded object) and the user authorized deleting — never use `-D`
+- Local branches: prefer `git branch -d` (refuses unmerged); use `-D` only for items that either
+  (a) Step 1 proved merged/superseded (with a targeted rollback export only when the preservation
+  decision requires preserving an exact unlanded object) and the user authorized deleting, or
+  (b) Mode E's per-item content audit classified as `DISCARD` and the user explicitly approved
+  permanently discarding after reviewing the exact per-item content summary — never use `-D`
   against unreviewed branches parked in an offline backup archive. **A squash-merge is the usual
   reason `-d` refuses a branch whose content is fully merged**: `-d` judges by commit ancestry, and
   the squash replaced the branch's commits with one new-SHA commit, so ancestry is broken even
