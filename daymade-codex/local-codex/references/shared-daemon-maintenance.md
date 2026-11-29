@@ -56,8 +56,8 @@ checks even if the target version is already running.
    when tags disagree or lag. A tag named `beta` can point to an older build.
 2. Through the ordinary login shell, read `codex --version` and
    `codex app-server daemon version`. Compare the CLI, the daemon's selected
-   package and its running version with the target. For a fresh operation,
-   finish with that readback if all match and package provenance is established.
+   package and its running version with the target. If all match and package
+   provenance is established, skip package changes and go to step 4.
    Before any change, trace the CLI entrypoint and reported `managedCodexPath`
    to their package selectors. A retained legacy daemon can share the
    standalone CLI selector.
@@ -99,7 +99,7 @@ checks even if the target version is already running.
       layout and work-preservation checks above. The command copies and
       pins the package and restarts the running App Server.
 
-4. Close the operation only when the ordinary CLI, the daemon's selected
+4. Complete local adoption only when the ordinary CLI, the daemon's selected
    package and the running backend all read back the target. Verify package
    provenance and process identity as described in
    [adoption verification](#verify-adoption-then-each-requested-continuation).
@@ -107,9 +107,20 @@ checks even if the target version is already running.
    report that the running version has yet to be checked. If the operation
    cannot converge, use a supported recovery path when safe and report the
    observed versions and remaining gap.
-   When the local host also acts as controller for managed worker nodes, run
-   the fleet release rollout and verify CLI version and model parity across
-   workers so configuration sync does not drift ahead of worker binaries.
+   Verify the local client through the running App Server, then apply the
+   [fleet parity check](#verify-managed-fleet-parity) before closing the upgrade.
+
+## Verify managed fleet parity
+
+If the operator manages remote Codex workers alongside this controller, reuse
+current evidence only if it verifies both the target CLI version and model parity
+with the controller for every online authorized worker. If either check is
+unverified, use the operator's configured, authorized fleet rollout procedure or
+skill to sync those workers while preserving OAuth credentials and active login
+state. After rollout, verify each online authorized worker's CLI version and
+model against the controller. Keep confirmed-offline workers in the fleet report
+as pending. Report fleet work as incomplete if the required procedure is
+unavailable or either parity check remains unverified.
 
 ## Bind the service and preserve affected work
 

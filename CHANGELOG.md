@@ -7,6 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **local-codex** (`daymade-codex` v2.4.25 → v2.4.26). Check managed workers for CLI version and model parity after verifying the local controller, including when it already runs the target release.
 - **read-codex-history** (`daymade-claude-code` v5.3.20 → v5.3.21). Attribute interrupted terminals before lookup, reconcile already-reopened IDs, and route an authorized Ghostty reopen by destination.
 - **ghostty-use** (`ghostty-use` v1.17.2 → v1.17.3). Correlate remote-client exits with local terminal and exact session evidence. Verify native Tab layout and that wheel scrolling moves the transcript while preserving composer text.
 - **local-codex** (`daymade-codex` v2.4.24 → v2.4.25): Document exact-release standalone CLI and shared App Server prerelease upgrades and avoid duplicate SQLite integrity scans during diagnostics.
