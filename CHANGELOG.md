@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 - **transcript-fixer** (`daymade-audio` v1.65.14 → v1.65.15). Document preview command boundaries and distinguish the corpus check that accompanies a dictionary write.
+- **skill-creator** (`daymade-skill` v1.84.9 → v1.84.10). Verify local-write fixtures with isolated sync queues and blocked outbound access, then read back the local result.
 - **claude-code-hooks** (`daymade-claude-code` v5.3.21 → v5.3.22). Route recurring inspection blocks to the audit guide and verify a valid original input and a matching must-block case.
 
 - **lark-cli-router** (v1.0.8 → v1.0.9). Request the approved profile scope in one authorization, distinguish the consent deadline from credential lifetime and renewal, and resume the original target read after consent.
