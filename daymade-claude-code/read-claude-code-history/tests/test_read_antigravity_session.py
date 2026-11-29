@@ -259,7 +259,7 @@ def _create_fake_store(root: Path) -> Path:
             "type": "GENERIC",
             "status": "DONE",
             "created_at": "2026-11-20T04:28:06Z",
-            "content": "README_CONTENT_SHORT...",
+            "content": "README_CONTENT_FULL...",
             "truncated_fields": ["content"],
         },
         {
@@ -558,6 +558,78 @@ class TestReadAntigravitySession(unittest.TestCase):
         )
         self.assertEqual(data["files_changed"], [str(self.ws_alpha / "config.md")])
         self.assertEqual(data["terminal_assistant_reply"]["text"], "All done and verified.")
+
+    def test_timeline_and_original_record_respect_takeover_boundary(self) -> None:
+        base = ["--app-data-dir", str(self.store), "--session", "conv-alpha-001", "--format", "json"]
+        rc, out, _ = self._run_cli([*base, "--timeline", "--through-step", "3"])
+        self.assertEqual(rc, 0)
+        timeline = json.loads(out)
+        self.assertEqual(timeline["through_step"], 3)
+        self.assertEqual(timeline["steps"][0]["text"], "First user prompt with details")
+        self.assertTrue(all(row["step_index"] <= 3 for row in timeline["steps"]))
+        self.assertTrue(timeline["coverage"]["full_transcript_present"])
+        rc, out, _ = self._run_cli([*base, "--subagents", "--through-step", "3"])
+        self.assertEqual(rc, 0)
+        self.assertEqual(json.loads(out)["registered_subagents"], [])
+
+        rc, out, _ = self._run_cli([*base, "--step", "0", "--original-record"])
+        self.assertEqual(rc, 0)
+        row = json.loads(out)["steps"][0]["original_record"]
+        self.assertEqual(row["step_index"], 0)
+        self.assertEqual(row["type"], "USER_INPUT")
+        self.assertIn("<USER_REQUEST>", row["content"])
+        self.assertNotIn("_line", row)
+
+        rc, out, _ = self._run_cli([*base, "--verbatim-inputs", "--through-step", "3"])
+        self.assertEqual(rc, 0)
+        self.assertEqual([item["step_index"] for item in json.loads(out)["user_inputs"]], [0])
+
+    def test_original_read_rejects_rewrite_and_does_not_guess_duplicate_expansion(self) -> None:
+        base = ["--app-data-dir", str(self.store), "--session", "conv-alpha-001", "--format", "json"]
+        rc, out, _ = self._run_cli([*base, "--timeline"])
+        self.assertEqual(rc, 0)
+        revision = json.loads(out)["source_revision"]
+        full = self.store / "brain" / "conv-alpha-001" / ".system_generated" / "logs" / "transcript_full.jsonl"
+        duplicate = next(row for row in map(json.loads, full.read_text().splitlines()) if row["step_index"] == 2)
+        with full.open("a", encoding="utf-8") as handle:
+            handle.write(json.dumps({**duplicate, "content": "unverified competing expansion"}) + "\n")
+
+        rc, _, error = self._run_cli([*base, "--step", "2", "--original-record", "--expect-revision", revision])
+        self.assertEqual(rc, 2)
+        self.assertIn("Transcript revision changed", error)
+        rc, out, _ = self._run_cli([*base, "--step", "2", "--original-record"])
+        self.assertEqual(rc, 0)
+        step = json.loads(out)["steps"][0]
+        self.assertFalse(step["hydrated_from_full"])
+        self.assertEqual(step["original_record"]["content"], "README_CONTENT_FULL...")
+        self.assertEqual(step["truncated_fields"], ["content"])
+
+        full.write_text(json.dumps({**duplicate, "content": "unverified competing expansion"}) + "\n", encoding="utf-8")
+        rc, out, _ = self._run_cli([*base, "--step", "2", "--original-record"])
+        self.assertEqual(rc, 0)
+        step = json.loads(out)["steps"][0]
+        self.assertFalse(step["hydrated_from_full"])
+        self.assertEqual(step["original_record"]["content"], "README_CONTENT_FULL...")
+
+    def test_large_timeline_preserves_extended_only_anchors(self) -> None:
+        base = ["--app-data-dir", str(self.store), "--session", "conv-alpha-001", "--format", "json"]
+        full = self.store / "brain" / "conv-alpha-001" / ".system_generated" / "logs" / "transcript_full.jsonl"
+        body = "内容" * 12000
+        with full.open("a", encoding="utf-8") as handle:
+            for index in range(20, 30):
+                handle.write(json.dumps({
+                    "step_index": index, "type": "PLANNER_RESPONSE", "source": "MODEL",
+                    "content": body,
+                }) + "\n")
+
+        rc, out, _ = self._run_cli([*base, "--timeline", "--max-output-bytes", "12000"])
+        self.assertEqual(rc, 0)
+        timeline = json.loads(out)
+        self.assertEqual([row["step_index"] for row in timeline["steps"][-10:]], list(range(20, 30)))
+        self.assertTrue(all(row["preview_clipped"] for row in timeline["steps"][-10:]))
+        rc, out, _ = self._run_cli([*base, "--step", "20", "--original-record"])
+        self.assertEqual(rc, 0)
+        self.assertEqual(json.loads(out)["steps"][0]["original_record"]["content"], body)
 
     def test_subagents_and_step_range_hydrate_only_truncated_full_records(self) -> None:
         rc, out, _ = self._run_cli(

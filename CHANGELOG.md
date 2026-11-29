@@ -7,6 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Antigravity history and takeover** (`daymade-claude-code` v5.3.22 → v5.3.23). Read exact session evidence with an optional step boundary and let the current agent continue unfinished work. Expose an anchored timeline and original records for local viewers.
 - **transcript-fixer** (`daymade-audio` v1.65.14 → v1.65.15). Document preview command boundaries and distinguish the corpus check that accompanies a dictionary write.
 - **skill-creator** (`daymade-skill` v1.84.9 → v1.84.10). Verify local-write fixtures with isolated sync queues and blocked outbound access, then read back the local result.
 - **claude-code-hooks** (`daymade-claude-code` v5.3.21 → v5.3.22). Route recurring inspection blocks to the audit guide and verify a valid original input and a matching must-block case.
