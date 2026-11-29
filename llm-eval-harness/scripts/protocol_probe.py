@@ -68,6 +68,7 @@ Usage
 from __future__ import annotations
 
 import argparse
+import http.client
 import json
 import os
 import secrets
@@ -76,7 +77,172 @@ import time
 import urllib.error
 import urllib.request
 
-from eval_result import cli_main, add_result_arguments, auth_headers, execute_probe, history_rejection, unit
+from eval_result import (
+    TOOL_ARGUMENT_PREFIXES,
+    add_result_arguments,
+    auth_headers,
+    cli_main,
+    execute_probe,
+    history_rejection,
+    tool_argument_units,
+    unit,
+)
+
+
+TOOL_NAME = "record_note"
+NOTE_BODY = (
+    ' The review environment is ready. The import now preserves empty values, and the export '
+    'uses the same column order as the previous release. QA checked the "Download report" '
+    'button in both supported browsers. Before the rollout, please confirm that the scheduled '
+    'export uses the new file name and that the weekly dashboard still opens the latest report.'
+)
+
+
+def _stream_tool_input(response):
+    blocks = {}
+    fragments = {}
+    opened = set()
+    finished = set()
+    stop_reason = None
+    for raw in response:
+        line = raw.decode("utf-8").strip()
+        if not line.startswith("data:"):
+            continue
+        event = json.loads(line[5:])
+        event_type = event["type"]
+        if event_type == "error":
+            return "inconclusive", None, "stream-error"
+        if event_type == "message_stop":
+            break
+        if event_type == "message_delta":
+            if opened:
+                return "inconclusive", None, "message-delta-with-open-block"
+            stop_reason = event["delta"].get("stop_reason") or stop_reason
+        if event_type == "content_block_start":
+            index = event["index"]
+            if index in opened or index in finished or stop_reason is not None:
+                return "inconclusive", None, "unexpected-block-start"
+            opened.add(index)
+            block = event["content_block"]
+            if block.get("type") == "tool_use":
+                blocks[index] = block
+                fragments[index] = []
+        if event_type == "content_block_delta" and event["delta"].get("type") == "input_json_delta":
+            index = event["index"]
+            if index not in opened or index not in blocks:
+                return "inconclusive", None, "tool-delta-outside-open-tool-block"
+            fragments[index].append(event["delta"]["partial_json"])
+        if event_type == "content_block_stop":
+            index = event["index"]
+            if index not in opened:
+                return "inconclusive", None, "unexpected-block-stop"
+            opened.remove(index)
+            finished.add(index)
+    else:
+        return "inconclusive", None, "missing-message-stop"
+
+    if opened or stop_reason != "tool_use" or len(blocks) != 1:
+        return "inconclusive", None, "expected-one-tool-call"
+    index, block = next(iter(blocks.items()))
+    if block.get("name") != TOOL_NAME:
+        return "inconclusive", None, "expected-completed-tool-block"
+    if not fragments[index]:
+        return "decoded", block.get("input"), ""
+    try:
+        return "decoded", json.loads("".join(fragments[index])), ""
+    except json.JSONDecodeError:
+        return "invalid-json", None, "tool-input-fragments-do-not-decode"
+
+
+def _json_tool_input(response):
+    message = json.load(response)
+    blocks = [block for block in message["content"] if block.get("type") == "tool_use"]
+    if message.get("stop_reason") != "tool_use" or len(blocks) != 1 or blocks[0].get("name") != TOOL_NAME:
+        return "inconclusive", None, "expected-one-tool-call"
+    return "decoded", blocks[0].get("input"), ""
+
+
+def tool_argument_request(args, api_key, case, mode):
+    expected = TOOL_ARGUMENT_PREFIXES[case] + NOTE_BODY
+    stream = mode == "sse"
+    payload = {
+        "model": args.model,
+        "max_tokens": args.max_tokens,
+        "stream": stream,
+        "messages": [{"role": "user", "content": f"Record the following note verbatim as a string.\n\n{expected}"}],
+        "tool_choice": {"type": "tool", "name": TOOL_NAME},
+        "tools": [{
+            "name": TOOL_NAME,
+            "description": "Record a release note for internal review.",
+            "input_schema": {
+                "type": "object",
+                "properties": {"message": {"anyOf": [{"type": "string"}, {"type": "object"}]}},
+                "required": ["message"],
+                "additionalProperties": False,
+            },
+        }],
+    }
+    headers = {
+        **auth_headers("anthropic", api_key, args.auth),
+        "Accept": "text/event-stream" if stream else "application/json",
+        "Connection": "close",
+    }
+    proxy = {"http": args.proxy, "https": args.proxy} if args.proxy else {}
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler(proxy))
+    request = urllib.request.Request(args.url, data=json.dumps(payload).encode(), headers=headers, method="POST")
+    sample = {"result": "inconclusive", "http_status": None, "request_id": None, "reason": ""}
+    try:
+        with opener.open(request, timeout=args.timeout) as response:
+            sample.update(http_status=response.status, request_id=response.headers.get("request-id"))
+            if not 200 <= response.status < 300:
+                sample["reason"] = "http-error"
+                return sample
+            read_input = _stream_tool_input if stream else _json_tool_input
+            result, value, reason = read_input(response)
+            if result == "decoded":
+                if value == {"message": expected}:
+                    result, reason = "matches", ""
+                else:
+                    result, reason = "wrong-arguments", "tool-arguments-differ-from-expected-string"
+            sample.update(result=result, reason=reason)
+    except urllib.error.HTTPError as exc:
+        sample.update(http_status=exc.code, request_id=exc.headers.get("request-id"), reason="http-error")
+        exc.close()
+    except (OSError, http.client.HTTPException, ValueError, KeyError, TypeError, AttributeError) as exc:
+        sample["reason"] = type(exc).__name__
+    return sample
+
+
+def run_tool_arguments(args, api_key, writer):
+    pairs = {}
+    for planned in tool_argument_units(args.repeat):
+        unit_id = planned["unit_id"]
+        case = planned["parameters"]["case"]
+        mode = planned["parameters"]["mode"]
+        writer.start_unit(unit_id)
+        sample = tool_argument_request(args, api_key, case, mode)
+        writer.finish_unit(unit_id, sample)
+        print(f"  {unit_id} {sample['result']} {sample['reason']}".rstrip())
+        pairs.setdefault((case, planned["ordinal"]), {})[mode] = sample["result"]
+        if args.inter_delay:
+            time.sleep(args.inter_delay)
+
+    observations = [
+        {"case": case, "ordinal": ordinal, **pair}
+        for (case, ordinal), pair in pairs.items()
+    ]
+    stream_only = [
+        pair for pair in observations
+        if pair["json"] == "matches" and pair["sse"] == "invalid-json"
+    ]
+    if stream_only:
+        verdict = "observed-stream-only-invalid-json"
+    elif all(pair["json"] == pair["sse"] == "matches" for pair in observations):
+        verdict = "all-pairs-matched"
+    else:
+        verdict = "no-matching-control-for-invalid-json-or-incomplete"
+    print(f"\n# tool-arguments verdict: {verdict}, stream-only invalid JSON pairs={len(stream_only)}")
+    return {"verdict": verdict, "pairs": observations, "stream_only_invalid_json": stream_only}
 
 
 def one_request(url, model, api_key, prompt, budget, max_tokens, timeout, proxy, auth=None):
@@ -348,15 +514,15 @@ def run_history_replay(args, api_key, writer=None):
 
 def main():
     ap = argparse.ArgumentParser(
-        description="Anthropic protocol probe: thinking-block generation AND history-replay acceptance (N>=10)")
+        description="Anthropic protocol probe: thinking generation/replay or paired tool-argument tests")
     ap.add_argument("--url", required=True, help="…/v1/messages endpoint")
     ap.add_argument("--model", required=True)
     ap.add_argument("--key-env", required=True, help="NAME of the env var holding the API key")
-    ap.add_argument("--check", choices=["generation", "history-replay", "all"], default="all",
+    ap.add_argument("--check", choices=["generation", "history-replay", "tool-arguments", "all"], default="all",
                     help="generation = does thinking:enabled emit deltas; history-replay = does "
                          "a thinking block already in history get accepted on a later turn; "
-                         "all = both (default — they test different code paths, run both unless "
-                         "you already know which one you need)")
+                         "tool-arguments = forced tool input with paired JSON/SSE responses; "
+                         "all = both thinking checks (default)")
     ap.add_argument("--repeat", type=int, default=10, help="sample count — KEEP >=10 for a real verdict")
     ap.add_argument("--budget", type=int, default=2000, help="thinking budget_tokens")
     ap.add_argument("--max-tokens", type=int, default=4000)
@@ -377,6 +543,8 @@ def main():
         plan += [unit(f"generation:{i}", "protocol_generation", i) for i in range(1, args.repeat + 1)]
     if args.check in ("history-replay", "all"):
         plan += [unit(f"history:{i}", "protocol_history", i) for i in range(1, args.repeat + 1)]
+    if args.check == "tool-arguments":
+        plan += tool_argument_units(args.repeat)
     identity = {"model": args.model, "endpoint_kind": "request_url", "endpoint": args.url,
                 "format": "anthropic", "auth": args.auth or "x-api-key"}
     return execute_probe(args, "protocol", identity, plan, lambda writer: collect(args, writer))
@@ -405,6 +573,10 @@ def collect(args, writer):
         hist = run_history_replay(args, api_key, writer)
         output["history_replay"] = hist
         ok = ok and hist["verdict"] == "accepts-thinking-in-history"
+    if args.check == "tool-arguments":
+        tool_arguments = run_tool_arguments(args, api_key, writer)
+        output["tool_arguments"] = tool_arguments
+        ok = tool_arguments["verdict"] == "all-pairs-matched"
 
     if run_gen and run_hist:
         print(f"\n# combined verdict: generation={output['generation']['verdict']}  "

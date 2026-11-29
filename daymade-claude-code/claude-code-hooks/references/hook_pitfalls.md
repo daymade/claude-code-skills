@@ -3641,3 +3641,27 @@ action, and a nonblocking fault must not be reported as a healthy no-match.
   fires and blocks/emits **exactly once** (no duplicate stdout/stderr blocks and
   no double cursor advance); pair with one healthy non-matching control that
   passes with exit 0.
+
+## 75. Antigravity Stop can continue without setting continuationActive
+
+- **Failure:** a `Stop` hook asks Antigravity to continue, then receives another
+  `Stop` callback with `continuationActive` missing or false. A guard that
+  relies on that flag can repeat the same continuation until the host stops it.
+  `PreInvocation` can likewise run several times in a single user turn.
+- **Fix:** scope the continuation marker to the latest `USER_INPUT`. For an
+  advisory that gets one attempt, recognize its own `SYSTEM_MESSAGE` marker
+  after that boundary before requesting another continuation. Repeated
+  `PreInvocation` reminders also need a turn-scoped check. Treat
+  `invocationNum` as an invocation counter. The writing adapter skips values
+  above one and checks the transcript marker on the remaining invocations,
+  including when the counter is missing.
+- **Transcript:** prefer `transcript_full.jsonl` next to the host-provided
+  transcript when available. Compact records can truncate response text and
+  JSON-quote tool path arguments a second time. Calibrate compact fallback
+  against those representations and preserve the guard's missing-evidence exit.
+- **Verification:** replay an unhandled matching turn, the same turn after
+  its marker with the flag absent or false, and a new matching turn. Include
+  a benign prompt and a compact-transcript fallback. Then use a fresh
+  `agy -p` process and read its transcript to verify the reminder, that the
+  continuation stops after one attempt, and that the command reaches a terminal
+  response. If model quota prevents a response, report the live check as blocked.
