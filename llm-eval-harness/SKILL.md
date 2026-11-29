@@ -22,7 +22,7 @@ Choose from the following evaluation dimensions:
 | **Request fidelity** | `scripts/fidelity_probe.py` | do system prompt / tools / history actually REACH the model? |
 | **Speed** | `scripts/speed_probe.py` | TTFT + sustained decode tok/s, **thinking-aware** |
 | **Concurrency / stability** | `scripts/concurrency_probe.py` | success rate, p50/p90 latency, where it breaks |
-| **Protocol compliance** | `scripts/protocol_probe.py` | does the Anthropic `thinking` block actually fire when requested, AND does the endpoint accept one already sitting in history on a later turn (N≥10, both are separate checks — see Dimension 3)? |
+| **Protocol compliance** | `scripts/protocol_probe.py` | Anthropic thinking generation and history replay, or paired JSON/SSE tool arguments with a union schema (see Dimension 3) |
 | **Quality / use-case regression** | `scripts/usecase_runner.py` + blind judges | does it pass *your* accumulated cases? |
 
 ## Which dimensions to run
@@ -234,6 +234,22 @@ uv run python scripts/protocol_probe.py \
 - It forces `Connection: close` per request so a load balancer can't pin all samples to one
   replica and hide the real distribution (a real probe saw 0/10 with keep-alive vs 17/90
   with close on the same endpoint).
+
+### Paired tool arguments
+
+When a tool receives invalid arguments only during streaming, run
+`protocol_probe.py` with `--check tool-arguments` and the same endpoint, model,
+and key options. Each repetition sends six requests. Each bracket, digit, or
+brace-prefixed release note gets a JSON response and an SSE response with all
+other payload parameters held constant. The probe forces a single tool call
+with a `string | object` argument and decodes the assembled SSE fragments.
+
+A matching JSON string paired with invalid assembled SSE JSON is an observed
+wire-format difference. Valid JSON with different arguments, missing terminal
+events, and transport errors produce distinct observations. A matching
+control is required for a stream-only finding. `--check all` retains the two
+thinking checks. For an external report, follow the
+[vendor evidence protocol](references/vendor_evidence_protocol.md).
 
 ## Dimension 4 — Quality / use-case regression (blind judge)
 

@@ -24,7 +24,7 @@ RESULT_API_VERSION = 2
 SCHEMA_VERSION = 2
 PROBES = {"speed", "protocol", "concurrency", "quality"}
 KINDS = {"speed": {"speed_mixed", "speed_decode", "speed_setup"},
-         "protocol": {"protocol_generation", "protocol_history"},
+         "protocol": {"protocol_generation", "protocol_history", "protocol_tool_arguments"},
          "concurrency": {"concurrency_request"}, "quality": {"quality_case"}}
 
 
@@ -93,6 +93,19 @@ def _consumed_input(inputs, name, source):
         raise ResultContractError(f"invalid consumed input snapshot: {name}") from exc
 
 
+TOOL_ARGUMENT_PREFIXES = {"bracket": "[Release notes]", "digit": "2026-11-29", "brace": "{Release notes}"}
+TOOL_ARGUMENT_RESULTS = {"matches", "invalid-json", "wrong-arguments", "inconclusive"}
+
+
+def tool_argument_units(repeat):
+    return [
+        unit(f"tool:{case}:{ordinal}:{mode}", "protocol_tool_arguments", ordinal, case=case, mode=mode)
+        for ordinal in range(1, repeat + 1)
+        for case in TOOL_ARGUMENT_PREFIXES
+        for mode in ("json", "sse")
+    ]
+
+
 def _validate_plan(probe, units, argv, inputs):
     """Bind occurrences to consumed byte snapshots, never later mutable files."""
     parser = argparse.ArgumentParser(add_help=False, exit_on_error=False)
@@ -121,6 +134,11 @@ def _validate_plan(probe, units, argv, inputs):
                 expected += [(f"generation:{i}", "protocol_generation", i, True) for i in range(1, args.repeat + 1)]
             if args.check in ("history-replay", "all"):
                 expected += [(f"history:{i}", "protocol_history", i, True) for i in range(1, args.repeat + 1)]
+            if args.check == "tool-arguments":
+                planned = tool_argument_units(args.repeat)
+                expected += [(u["unit_id"], u["kind"], u["ordinal"], u["required"]) for u in planned]
+                if [u.get("parameters") for u in units] != [u["parameters"] for u in planned]:
+                    raise ResultContractError("recorded tool-argument parameters differ from requested invocation")
         elif probe == "concurrency":
             expected += [(f"level:{level}:request:{i}", "concurrency_request", i, True)
                          for level, c in enumerate(args.concurrency) for i in range(1, c + 1)]
@@ -253,6 +271,9 @@ def _evidence(kind, data):
         return bool(rejected or (data.get("accepted") is True and data.get("message_stop") is True
                                 and type(data.get("http_status")) is int and 200 <= data["http_status"] < 300
                                 and not data.get("error_text")))
+    if kind == "protocol_tool_arguments":
+        return (data.get("result") in TOOL_ARGUMENT_RESULTS - {"inconclusive"}
+                and type(data.get("http_status")) is int and 200 <= data["http_status"] < 300)
     if kind == "concurrency_request":
         return (_integer(data.get("status")) and data["status"] <= 599
                 and all(_number(data.get(k)) for k in ("start", "end", "duration"))
@@ -285,6 +306,13 @@ def _validate_data(kind, data):
         ok = ok and (data.get("http_status") is None or _integer(data["http_status"]))
         ok = ok and (data.get("error_text") is None or isinstance(data["error_text"], str))
         ok = ok and data["rejects_thinking_type"] == history_rejection(data)
+    elif kind == "protocol_tool_arguments":
+        ok = ({"result", "http_status", "request_id", "reason"} <= set(data)
+              and isinstance(data["result"], str) and data["result"] in TOOL_ARGUMENT_RESULTS
+              and (data["http_status"] is None or _integer(data["http_status"]))
+              and (data["request_id"] is None or isinstance(data["request_id"], str))
+              and isinstance(data["reason"], str)
+              and (data["result"] == "inconclusive" or _evidence(kind, data)))
     elif kind == "concurrency_request":
         ok = _evidence(kind, data)
     else:
@@ -319,6 +347,8 @@ def _compliant(u):
         return d.get("thinking_delta") is True
     if u["kind"] == "protocol_history":
         return d.get("accepted") is True and d.get("answered_followup") is True
+    if u["kind"] == "protocol_tool_arguments":
+        return d["result"] == "matches"
     if u["kind"] == "concurrency_request":
         return d["status"] == 200
     return True

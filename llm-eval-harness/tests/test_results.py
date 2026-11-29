@@ -8,6 +8,7 @@ import importlib.util
 import io
 import json
 import hashlib
+import http.client
 import os
 import subprocess
 from pathlib import Path
@@ -108,13 +109,16 @@ class ResultTests(unittest.TestCase):
         argv = list(args)
         if machine:
             argv += ["--result-json", str(self.path), "--run-id", self.run_id]
+        stdout = io.StringIO()
+        stderr = io.StringIO()
         with patch.object(sys, "argv", [module.__file__, *argv]), patch.dict(os.environ, {"SYNTH_KEY": "synthetic-key"}), \
-             contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+             contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
             try:
                 code = module.main()
             except SystemExit as e:
                 code = e.code
         self.last_argv = argv
+        self.last_output = stdout.getvalue() + stderr.getvalue()
         return code
     def read(self, probe, code):
         return read_result(self.path, expected_run_id=self.run_id, expected_probe=probe,
@@ -332,6 +336,88 @@ class ResultTests(unittest.TestCase):
                 code = self.invoke(protocol, args + ["--check", "generation"])
             self.assertEqual(code, expected)
             self.assertEqual(self.read("protocol", code)["counts"]["planned"], 2)
+
+    def test_protocol_tool_arguments_wire_pairs(self):
+        received = []
+        variant = "healthy"
+
+        class Opener:
+            def open(self, request, **kwargs):
+                payload = json.loads(request.data)
+                received.append(payload)
+                note = payload["messages"][0]["content"].split("\n\n", 1)[1]
+                if variant == "incomplete-read" and note.startswith("[") and payload["stream"]:
+                    raise http.client.IncompleteRead(b"")
+                block = {"type": "tool_use", "name": "record_note", "input": {"message": note}}
+                if not payload["stream"]:
+                    body = json.dumps({"content": [block], "stop_reason": "tool_use"})
+                else:
+                    arguments = json.dumps(block["input"])
+                    if variant == "broken" and note.startswith("["):
+                        arguments = '{"message":' + json.dumps(note)[1:] + '}'
+                    if variant == "changed" and note.startswith("{"):
+                        arguments = json.dumps({"message": {"body": note}})
+                    events = [
+                        {"type": "content_block_start", "index": 1, "content_block": {**block, "input": {}}},
+                        *[
+                            {"type": "content_block_delta", "index": 1,
+                             "delta": {"type": "input_json_delta", "partial_json": piece}}
+                            for piece in (arguments[:47], arguments[47:])
+                        ],
+                        {"type": "content_block_stop", "index": 1},
+                        {"type": "message_delta", "delta": {"stop_reason": "tool_use"}},
+                    ]
+                    if note.startswith("[") and variant == "late-delta":
+                        events[2], events[3] = events[3], events[2]
+                    if note.startswith("[") and variant == "duplicate-start":
+                        events.insert(1, events[0])
+                    if note.startswith("[") and variant == "duplicate-stop":
+                        events.insert(3, events[3])
+                    if variant != "truncated" or not note[0].isdigit():
+                        events.append({"type": "message_stop"})
+                    body = "".join(f"data: {json.dumps(event)}\n\n" for event in events)
+                response = io.BytesIO(body.encode())
+                response.status = 200
+                response.headers = {"request-id": "fixture-request"}
+                return response
+
+        args = [
+            "--url", "https://example.invalid/v1/messages",
+            "--model", "test-model", "--key-env", "SYNTH_KEY", "--repeat", "1",
+            "--check", "tool-arguments",
+        ]
+        for variant, case, expected_result, expected_code in (
+            ("healthy", "bracket", "matches", 0),
+            ("broken", "bracket", "invalid-json", 10),
+            ("changed", "brace", "wrong-arguments", 10),
+            ("truncated", "digit", "inconclusive", 11),
+            ("late-delta", "bracket", "inconclusive", 11),
+            ("duplicate-start", "bracket", "inconclusive", 11),
+            ("duplicate-stop", "bracket", "inconclusive", 11),
+            ("incomplete-read", "bracket", "inconclusive", 11),
+        ):
+            with self.subTest(variant=variant):
+                received.clear()
+                output = self.root / "tool-arguments.json"
+                with patch.object(protocol.urllib.request, "build_opener", return_value=Opener()):
+                    code = self.invoke(protocol, args + ["--output", str(output)])
+                result = self.read("protocol", code)
+                self.assertEqual(code, expected_code, result.get("error") or self.last_output)
+                self.assertEqual(result["counts"]["planned"], 6)
+                sample = next(u["data"] for u in result["units"] if u["unit_id"] == f"tool:{case}:1:sse")
+                self.assertEqual(sample["result"], expected_result)
+                if variant == "incomplete-read":
+                    self.assertEqual(sample["reason"], "IncompleteRead")
+                else:
+                    self.assertEqual(sample["request_id"], "fixture-request")
+                pairs = json.loads(output.read_text())["tool_arguments"]["stream_only_invalid_json"]
+                self.assertEqual(len(pairs), int(variant == "broken"))
+                self.assertEqual(len(received), 6)
+                for control, streaming in zip(received[::2], received[1::2]):
+                    self.assertIs(control["stream"], False)
+                    self.assertEqual({**control, "stream": True}, streaming)
+                    self.assertGreater(len(control["messages"][0]["content"]), 300)
+                self.path.unlink()
 
     def test_concurrency_negative_measurements_and_auth(self):
         requests = []

@@ -280,12 +280,16 @@ class EvolveSkillSurfaceTests(unittest.TestCase):
         proposal = ev.evaluate_evolution(hot_doc, installed, scored, pairs, zeros, {})
         self.assertIn("cold-rising", [p["skill"] for p in proposal["promotions"]])
         self.assertIn("hot-idle", [d["skill"] for d in proposal["demotions"]])
+        report = ev.format_markdown_report(proposal)
+        self.assertIn("Intended Hot Set:", report)
+        self.assertIn("Actual model catalog visibility requires a fresh host readback.", report)
         # Safe alias kept; URL alias rejected
         self.assertEqual(proposal["learned_aliases"], [{"skill": "cold-rising", "term": "豆瓣导出", "count": 2}])
 
         # Non-destructive Antigravity projection preserves inherits + sibling entries
         r1 = ev.project_antigravity(self.agy_skills, self.installed, proposal["next_hot_set"])
         self.assertTrue(r1["changed"])
+        self.assertEqual(r1["catalog_visibility"], "unverified")
         agy_out = json.loads(self.agy_skills.read_text())
         self.assertEqual(agy_out["inherits"], [{"path": "/custom/shared.json"}])
         self.assertEqual(len(agy_out["entries"]), 2)
@@ -294,6 +298,7 @@ class EvolveSkillSurfaceTests(unittest.TestCase):
         # Second projection is true no-op
         r2 = ev.project_antigravity(self.agy_skills, self.installed, proposal["next_hot_set"])
         self.assertFalse(r2["changed"])
+        self.assertEqual(r2["catalog_visibility"], "unverified")
 
         # Codex projection idempotency, nested ima-skill/notes disable, & unbalanced marker guard
         c1 = ev.project_codex(self.codex_cfg, installed, proposal["next_hot_set"], self.installed, codex_skills_root=None)

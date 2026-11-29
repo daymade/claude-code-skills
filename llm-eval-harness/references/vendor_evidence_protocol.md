@@ -57,6 +57,11 @@ broken" — so close those doors first, and SAY you closed them in the report:
   your "duplicate" observations are self-inflicted.
 - **Ambient network excluded**: probes ran with `trust_env=False` and fresh
   connections (disciplines §4–5), so no proxy or sticky LB is the variable.
+- **First-party path verified**. When the provider's documented endpoint
+  reproduces the issue directly, base the external report on that route and its
+  request IDs. Remove internal relay hosts, topology, workflow details and
+  credentials from commands, screenshots and response excerpts. If only a
+  relayed path reproduces the issue, keep attribution open.
 - **The probe itself validated**: run the same probe against a known-good
   control (another model / another vendor). If the control also "fails", the
   probe is the bug — one real canary "outage" was the canary's own too-short
@@ -76,6 +81,14 @@ broken" — so close those doors first, and SAY you closed them in the report:
 - A minimal reproduction command (curl) that their engineer can paste and run.
   100%-reproducible entry points are gold: lead with the one model/config that
   fails every time, even if the interesting story is the intermittent one.
+- For a streaming tool-call report, keep the operative schema, leading
+  characters and observed length conditions in the shared payload. Replace
+  private text with a plausible message for that tool. If the issue appears
+  only beyond a particular length, record the tested lengths and include a
+  short control. Compare stream on and off with the same fixture. For
+  Anthropic-compatible streams, retain the ordered `input_json_delta`
+  fragments and the terminal events. Invalid assembled JSON and valid JSON
+  with different argument content require different diagnoses.
 - The contrast pair when the failure is intermittent: two adjacent requests,
   same body, one working and one failing, both IDs. Nothing shortens a
   routing investigation like "these two, 25 seconds apart".

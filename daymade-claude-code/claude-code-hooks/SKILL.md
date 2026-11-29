@@ -412,7 +412,9 @@ a guard; use bounded deployment/liveness checks (rule 4; Pattern C in
   same failure. Keep one SSOT classifier behind thin per-host adapters instead of
   duplicating detection logic, note that already-running sessions may not hot-reload
   newly added hook files, and verify interception in a fresh process of each target
-  host (for Antigravity, a fresh `agy -p` run).
+  host (for Antigravity, a fresh `agy -p` run). For Antigravity `PreInvocation`
+  reminders and `Stop` continuations, follow the
+  [turn-scoped transcript and termination checks](references/hook_pitfalls.md#75-antigravity-stop-can-continue-without-setting-continuationactive).
 - **If the guard needs a release valve, make it a *human* gate, not an env var.**
   A static `GUARD_OK=1` escape hatch is no gate — the model can set the env var
   itself. Use a native macOS dialog (`osascript` — the model can't click);

@@ -1000,7 +1000,7 @@ def project_antigravity(
     installed_root: Path,
     hot_set: list[str],
 ) -> dict:
-    """Non-destructively upsert the installed_root entry in skills.json, preserving all other entries/keys."""
+    """Upsert one skills.json entry. Other discovery roots remain in scope."""
     existing = load_json_safe(agy_skills_json) or {}
     entries = list(existing.get("entries") or []) if isinstance(existing.get("entries"), list) else []
     target_path = str(installed_root)
@@ -1026,7 +1026,13 @@ def project_antigravity(
     changed = (next_text != cur_text)
     if changed:
         atomic_write_text(agy_skills_json, next_text)
-    return {"host": "antigravity", "path": str(agy_skills_json), "include_only_count": len(set(hot_set)), "changed": changed}
+    return {
+        "host": "antigravity",
+        "path": str(agy_skills_json),
+        "include_only_count": len(new_entry["include_only"]),
+        "changed": changed,
+        "catalog_visibility": "unverified",
+    }
 
 
 def _nested_cold_skill_paths(installed_root: Path, cold_entries: list[str], codex_skills_root: Path | None = None) -> list[str]:
@@ -1288,9 +1294,11 @@ def format_markdown_report(proposal: dict) -> str:
         "",
         "## Summary",
         f"- Installed Skills: **{proposal['installed_total']}**",
-        f"- Hot Set (Preloaded): **{proposal['hot_total']}** (`pinned={proposal['pinned_count']}`, `dynamic={proposal['dynamic_hot_count']}`)",
-        f"- Cold Pool (On-demand via `skills-search` / `/cmd`): **{proposal['cold_total']}**",
-        f"- Metadata Size: **{proposal['frontmatter_bytes_hot']:,} B** vs {proposal['frontmatter_bytes_all']:,} B (**-{proposal['frontmatter_reduction_pct']}%** context savings)",
+        f"- Intended Hot Set: **{proposal['hot_total']}** (`pinned={proposal['pinned_count']}`, `dynamic={proposal['dynamic_hot_count']}`)",
+        f"- Cold Pool (Policy): **{proposal['cold_total']}**",
+        f"- Source Frontmatter: **{proposal['frontmatter_bytes_hot']:,} B** for intended hot entries vs "
+        f"{proposal['frontmatter_bytes_all']:,} B for all installed entries",
+        "- Actual model catalog visibility requires a fresh host readback.",
         "",
         f"## Promotions ({len(proposal['promotions'])})",
     ]
