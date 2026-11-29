@@ -868,6 +868,8 @@ For Codex reset announcements or account quota questions, enter
 per-account queries, saving a live reading, adjacent-reset attribution or browser restoration.
 For unused quota, reset gains or avoidable waste, follow
 [waste and added capacity](tibo-reset-codex/references/account-usage.md#浪费与新增容量).
+For spending banked resets before renewal or a plan downgrade, enter
+[renewal planning](tibo-reset-codex/references/account-usage.md#续费前使用备用重置).
 Treat
 [query_usage.py](tibo-reset-codex/scripts/query_usage.py) as the executable authority
 for query parameters, supported response fields and exit behavior;
@@ -875,7 +877,7 @@ for query parameters, supported response fields and exit behavior;
 claim/evidence attribution and `claim_gate`. For local
 snapshot reconstruction, [scan_rollouts.py](tibo-reset-codex/scripts/scan_rollouts.py)
 owns candidate output. An unfulfilled
-reset promise, missing execution signals or deadline-bound quota work enters the Skill's
+reset promise or missing execution signal enters the Skill's
 [monitoring and stop contract](tibo-reset-codex/SKILL.md#监测轮从信息到可行动信号) and
 [output contract](tibo-reset-codex/SKILL.md#输出合同先给结论再交代边界).
 For a missed reset notification, enter its
