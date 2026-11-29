@@ -157,8 +157,8 @@ For work becoming eligible after prerequisites arrive, use its
 
 For permission-sensitive fixtures, use Skill Creator's
 [execution-context verification recipe](daymade-skill/skill-creator/references/stateful-script-verification.md#execution-identity-and-permission-fixtures).
-For recovery/cache-test prerequisites, fixture isolation or invalid-fixture triage,
-use its [recovery-test recipe](daymade-skill/skill-creator/references/stateful-script-verification.md#establish-recovery-test-prerequisites).
+For recovery and cache tests, or for fixture isolation and triage, including background sync,
+follow the [stateful fixture setup and verification procedure](daymade-skill/skill-creator/references/stateful-script-verification.md#establish-recovery-test-prerequisites).
 For resumable writes to human-edited state, use its
 [interrupted-write controls](daymade-skill/skill-creator/references/stateful-script-verification.md#interrupted-writes-and-later-human-changes).
 For frozen helpers or separate interpreters, use its
@@ -1218,11 +1218,7 @@ The marketplace is configured in `.claude-plugin/marketplace.json`:
    - Bump when: Adding/removing skills, adding/removing suite plugins, major marketplace restructuring
    - Semantic versioning: MAJOR.MINOR.PATCH
 
-2. **Plugin release identity** (`.claude-plugin/marketplace.json` → `plugins[].version`)
-   - The registered plugin owns the release version. Suite members share their suite's
-     version; a standalone Skill uses its own plugin entry.
-   - Follow [skill-creator's versioning contract](daymade-skill/skill-creator/SKILL.md)
-     for change classification and release identity.
+2. [Plugin release identity](daymade-skill/skill-creator/references/publishing-and-packaging.md#step-8-update-marketplace)
 
 ### ⚠️ Updating Existing Skills (MANDATORY)
 
