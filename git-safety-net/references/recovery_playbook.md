@@ -100,7 +100,11 @@ local object is already gone and the only copies left are whatever you pinned or
 — but it answers a different question; see [../SKILL.md](../SKILL.md) § Troubleshooting.) Nor are a
 successful probe plus a completed preserve deletion authority: worktree-removal authority does not
 authorize branch deletion ([merge_verification.md](merge_verification.md) § Worktree retirement) —
-`-D` still needs the verified backup and explicit authorization.
+`-D` still needs either (a) content/supersession proof (plus a targeted preservation export only when
+[Preservation before retirement](merge_verification.md#preservation-before-retirement) requires
+retaining an exact unlanded object) and explicit authorization, or (b) an audited `DISCARD`
+classification with the exact per-item content summary shown and explicit user approval to discard
+permanently. Never bundle unreviewed branches into a catch-all offline archive in order to run `-D`.
 
 ## The authoritative "is anything at risk" check
 
@@ -149,13 +153,16 @@ can carry a unique commit even when every named branch is on a remote; the full 
 those HEADs explicitly, so do not run it when another linked path is excluded.
 
 Before removal, require empty tracked/untracked status **and a separate ignored-file inventory**,
-exact HEAD capture, content containment proof against a fresh base, a verified targeted bundle of
-the worktree's branch or collision-checked recovery ref, and deletion authority per the authority
+exact HEAD capture, content containment proof against a fresh base, the
+[Preservation before retirement](merge_verification.md#preservation-before-retirement) decision
+(creating a targeted bundle or collision-checked recovery ref only when exact unlanded identity is
+actually threatened and required — never packing unreviewed dirty worktrees into an offline backup
+graveyard to bypass per-item audit), and deletion authority per the authority
 definition in the SKILL Outcome contract.
 Only then try normal `git worktree remove`, followed by path/registration/ref postcondition
 checks. Its clean-submodule exception in the complete gate below permits one force flag only after
 a specific submodule refusal and independent module preservation; it does not permit removal of
-dirty, unknown, locked, occupied or incompletely preserved state. The bundle preserves the
+dirty, unknown, locked, occupied or incompletely preserved state. A targeted Git bundle preserves the
 superproject's objects, not module-private objects or ignored files; copy any ignored item that is not
 proven reproducible and verify it against a recorded pre-removal
 content hash. Freeze the complete ignored path/type/hash-or-link-target manifest, including
