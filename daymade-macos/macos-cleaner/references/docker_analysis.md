@@ -6,6 +6,8 @@ Detailed Docker analysis workflow referenced from `SKILL.md`. Use this when deve
 
 Phase 1 is metadata-only. `docker info`, `docker image ls`, `docker ps -a`, `docker volume ls`, `docker system df -v`, `docker image inspect`, and `docker builder du` query existing daemon state. Do not run `docker run`, pull an image, or mount a volume in this phase. If metadata cannot establish a volume's value, stop and use the separately authorized inspection gate in Step 2C.
 
+For container or image inspection, project only the fields needed for the decision. For example, `docker container inspect --format '{{.Id}} {{.State.Status}} {{.Image}}' <EXACT_CONTAINER_ID>` returns identity and runtime state. Keep raw environment, entrypoint, command, and label values out of logs and inventory artifacts because they can contain credentials.
+
 Use agent team to analyze Docker resources in parallel for comprehensive coverage:
 
 **Agent 1 — Images**:
@@ -252,6 +254,14 @@ docker ps -a --filter "name=^/<INSPECTION_CONTAINER_NAME>$"
 The final query must be empty. Any command failure, missing local image, unexpected write requirement, or residual temporary container stops the investigation. Only after the user confirms the inspected data is not needed may the agent prepare a separate exact deletion plan.
 
 **This rule also applies to anonymous volumes with no name to match against.** A volume's opaque name and missing container references do not establish its value. PostgreSQL data directories (`pg_wal`, `global/pg_control`) can survive their containers. Inspect content under the same authorization gate before proposing deletion.
+
+Classify data before creating a backup. Account for the container's writable layer and every mount in the authorized scope.
+
+- **Rebuildable fixture or verified duplicate.** Verify the seed or the authoritative copy covers the useful data. Proceed through the exact deletion gate without making another backup.
+- **Unique useful data.** Check that the intended destination, access, and dependencies are ready. Transfer the useful data through the supported import path and independently read it back at the destination before retiring its source. When transfer is deferred, identify the retained source or existing verified reconstruction inputs and record any pending import. Retire the old source only after its useful data is recovered or independently shown to be reconstructible.
+- **Unknown value or ownership.** Keep the source while resolving the uncertainty. Make a temporary recovery copy only for a specific operation that needs it, then retire it when the recovery dependency is cleared.
+
+Recheck the exact resources and their live references before disposal. If identity, usage, or recovery evidence changes, stop and reassess the affected resources.
 
 Inspect every candidate rather than sampling and extrapolating, but keep the scope auditable: enumerate the exact approved volume names in the inspection plan and run one authorized read-only mount command per name. Do not discover a new population inside an execution loop.
 

@@ -7,6 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **macos-cleaner** (`daymade-macos` v1.34.38 → v1.34.39). Classify retired Docker data before backing it up, verify useful records at their destination, and limit inspection output to necessary metadata.
 - **ghostty-use** (`ghostty-use` v1.17.3 → v1.17.4). Locate already-open recovered sessions by their current Ghostty windows and tabs, and verify an authorized on-screen handoff.
 - **Antigravity history and takeover** (`daymade-claude-code` v5.3.22 → v5.3.23). Read exact session evidence with an optional step boundary and let the current agent continue unfinished work. Expose an anchored timeline and original records for local viewers.
 - **skill-governance** (`daymade-skill` v1.84.10 → v1.84.11). Record Antigravity manifest projection separately from model catalog visibility.
