@@ -7,6 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **skill-creator** (`daymade-skill` v1.84.8 → v1.84.9). Inspect the actual local installation route and checkout before preparing releases that include local availability.
 - **git-safety-net** (`git-safety-net` v1.31.1 → v1.31.2). Clarify when to keep the only recovery copy and how to verify delivery of a useful report from a retired branch that also held superseded work.
 
 - **git-safety-net** (`git-safety-net` v1.31.0 → v1.31.1): Explicitly prohibit using a single/blanket offline backup archive (`git bundle` + `.diff` + copied untracked files) to sweep-delete unreviewed branches or dirty worktrees as closeout; require four-way per-item content disposition (`LAND` / `SUPERSEDED` / `DISCARD` / `KEEP`) in `SKILL.md` Outcome contract & Mode E, align `references/merge_verification.md` and `references/recovery_playbook.md` so already-merged/superseded items retire without an archive graveyard and external exports stay limited to short-lived single-target rollback guards or explicit user export requests, and add eval #13.

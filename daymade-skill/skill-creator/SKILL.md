@@ -244,6 +244,7 @@ For repository publication, enter [release readiness](references/release-readine
 before requesting the first review. Select the destination's publication contract,
 integrate the required base and declare any opt-in rebind dependency scope there;
 do not discover those prerequisites only when attesting the completed review.
+When delivery includes local availability, [check the installed target before release](references/release-readiness.md#preflight-the-local-installation-target).
 
 ## Step 5: Sanitization Review
 
