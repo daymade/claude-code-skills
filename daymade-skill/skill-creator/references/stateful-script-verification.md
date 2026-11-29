@@ -89,6 +89,20 @@ away from live state; do not delete live caches, alter shared budgets or stop
 another caller to make a test pass. Keep any authorized read-only real-input
 replay separate from these synthetic controls.
 
+For a local write that can enqueue or dispatch a background sync, trace the
+normal command through its post-commit workers and child processes. Give the test
+scratch configuration, cache and outbound queue roots. Remove inherited service
+config and credential overrides according to the actual lookup order.
+
+Run the normal entry with outbound access denied for the test and its children.
+Confirm a controlled local listener is reachable, then repeat the same harmless
+connection from the constrained child and observe an explicit policy denial.
+Verify the expected local result through the real consumer.
+Inspect any queue written by the command in the scratch directory. A pass
+requires the expected local state and no unexpected dispatch. For a test that
+explicitly exercises transport, verify that the permitted fixture endpoint
+succeeds and a second controlled endpoint outside the allowlist is denied.
+
 ## Partial updates and persisted evidence
 
 List the independent state dimensions and what makes an update explicit. Start

@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-- **tibo-reset-codex** (`tibo-reset-codex` v2.8.2 → v2.8.3). Plan banked resets against verified renewal dates and distinguish redeeming a reset from consuming the restored allowance.
+- **skill-creator** (`daymade-skill` v1.84.9 → v1.84.10). Verify local-write fixtures with isolated sync queues and blocked outbound access, then read back the local result.
 - **claude-code-hooks** (`daymade-claude-code` v5.3.21 → v5.3.22). Route recurring inspection blocks to the audit guide and verify a valid original input and a matching must-block case.
 
 - **lark-cli-router** (v1.0.8 → v1.0.9). Request the approved profile scope in one authorization, distinguish the consent deadline from credential lifetime and renewal, and resume the original target read after consent.
@@ -529,6 +529,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **ghostty-use** (v1.11.3 → v1.11.4): Document the resolver-replay diagnosis for active-but-unresolved sessions, the empty-tab unresolved case, and the kimi-cu side-channel snapshot check with its window-visibility versus process-liveness boundary.
 - **ghostty-use** (v1.11.2 → v1.11.3): Raise the bounded transcript-identity head budget from 256KB to 1MB so Claude sessions with large front-loaded system records resolve to their transcripts instead of failing closed into unresolved live TUIs; foreign, missing or invalid sessionId heads and over-budget files remain rejected.
 - **asr-transcribe-to-text** (`daymade-audio` v1.57.5 → v1.57.6): Preserve original-speed upload and source-time review requirements; make metered speedup conditional on user permission and a verified mapping back to the original media.
+- **tibo-reset-codex** (`tibo-reset-codex` v2.8.2 → v2.8.3). Plan banked resets against verified renewal dates and distinguish redeeming a reset from consuming the restored allowance.
 - **tibo-reset-codex** (v2.8.1 → v2.8.2): Route monitor-stop requests directly to the actual host's lifecycle procedure; preserve read-only research boundaries and verify all in-scope schedulers stopped without querying reset sources.
 
 - **macos-watchdog** (`daymade-macos` v1.30.2 → v1.30.3): Diagnose invisible local notifications through sender, application, Focus and sharing settings; verify the requested display surface through the installed sender while preserving authorization and job state.
