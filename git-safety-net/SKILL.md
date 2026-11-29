@@ -283,6 +283,31 @@ safe until the named worktree is clean and its HEAD is proven contained or delib
 The scoped path proves only the authorized checkout/ref; it says nothing about excluded worktrees,
 other local refs, reflogs, stashes, or danglers, which must remain listed as not audited.
 
+**Filtered and unmaterialized files are a separate state from missing files.** A sparse
+checkout or skipped smudge can leave a tracked path absent from disk while its committed
+content remains intact. Before calling a `.mp4`, image or other filter-managed path lost,
+identify the stored representation and check the payload carrier:
+
+```bash
+git -C <repo> show HEAD:'<exact path>' | git lfs pointer --check --strict --stdin
+git -C <repo> lfs ls-files --long --size --json -I '<exact path>' HEAD
+git -C <repo> lfs env
+```
+
+Require the exact ref, path, full OID and size. Enumerate both `LocalMediaDir` and
+every `LocalReferenceDirs` entry from `git lfs env`; a reference clone can recover
+from its alternate carrier while the primary object directory is empty. Compare each
+candidate object's byte count and SHA-256 with the pointer. `lfs ls-files`'
+`downloaded` flag alone is not a complete carrier inventory. A matching object in
+any configured local carrier proves local recoverability, not remote durability.
+An unreadable or unvalidated configured carrier leaves the local state unknown;
+only exhausting all accessible carriers supports unavailable/corrupt. If the claim
+includes remote persistence, check that exact object at the configured remote
+endpoint; local presence, a cached `origin/main`, or a successful Git push alone
+cannot prove it. Report `unmaterialized_but_locally_recoverable` separately from
+`lost`; do not materialize, fetch, mutate the worktree or delete the only carrier
+during this read-only triage.
+
 **Step 2 — preserve only what the next authorized destructive action threatens (additive,
 gc-proof).** A finding alone does not need a backup. If deletion, gc, or history rewriting can make
 a reported commit unreachable, preserve that exact commit before the action. Use the whole-set
