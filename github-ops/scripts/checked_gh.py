@@ -705,7 +705,10 @@ def _flatten_api_pages(result, step, attempts, *, items_key=None):
            or type(page.get("total_count")) is not int or page["total_count"] < 0 for page in pages):
         raise LandingHalt("unknown", "invalid_json", step=step, attempts=attempts)
     rows = [row for page in pages for row in page[items_key]]
-    if any(page["total_count"] != len(rows) for page in pages):
+    if any(not isinstance(row, dict) or type(row.get("id")) is not int or row["id"] <= 0 for row in rows):
+        raise LandingHalt("unknown", "invalid_json", step=step, attempts=attempts)
+    unique_ids = {row["id"] for row in rows}
+    if len(unique_ids) != len(rows) or any(page["total_count"] != len(rows) for page in pages):
         raise LandingHalt("unknown", "checks_incomplete", step=step, attempts=attempts)
     return rows
 
@@ -803,6 +806,7 @@ def _read_landing_checks(receipt, repo, host, env, run, deadline_at, monotonic, 
         failure_reason="checks_unavailable")
     statuses = _flatten_api_pages(statuses_result, step, statuses_attempts)
     receipt["checks"]["sources"]["statuses"] = len(statuses)
+    seen_contexts = set()
     for row in statuses:
         status_head = _commit_status_head(row, repo, host) if isinstance(row, dict) else None
         if (not isinstance(row, dict)
@@ -826,6 +830,11 @@ def _read_landing_checks(receipt, repo, host, env, run, deadline_at, monotonic, 
             summary["unknown"] += 1
             _landing_stop(receipt, "unknown", "checks_head_mismatch", step=step,
                           attempts=statuses_attempts)
+        # GitHub returns newest statuses first, with case-insensitive contexts.
+        context = row["context"].casefold()
+        if context in seen_contexts:
+            continue
+        seen_contexts.add(context)
         classification = _classify_commit_status(row["state"])
         summary[classification] += 1
         items.append({

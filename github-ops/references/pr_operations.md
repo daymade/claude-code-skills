@@ -427,8 +427,12 @@ The receipt records `checks_provenance=commit_scoped`. `skipping` is never a
 pass.
 
 GitHub groups each page of check runs under `check_runs` and returns each page
-of commit statuses as an array. An inconsistent check-run count reports
-`unknown/checks_incomplete`. If both sources return zero rows, the receipt
+of commit statuses as an array. Inconsistent check-run counts or repeated
+check-run IDs report `unknown/checks_incomplete`. For commit statuses, the
+receipt counts all retrieved rows in `sources` and classifies the newest row
+for each case-insensitive context.
+
+If both sources return zero rows, the receipt
 reports `unknown/checks_missing`. Run the [publication preflight](#basic-pr-creation)
 to read active rules and legacy branch protection before deciding whether
 required checks are absent or still expected.
