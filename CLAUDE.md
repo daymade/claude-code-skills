@@ -157,8 +157,8 @@ For work becoming eligible after prerequisites arrive, use its
 
 For permission-sensitive fixtures, use Skill Creator's
 [execution-context verification recipe](daymade-skill/skill-creator/references/stateful-script-verification.md#execution-identity-and-permission-fixtures).
-For recovery/cache-test prerequisites, fixture isolation or invalid-fixture triage,
-use its [recovery-test recipe](daymade-skill/skill-creator/references/stateful-script-verification.md#establish-recovery-test-prerequisites).
+For recovery and cache tests, or for fixture isolation and triage, including background sync,
+follow the [stateful fixture setup and verification procedure](daymade-skill/skill-creator/references/stateful-script-verification.md#establish-recovery-test-prerequisites).
 For resumable writes to human-edited state, use its
 [interrupted-write controls](daymade-skill/skill-creator/references/stateful-script-verification.md#interrupted-writes-and-later-human-changes).
 For frozen helpers or separate interpreters, use its
@@ -326,6 +326,8 @@ Skill's loop and reminder contract; keep current thresholds in the
 owning implementation.
 For an owner crash, historical replay timeout or recovery that remains pending,
 use the Skill's [recovery failure triage](daymade-claude-code/claude-code-hooks/references/recovery-failure-triage.md).
+For recurring tool blocks caused by failed inspection, use the Skill's
+[inspection failure triage](daymade-claude-code/claude-code-hooks/references/effect-and-cost-audit.md#triage-repeated-inspection-failures).
 For an existing hook's usefulness, repeated work, verdict reuse or latency, follow the
 [effect and cost audit](daymade-claude-code/claude-code-hooks/references/effect-and-cost-audit.md).
 For shared selection, source refresh, deadlines, status or rollback changes, load
@@ -614,9 +616,8 @@ For company slots or human adjudication of a short match inside a longer name, f
 [minimum occurrence checks](daymade-audio/transcript-fixer/references/dictionary_identity_and_context.md#minimum-occurrence-checks-for-name-candidates).
 For finite written wording evidence, follow
 [written wording evidence](daymade-audio/transcript-fixer/references/review_queue_dashboard.md#written-evidence-for-ordinary-wording).
-Use the [CLI reference](daymade-audio/transcript-fixer/references/script_parameters.md#fix_transcriptionpy)
-to select the command; `fix_transcription.py` dispatch and command-combination
-checks own accepted combinations.
+For correction commands, use the [CLI reference](daymade-audio/transcript-fixer/references/script_parameters.md#fix_transcriptionpy).
+For preview, trap scans and term probes, use [Preview and evidence commands](daymade-audio/transcript-fixer/references/script_parameters.md#preview-and-evidence-commands).
 For domain-context location, configuration-directory selection or homophone-veto
 authoring, enter the [Domain Context Guide](daymade-audio/transcript-fixer/references/domain_context_guide.md).
 For project-bound queue appends or domain-only metadata repair, enter
@@ -1077,8 +1078,9 @@ local `main` guarantees divergence the moment its PR merges. These rules keep
 Before pushing shipped Skill changes, follow
 [skill release readiness](daymade-skill/skill-creator/references/release-readiness.md).
 The existing pre-push entry checks committed current-review evidence for the exact head.
-Local installed-content adoption is a post-publication gate only when local availability
-is authorized; do not make it a pre-push prerequisite or claim parity from publication alone.
+For releases that include local availability, follow the
+[installation target preflight](daymade-skill/skill-creator/references/release-readiness.md#preflight-the-local-installation-target)
+and [local adoption](daymade-skill/skill-creator/references/release-readiness.md#post-publication-local-adoption).
 
 `.githooks/pre-commit` and `.githooks/pre-push` dispatch to
 `scripts/git-mainline-guard.mjs`, which rejects direct local-main work and stale
@@ -1216,11 +1218,7 @@ The marketplace is configured in `.claude-plugin/marketplace.json`:
    - Bump when: Adding/removing skills, adding/removing suite plugins, major marketplace restructuring
    - Semantic versioning: MAJOR.MINOR.PATCH
 
-2. **Plugin release identity** (`.claude-plugin/marketplace.json` → `plugins[].version`)
-   - The registered plugin owns the release version. Suite members share their suite's
-     version; a standalone Skill uses its own plugin entry.
-   - Follow [skill-creator's versioning contract](daymade-skill/skill-creator/SKILL.md)
-     for change classification and release identity.
+2. [Plugin release identity](daymade-skill/skill-creator/references/publishing-and-packaging.md#step-8-update-marketplace)
 
 ### ⚠️ Updating Existing Skills (MANDATORY)
 

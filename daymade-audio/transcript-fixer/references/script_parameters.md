@@ -31,16 +31,23 @@ uv run scripts/fix_transcription.py --input <file> --stage <1|2|3> [--output <di
 - `--apply-domain` (optional): Follow the [domain-trust and occurrence contract](dictionary_identity_and_context.md#stage-1-variant-matching).
 - `--apply-all` (optional): Opt out of the default safe mode and apply every risk level (low/medium/high). Higher false-positive risk — see false_positive_guide.md.
 - `--review` (deprecated): No-op kept for backward compatibility; safe mode is now the default.
-- `--dry-run` (optional): Preview Stage 1 changes to `*_dryrun.md` without writing `*_stage1.md`.
 - `--changes-file` (optional): Always write `*_changes.md` (already on by default in safe mode).
 - `--json` (optional): Emit the result described in the [Stage 1 result contract](../SKILL.md#stage-1-result-contract), including its conditional publication receipt. For API Stage 2/3 runs, failed chunks retain source text and set `stage2_degraded`; automation must not equate exit 0 with a fully corrected API pass.
 
-**Evidence commands** (read-only; turn the native pass's manual grep loops into single invocations — semantics in [native_ai_full_workflow.md](native_ai_full_workflow.md) steps 4-6):
+### Preview and evidence commands
+
+Run correction preview, trap scan and term probe in separate invocations. If you include `--dry-run` with a trap scan or term probe, the scan or probe runs. Combining a preview with `--add` fails before dispatch or shared queue replay. Each preview preserves the shared publication queues. A later ordinary write can replay pending work.
+
+- `--input <file> --stage 1 --dry-run`: Preview Stage 1. The local operation can read configured evidence and write `*_dryrun.md`. It leaves the input and `*_stage1.md` alone. For sidecar closure, use the separate `--close-sidecars` syntax below.
 
 - `--scan-traps --context-file <domain-context.md> -i <transcript>`: parse every `**误识 → 正确**` entry out of a domain context file and locate each variant in the transcript (line number + context window), grouped by entry. Legacy `≈` entries use the same left-observed/right-intended convention. Wrap an exact multi-word FROM variant in backticks (for example `` `CC 思维链` ``); bare whitespace remains unparseable. `**X = …勿修…**` confirmed-correct records are reported as keep-as-is. The [protected audit boundary](native_metadata_provenance.md#protected-audit-values) applies. Entries with zero hits are listed so "scanned and absent" is distinguishable from "never scanned". Bullets the parser could not turn into a scannable entry at all are reported **first**, under `⚠️ N documented trap(s) NOT scanned` — one line per bullet, so the count is bullets rather than internal reasons. With `--json` the same information is the `unparsed` key: a list of `{raw, fragment, reason}`. A machine caller reading only `hits`/`no_hit` concludes "no traps here" from a scan that never looked at some of them, which is exactly the coverage gap this key exists to close. Shapes that stay deliberately silent (they are not coverage gaps): a rejected variant sitting beside a good one, Han-only prose split by a space, and an annotation parenthesis that cites or exemplifies the same rule
-- `--probe <term> --corpus <dir>`: the term's real-meaning frequency across every `*.md` under the corpus dir (recursive) — per-file counts + sampled context windows + the verdict criterion (all-error → bare rule safe / any real meaning → anchored or do-not-add / zero → safe but compounds nothing)
+- `--probe <term> --corpus <dir>`: Search Markdown transcripts recursively. Review the per-file counts, sampled contexts and reported exclusions before deciding whether to add a bare rule, require an anchor or skip the rule.
+
+Trap scan and term probe accept `--json`. For how to use the results, follow the [Native AI workflow](native_ai_full_workflow.md).
+
+**Dictionary write with corpus evidence**
+
 - `--check-corpus` (with `--add`): run the same probe on the FROM term before the rule is written. Requires `--corpus`. Advisory for an ordinary FROM; **mandatory for a real-word-shaped FROM** (common word / ≤2 chars / substring of common words / jieba-decomposable phrase) — the add-time gate refuses those without the probe on the record, and `--force` does not substitute (the missing piece is corpus evidence, not confidence). Sibling write gates (semantics in [dictionary_identity_and_context.md](dictionary_identity_and_context.md)): an OPEN review-queue source or any appended candidate containing the literal FROM refuses the add (including longer phrases); an unrelated row sharing only TO does not, and a person-name-shaped mapping (2-4 char CJK, one edit apart) must converge onto a claimed target — a roster entry / active rule's TO — or carry the authority in `--note`.
-- `--json` works with both: one machine-readable result line on stdout
 
 **Context rules** (regex rules applied before the dictionary at Stage 1):
 
