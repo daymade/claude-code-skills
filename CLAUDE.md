@@ -814,29 +814,8 @@ them instead of restating volatile protocol facts.
 
 ### Ghostty Terminal Sessions
 
-For pre-reboot snapshots of local Claude Code / Codex / Antigravity (`agy`) CLI sessions
-across terminals, or restoring and reconciling their IDs in Ghostty, enter
-[`ghostty-use`](ghostty-use/SKILL.md).
-Unmanaged/legacy manual Codex account
-switches start at its
-[account-owner selection](ghostty-use/references/codex-account-switch.md#choose-the-account-owner-first).
-For blocked/delegated reopening, follow its
-[original-set route](ghostty-use/references/codex-account-switch.md#reopen-the-original-recorded-set-not-a-blank-session).
-Before selecting a recovery set or assessing completeness, follow the
-[recovery entry decision tree](ghostty-use/SKILL.md#entry-decision-tree).
-For observer upgrades and deployment freshness, follow
-[upgrade an existing observer](ghostty-use/references/automatic-snapshots.md#upgrade-an-existing-observer), then
-[verify observation health](ghostty-use/references/automatic-snapshots.md#verify-observation-health).
-Before a restore or retry, follow its
-[current-set reconciliation](ghostty-use/references/restore_mechanics.md#reconcile-the-current-wanted-set).
-For recorded relative tab order and custom-title restoration, follow
-[recorded tab layout restoration](ghostty-use/references/restore_mechanics.md#restore-recorded-tab-order-and-titles).
-After process reconciliation, follow
-[Ghostty restore acceptance](ghostty-use/references/restore_mechanics.md#verify-history-readiness-after-process-reconciliation)
-for the requested Tab layout, readable history, and wheel behavior. Use its
-background traversal when Ghostty must stay out of the foreground.
-For change-only automatic backups, use its
-[automatic workflow](ghostty-use/references/automatic-snapshots.md).
+For terminal snapshots, recovery, or finding restored tabs the user cannot see, start with
+the [`ghostty-use` decision tree](ghostty-use/SKILL.md#entry-decision-tree).
 
 For one-shot helper exits or attribution of an exited terminal, enter
 [helper terminals and original sessions](ghostty-use/SKILL.md#one-shot-helper-terminals-and-original-sessions).
