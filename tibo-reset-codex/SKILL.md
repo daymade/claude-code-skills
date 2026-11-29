@@ -96,7 +96,6 @@ stdin/heredoc 及 Python/Node 子进程调用却可能报 `Failed to start ego l
   核实、时间仍适用的实时读数时直接复用；缺失、查询期间发生切号或新事件使旧读数失效时，
   再按[账号 SOP](references/account-usage.md#实时-api只读一个明确账号)补查并保存同次读数与
   `account_ref`；计数比较和字段判读也沿该入口执行。本条不授权切号或兑换备用。
-  同一额度问题涉及续费或降档时，按[续费前使用备用重置](references/account-usage.md#续费前使用备用重置)核对日期、可兑状态和实际完成点。
   **scan 与 banked 独立执行并分别记录退出状态**：`scan_rollouts.py` 无快照时退出非零，
   只表示所选窗口没有观测，不能据此认定没有重置，也不能短路实时 banked 查询。参数、
   读取或运行错误仍保留失败／unknown；不要用 `|| true` 吞掉错误。
@@ -124,6 +123,7 @@ stdin/heredoc 及 Python/Node 子进程调用却可能报 `Failed to start ego l
   主动通知或 ACK 机制。宿主可能已有这些能力，先查现有运行配置与记录；没有相应实测证据时，
   不能声称已保证持续发现、送达或确认已阅，也不能由本 Skill 没有调度推断环境没有后台监测。
 
+- 用户问「续费前要用完几次重置 / 怎么在降档前把额度用完」→ 按[续费前使用备用重置](references/account-usage.md#续费前使用备用重置)查同一账号的期限、可兑状态和实际完成点。
 - 用户问「我们几个账号 / 都用完了吗 / 还有两个满额 / 还有几次 Full reset」→ 先读
   [逐账号额度查询与网页登录恢复](references/account-usage.md)。按其「选择当前查询通道」读取
   已配置的 Minions 账号注册表与新鲜额度；未配置或缺字段时走已有只读账号源或官网，
