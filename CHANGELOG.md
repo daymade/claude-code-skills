@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **lark-cli-router** (v1.0.8 → v1.0.9). Request the approved profile scope in one authorization, distinguish the consent deadline from credential lifetime and renewal, and resume the original target read after consent.
+
 - **skill-creator** (`daymade-skill` v1.84.8 → v1.84.9). Inspect the actual local installation route and checkout before preparing releases that include local availability.
 - **git-safety-net** (`git-safety-net` v1.31.1 → v1.31.2). Clarify when to keep the only recovery copy and how to verify delivery of a useful report from a retired branch that also held superseded work.
 
