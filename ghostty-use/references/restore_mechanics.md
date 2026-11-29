@@ -173,6 +173,30 @@ seen, return to the initiating conversation, read back its selection and release
 the keyboard/mouse handoff. If takeover occurs, stop input and yield instead of
 restoring an old focus.
 
+## Locate already-open recovered tabs
+
+When the user cannot find restored sessions, start with a fresh Kimi observation
+of the target Ghostty windows and tab groups. Use the existing [TTY and session
+binding](#current-native-observation-boundary) when titles are ambiguous. Count
+distinct matching tabs in each observed window and label the observation time.
+Report the current window title and recognizable tab names so the user can find
+each group through Ghostty's Window menu. For a question about the whole set,
+reconcile it against the same roster. In the same reply, identify the tabs by
+window, name any sessions verified live without an observed Ghostty tab, and
+account for the remaining sessions as absent or unverified within the checked
+scope. Keep unchecked or ambiguously bound tabs explicit. A saved ID, a live
+process or tmux client, and a tab in a particular Ghostty window each need their
+own evidence.
+
+For an authorized on-screen handoff, bring the identified window forward with
+Kimi and independently verify which window is actually frontmost. If selecting
+a representative tab changes Ghostty's window handle, get a fresh observation
+before doing anything else. Report a selection only after native readback. A
+readable-history or active-work claim still follows the
+[corresponding checks](#verify-history-readiness-after-process-reconciliation).
+Reopen only the sessions the user wants after
+[reconciling the current set](#reconcile-the-current-wanted-set).
+
 ## Reconcile the current wanted set
 
 Keep the pre-update manifest as capture evidence. Bind the requested restore set

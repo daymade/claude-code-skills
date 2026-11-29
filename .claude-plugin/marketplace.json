@@ -1382,10 +1382,10 @@
     },
     {
       "name": "ghostty-use",
-      "description": "Snapshots local Codex/Claude/agy CLI sessions across terminals and restores IDs in Ghostty after reboot (保存会话/重启前备份/恢复窗口), audits survivors, and makes change-only automatic backups (定期增量快照). Handles unmanaged Codex account switches (额度耗尽换号); Minions native_runtime uses Account Manager. Supports background /compact and targeted Ghostty terminal input (批量压缩 Ghostty 会话). Not --resume help, screenshots or tmux.",
+      "description": "Backs up local Codex/Claude/agy sessions across terminals, restores IDs in Ghostty after reboot, and locates open recovered tabs (保存会话/重启前备份/恢复窗口/会话找不到). Audits survivors and makes automatic change-only backups (定期增量快照). Switches unmanaged Codex accounts (额度耗尽换号); Minions native_runtime uses Account Manager. Runs targeted Ghostty input and background /compact (批量压缩 Ghostty 会话). Not --resume help, screenshots or tmux.",
       "source": "./ghostty-use",
       "strict": false,
-      "version": "1.17.3",
+      "version": "1.17.4",
       "category": "developer-tools",
       "keywords": [
         "ghostty",
