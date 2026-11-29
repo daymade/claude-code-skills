@@ -10,6 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **github-ops** (v1.20.7 → v1.20.8). Parse complete GitHub check-run pages and bind legacy commit statuses to the reviewed commit in the landing preflight.
 
 - **setup-notifications-via-wecom** (`setup-notifications-via-wecom` v1.3.0 → v1.4.0). Reconcile reviewed historical unknown/interrupted notification receipts through a dry-run and hash-bound ledger without resending, deleting, rewriting, or marking them delivered; keep new unknowns active and preserve `45009` as the retryable outcome.
+- **git-safety-net** (`git-safety-net` v1.32.0 → v1.33.0). Add an owner-authorized, stash-free shared-checkout WIP wrapper with executable snapshot recovery, hidden-index-state rejection, patch preflight, untracked preservation, and byte-level verification.
+- **read-codex-history** (`daymade-claude-code` v5.3.24 → v5.3.25). Add a stale shared-index fallback that narrows Codex candidates through native inventory and verifies them with the exact Session reader without raw corpus scans.
 - **macos-cleaner** (`daymade-macos` v1.34.38 → v1.34.39). Classify retired Docker data before backing it up and verify useful records at their destination. Limit inventory output to necessary metadata and disable volume seeding during content inspection.
 - **ghostty-use** (`ghostty-use` v1.17.3 → v1.17.4). Locate already-open recovered sessions by their current Ghostty windows and tabs, and verify an authorized on-screen handoff.
 - **Antigravity history and takeover** (`daymade-claude-code` v5.3.22 → v5.3.23). Read exact session evidence with an optional step boundary and let the current agent continue unfinished work. Expose an anchored timeline and original records for local viewers.

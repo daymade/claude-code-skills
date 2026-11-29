@@ -434,9 +434,14 @@ The load-bearing few:
   (§ Shared checkout and concurrent sessions: one writer — also governs the "parallel session"
   bullets below and covers finding an unidentified writer by process evidence rather
   than a guessed name.)
-- **Commit before switching and push WIP early.** Prefer a remote-backed commit over stash
-  juggling, but preserve a higher-authority narrow stash exception; never use an unscoped stash
-  to make a dirty checkout look ready.
+- **Commit before switching, push WIP early, and use the stash-free path when stash is
+  blocked.** Prefer a remote-backed commit over stash juggling, but preserve a higher-authority
+  narrow stash exception; never use an unscoped stash to make a dirty checkout look ready. Only
+  after the WIP owner explicitly authorizes and returns the checkout, use
+  [Stash-free temporary preservation](references/prevention_practices.md#stash-free-temporary-preservation-for-a-shared-checkout)
+  when the specific same-`HEAD` operation truly needs a clean worktree: use the executable
+  `scripts/git_preserve_shared_wip.py` wrapper, unknown ownership stops, and per-file SHA-256
+  plus diff bytes must match.
   (§ Parallel / multi-branch work; § Push work-in-progress branches early.)
 - **Failed fast-forward or partially synchronized checkout:** follow
   [Guarded checkout recovery](references/prevention_practices.md#guarded-checkout-recovery).

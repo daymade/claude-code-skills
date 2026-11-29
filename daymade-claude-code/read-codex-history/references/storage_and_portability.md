@@ -8,6 +8,7 @@ missing, or ambiguous local store.
 - Source order: Claude Code, archive registry, Codex, and Kimi CLI
 - Codex verbatim user-input ledger
 - Codex writer-lock observation
+- Stale shared-index fallback
 - Verified format boundary
 - Cross-platform behavior
 - Privacy and safety
@@ -157,6 +158,53 @@ opens existing lock files without changing their bytes and never creates or
 removes lock files. It currently runs on POSIX platforms. On Windows, history
 inventory remains available but writer-lock observation reports `unavailable`
 until an interoperable standard-library lock probe is verified.
+
+### Stale shared-index fallback
+
+Use this when a mixed Claude/Codex content index is demonstrably behind native
+history—for example, a known recent Session is absent, or the index freshness
+frontier predates the newest native state-DB update. A zero-row index result in
+this state is unknown, not absence.
+
+1. **Report coverage and freshness before interpreting the miss.** State the
+   index's provider scope, status and `last_indexed_at` (or equivalent freshness
+   field), the newest native timestamp actually observed within the reported
+   scope, and the unindexed time range. Keep Claude and Codex coverage separate.
+   For Claude, retain the stale frontier and use `read-claude-code-history`'s
+   own bounded inventory/exact reader; a Codex state DB cannot fill Claude coverage.
+2. **Narrow Codex candidates through the native `state_*.sqlite` inventory.**
+   Use the bundled index-only command with the known workspace and time bounds.
+   Add `--include-subagents` when worker/subagent history is in scope; otherwise
+   keep the default and report `excluded.subagents`. Read `total`, `shown`,
+   `recent_rows`, `excluded`, `warnings`, and `runtime_observation`; treat
+   `recent_rows < total` as truncation, not completeness.
+
+   ```text
+   <skill-dir>/scripts/list_local_history.py \
+     --source codex --index-only --cwd <workspace> --include-archived \
+     --from-date <YYYY-MM-DD> --limit 50 --format json
+   ```
+
+   Add `--include-subagents` only when worker/subagent history is in scope; otherwise
+   keep the default and report `excluded.subagents`. Omit an unknown date bound. Writer-lock output is positive-only: a held lock
+   proves that a process held that exact advisory lock during the snapshot. It
+   does not identify the holder, establish WIP ownership, prove an open UI or
+   executing agent, or authorize takeover. An unmarked row does not prove the
+   Session stopped.
+3. **Verify each narrowed candidate with the exact Session reader.** Require the
+   reader's verified identity and the relevant original-record timestamp/content
+   before attributing a quote, action, or continuation. Inventory title, cwd,
+   update time, and lock state are candidate-selection evidence only.
+
+   ```text
+   <skill-dir>/scripts/read_codex_session.py --session <CANDIDATE_ID> --full
+   ```
+
+4. **Do not fall back to a raw corpus scan.** Do not manually enumerate rollout trees,
+   recursively grep `sessions/**` or `archived_sessions/**`, or treat a stale index hit as
+   complete evidence. The exact reader's own bounded identity/copy checks are part of that
+   reader, not permission for an ad-hoc corpus scan. If native Codex inventory is unavailable,
+   report Codex inventory unknown and stop that branch rather than scanning raw rollouts.
 
 ### Kimi CLI
 

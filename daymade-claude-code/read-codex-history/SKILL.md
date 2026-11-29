@@ -382,7 +382,13 @@ tool outputs, thinking, compaction, and the speaker of a quoted line.
 Start with an exact ID, known date, or indexed content lead. Verify candidate
 rollouts by their `session_meta.id`. A timeout and the old `--from-date` filter
 do not prevent the raw command from reading every rollout; that command now
-rejects live sources.
+rejects live sources. **Stale shared-index fallback:** if a mixed Claude/Codex
+index is older than known native history, report provider coverage and freshness
+before interpreting a zero. For Codex, narrow candidates with native
+`state_*.sqlite` inventory (including subagents only when in scope and
+positive-only writer-lock evidence), then verify with the exact Session reader.
+Writer locks do not establish WIP ownership; never scan raw rollout trees. Read
+[Stale shared-index fallback](references/storage_and_portability.md#stale-shared-index-fallback).
 
 ### Alternative indexed full-text lookup
 
