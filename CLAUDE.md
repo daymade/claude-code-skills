@@ -710,8 +710,10 @@ gate, is defined there.
 
 ### Local Conversation History Boundary
 
-For missing Codex terminals, including ToDesk/headless sessions, enter
-[terminal-session recovery](daymade-claude-code/read-codex-history/references/terminal-session-recovery.md).
+For missing Codex terminals, use
+[terminal-session recovery](daymade-claude-code/read-codex-history/references/terminal-session-recovery.md)
+to establish the original terminal owner and identify the missing sessions.
+For an authorized reopening, follow that procedure's destination handoff.
 
 For reconciliation of an already-resumed native Goal, read
 [native Goal reconciliation](daymade-claude-code/continue-codex-work/references/native-goal-reconciliation.md)
@@ -828,12 +830,10 @@ Before a restore or retry, follow its
 [current-set reconciliation](ghostty-use/references/restore_mechanics.md#reconcile-the-current-wanted-set).
 For recorded relative tab order and custom-title restoration, follow
 [recorded tab layout restoration](ghostty-use/references/restore_mechanics.md#restore-recorded-tab-order-and-titles).
-After process reconciliation, and before a complete GUI acceptance pass that must
-not foreground Ghostty, follow
-[history-readiness acceptance](ghostty-use/references/restore_mechanics.md#verify-history-readiness-after-process-reconciliation).
-Keep per-requested-ID GUI readback; process checks and delivery receipts are not
-substitutes. For low-overhead traversal, follow
-[ordered native-tab acceptance](kimi-use/references/kimi-cu-desktop-automation.md#原生标签页的顺序验收).
+After process reconciliation, follow
+[Ghostty restore acceptance](ghostty-use/references/restore_mechanics.md#verify-history-readiness-after-process-reconciliation)
+for the requested Tab layout, readable history, and wheel behavior. Use its
+background traversal when Ghostty must stay out of the foreground.
 For change-only automatic backups, use its
 [automatic workflow](ghostty-use/references/automatic-snapshots.md).
 
