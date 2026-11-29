@@ -269,6 +269,36 @@ Classify the parsed response before deciding whether a later attempt is permitte
 
 For Python, test `type(code) is int`; `isinstance(False, int)` is true and `False == 0` must not become acceptance. If the generic sender raises before returning a valid response, the owning worker keeps the result unknown. A new test must exercise a genuinely distinct event with an explicit test label, not rename or resubmit an ambiguous old event. Verify the actual scheduler/worker → event → sender → receipt path; a standalone bot call does not validate the background chain.
 
+#### Reconcile historical unknown outcomes
+
+`Do not automatically replay` is a retry policy, not a prohibition on
+operator-reviewed reconciliation. Keep retry permission, evidence preservation
+and active-queue membership as three separate decisions.
+
+Before reconciling, inventory the owning worker's actual event receipts and any
+existing receipt archive. Exclude cooldown/timer markers from event counts, and
+classify accepted, explicitly rejected, unknown and interrupted outcomes before
+selecting a cutoff. Only historical `unknown` or interrupted `attempting`
+receipts older than an explicit operator-reviewed cutoff are eligible; new
+unknowns, non-rate rejections and `45009` retries keep their active semantics.
+
+Provide a dry-run that lists the exact candidate receipt paths, event IDs,
+original statuses and SHA-256 values without writing or sending. Apply under the
+same lock as the worker; lock contention must fail explicitly rather than look
+successful. Record an append-only ledger containing each original receipt path
+and hash, event ID, original status/error type, observation time, reconciliation
+time, `delivery_state=historical_unknown_preserved` and `replay_allowed=false`.
+Keep the original receipt bytes unchanged, never call the sender, and never
+delete outbox items. Fail closed on a missing, changed or symlinked preserved
+receipt. Repeating the same reconciliation must be idempotent.
+
+Report active pending/unconfirmed/outstanding counts separately from
+`historical_unknown_count`. Historical unknown means `delivery outcome unknown,
+preserved for audit`, not delivered or API accepted. Verify both normal operation
+and a newly introduced unknown after reconciliation; the new unknown must remain
+active. If accepted receipts were moved by an existing retention path, verify
+their archived bytes before treating them as missing.
+
 ## What This Skill Does NOT Do
 
 - It does not create or manage WeCom group bots — get the webhook key from WeCom first.
