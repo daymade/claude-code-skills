@@ -370,6 +370,15 @@ class LandingPreflightTests(unittest.TestCase):
                 code, receipt = invoke(FakeRun(checks=[[]], statuses=[[status]]))
                 self.assert_outcome(code, receipt, 2, "unknown", reason)
 
+    def test_status_url_accepts_enterprise_api_origins(self):
+        for host, api_root in (
+            ("tenant.ghe.com", "https://api.tenant.ghe.com"),
+            ("github.example.net", "https://github.example.net/api/v3"),
+        ):
+            with self.subTest(host=host):
+                row = {"url": f"{api_root}/repos/acme/widgets/statuses/{HEAD}"}
+                self.assertEqual(checked._commit_status_head(row, "acme/widgets", host), HEAD)
+
     def test_unknown_check_bucket_is_not_pass(self):
         fake = FakeRun(checks=[[check_row("unknown")]], statuses=[[]])
         code, receipt = invoke(fake)

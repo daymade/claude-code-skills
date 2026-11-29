@@ -721,9 +721,10 @@ def _commit_status_head(row, repo, host):
         parsed = urlsplit(url)
     except ValueError:
         return None
-    public_host = host.casefold() == "github.com"
-    authority = "api.github.com" if public_host else host.casefold()
-    prefix = "" if public_host else "/api/v3"
+    host = host.casefold()
+    cloud_host = host == "github.com" or host.endswith(".ghe.com")
+    authority = f"api.{host}" if cloud_host else host
+    prefix = "" if cloud_host else "/api/v3"
     if parsed.scheme != "https" or parsed.netloc.casefold() != authority or parsed.query or parsed.fragment:
         return None
     match = re.fullmatch(rf"{prefix}/repos/{re.escape(repo)}/statuses/([0-9a-f]{{40}})",
