@@ -36,7 +36,7 @@ uv run scripts/fix_transcription.py --input <file> --stage <1|2|3> [--output <di
 
 ### Preview and evidence commands
 
-Run correction preview, trap scan and term probe in separate invocations. A preview combined with another command such as `--add` fails before dispatch or shared queue replay. All three preserve the shared publication queues. A later ordinary write can replay pending work.
+Run correction preview, trap scan and term probe in separate invocations. If you include `--dry-run` with a trap scan or term probe, the scan or probe runs. Combining a preview with `--add` fails before dispatch or shared queue replay. Each preview preserves the shared publication queues. A later ordinary write can replay pending work.
 
 - `--input <file> --stage 1 --dry-run`: Preview Stage 1. The local operation can read configured evidence and write `*_dryrun.md`. It leaves the input and `*_stage1.md` alone. For sidecar closure or audit retention, use the operation's own preview syntax below.
 
