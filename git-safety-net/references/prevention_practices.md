@@ -179,6 +179,248 @@ This shared-file writer probe and the clone/worktree occupancy probes in
 `references/merge_verification.md` keep the same read-only, stop-on-any-genuine-writer rule;
 change the criterion in one, change it in the others.
 
+## Stash-free temporary preservation for a shared checkout
+
+Use this standard path only after the WIP owner has explicitly authorized the temporary
+move and returned the checkout to you. It applies when the repository's hard gate blocks
+`git stash` and the specific authorized operation genuinely requires a clean worktree. It
+is not a bypass for stash/reset/clean gates. Unknown or disputed ownership means stop.
+Coordinate parent and child/background writers separately; a parent's release does not
+cover a child writer, or vice versa. Do not use this for a UAT sync that already accepts a
+dirty worktree. If the authorized operation must move `HEAD` or change the original branch
+(for example, fast-forwarding a dirty `main`), stop and use an independent worktree instead;
+this recipe only covers operations that preserve the original branch and `HEAD`.
+
+Every success and failure exit must attempt WIP restoration before reporting the result.
+Restore only while the original branch/`HEAD` and the recorded clean index still match; if
+the operation changed that baseline, retain all artifacts and stop rather than overwriting
+the new state. Diff hashes prove patch-stream identity, not worktree byte identity: record
+and compare per-file SHA-256 values as well.
+
+The executable canonical path is `scripts/git_preserve_shared_wip.py`. It implements the
+restore trap, stage tracking, hidden-index-state rejection, patch preflight, untracked
+preservation, and final byte verification; the shell blocks below explain its contract and
+must not be replaced with an ad-hoc trap.
+
+```bash
+python3 <git-safety-net-root>/scripts/git_preserve_shared_wip.py \
+  --repo <absolute-checkout> \
+  --backup <new-repo-external-directory> \
+  -- <same-HEAD-operation-command> [args...]
+```
+
+The wrapper refuses `main`, detached HEAD, intent-to-add, assume-unchanged, skip-worktree,
+submodules, clean/smudge filters, and unsupported path types before mutation. It returns
+the operation's exit code after successful restoration, or `125` when restoration fails and
+the backup must be retained. Regression coverage lives in
+`tests/test_git_preserve_shared_wip.py` (success, operation failure, hidden index state,
+intent-to-add, staged-new/rename, restore collision, and HEAD move).
+
+### 1. Freeze authority, baselines, and per-file hashes
+
+Hold exclusive writer ownership through restoration. Use a new empty backup directory
+outside the repository and every checkout involved; refuse to reuse a non-empty directory.
+Run the blocks with `set -e` or stop immediately on any nonzero exit. Before freezing, reject
+intent-to-add (`git status --porcelain=v2` shows `1 .A ...`) and any `git ls-files -v` entry
+tagged `S` or lowercase; those states can hide physical worktree bytes from `status`/`diff`.
+The executable wrapper performs these checks automatically.
+
+```bash
+repo=<absolute-checkout>
+backup=<new-repo-external-directory>
+
+git -C "$repo" branch --show-current > "$backup/branch.before"
+git -C "$repo" rev-parse HEAD > "$backup/head.before"
+git -C "$repo" write-tree > "$backup/index-tree.before"
+git -C "$repo" ls-files --stage -z | shasum -a 256 | awk '{print $1}' \
+  > "$backup/index-sha256.before"
+git -C "$repo" status --porcelain=v1 -z --untracked-files=all > "$backup/status.before.z"
+
+git -C "$repo" diff --name-only -z --no-renames > "$backup/unstaged.paths.z"
+git -C "$repo" diff --cached --name-only -z --no-renames > "$backup/staged.paths.z"
+git -C "$repo" ls-files --others --exclude-standard -z > "$backup/untracked.paths.z"
+cat "$backup/unstaged.paths.z" "$backup/staged.paths.z" "$backup/untracked.paths.z" \
+  > "$backup/all.paths.z"
+```
+
+`--no-renames` keeps both sides of a rename in the hash set. Hash regular-file bytes,
+symlink targets, and missing paths explicitly; stop on any other path type.
+
+```bash
+digest_path() {
+  p=$1
+  if [ -L "$p" ]; then
+    printf 'symlink:'
+    readlink "$p" | shasum -a 256 | awk '{print $1}'
+  elif [ -f "$p" ]; then
+    printf 'file:'
+    shasum -a 256 "$p" | awk '{print $1}'
+  elif [ ! -e "$p" ]; then
+    printf 'missing:-'
+  else
+    printf 'unsupported path type: %s\n' "$p" >&2
+    return 1
+  fi
+}
+
+write_manifest() {
+  out=$1
+  : > "$out"
+  while IFS= read -r -d '' p; do
+    digest=$(digest_path "$repo/$p") || exit 1
+    printf '%s\0%s\n' "$p" "$digest" >> "$out"
+  done < "$backup/all.paths.z"
+}
+
+write_manifest "$backup/worktree-sha256.before"
+```
+
+### 2. Export patches and preflight both directions
+
+Export staged and unstaged binary diffs separately and record their SHA-256 values. Guard
+every check and apply with a non-empty test; an empty patch is a valid preserved state and
+must be skipped, not passed to `git apply`.
+
+```bash
+git -C "$repo" diff --cached --binary --full-index --no-ext-diff --no-textconv --no-color \
+  > "$backup/staged.patch"
+git -C "$repo" diff --binary --full-index --no-ext-diff --no-textconv --no-color \
+  > "$backup/unstaged.patch"
+shasum -a 256 "$backup/staged.patch" "$backup/unstaged.patch" > "$backup/SHA256SUMS"
+
+if [ -s "$backup/staged.patch" ]; then
+  check_index="$backup/staged-check.index"
+  rm -f "$check_index"
+  GIT_INDEX_FILE="$check_index" git -C "$repo" read-tree HEAD
+  GIT_INDEX_FILE="$check_index" git -C "$repo" apply --check --cached "$backup/staged.patch"
+  rm -f "$check_index"
+  git -C "$repo" apply --check -R --cached "$backup/staged.patch"
+fi
+if [ -s "$backup/unstaged.patch" ]; then
+  check_index="$backup/unstaged-check.index"
+  rm -f "$check_index"
+  GIT_INDEX_FILE="$check_index" git -C "$repo" read-tree "$(git -C "$repo" write-tree)"
+  GIT_INDEX_FILE="$check_index" git -C "$repo" apply --check --cached "$backup/unstaged.patch"
+  rm -f "$check_index"
+  git -C "$repo" apply --check -R "$backup/unstaged.patch"
+fi
+```
+
+The forward staged check uses a temporary index seeded from `HEAD`; the forward unstaged
+check uses one seeded from the original index tree. The reverse checks run against the
+current dirty index/worktree. A failed preflight leaves the real index and worktree
+untouched; keep the artifacts and stop.
+
+### 3. Install the always-restore exit path before mutating
+
+`git_preserve_shared_wip.py` installs its restore path in a Python `finally` block before
+**Move untracked files out, then clear tracked WIP**, so operation success, operation failure,
+and failure during preservation itself all attempt restoration first. Before mutation it copies
+the worktree index and every changed tracked path (file bytes, symlink target, or missing state)
+to the external backup. Restoration is snapshot-based and idempotent; it does not blindly replay
+patches from an unknown intermediate state. Its executable checks are:
+
+1. Re-read branch and `HEAD` and require the recorded originals. When a clean baseline was
+   recorded, require tracked worktree/index cleanliness before restoring over the operation result.
+2. Restore changed tracked paths from their byte snapshots and restore the original index file;
+   patches remain evidence and preflight inputs, not the recovery mechanism.
+3. Attempt untracked restoration independently, even when tracked restoration fails. Never overwrite
+   a path created by the operation; retain the backup and report the collision.
+4. Re-check the original branch/`HEAD`, original index tree and original index-entry hash.
+5. Regenerate the per-file worktree manifest and require byte equality with the pre-operation
+   manifest. Regenerate both diffs with the same flags and require SHA-256 and `cmp` equality.
+6. Preserve and report both the original preservation/operation error and any restore error. Return
+   the operation's exit code only after restoration verifies; return `125` when restoration fails.
+
+The regression suite injects failures before and after staged reversal, before unstaged reversal,
+and during tracked restoration; each case must restore the original WIP or retain the backup while
+still attempting the independent untracked restore.
+
+### 4. Move untracked files out, then clear tracked WIP
+
+Move only the enumerated untracked regular files and symlinks. Hash before and after each
+move and retain the NUL-safe path list for restoration. Stop on unsafe paths, unsupported
+file types, hash mismatch, or any path that was not explicitly authorized.
+
+```bash
+: > "$backup/untracked.move.log"
+while IFS= read -r -d '' p; do
+  case "$p" in
+    /*|..|../*|*/../*|*/..) printf 'unsafe untracked path: %s\n' "$p" >&2; exit 1 ;;
+  esac
+  if [ ! -L "$repo/$p" ] && [ ! -f "$repo/$p" ]; then
+    printf 'unsupported untracked path type: %s\n' "$p" >&2
+    exit 1
+  fi
+  mkdir -p "$backup/untracked/$(dirname "$p")"
+  before=$(digest_path "$repo/$p")
+  mv "$repo/$p" "$backup/untracked/$p"
+  after=$(digest_path "$backup/untracked/$p")
+  test "$before" = "$after"
+  printf '%s\0%s\0%s\0' "$p" "$before" "$after" >> "$backup/untracked.move.log"
+done < "$backup/untracked.paths.z"
+```
+
+Reverse the unstaged patch first, touching only the working tree. Refresh Git's index stat
+cache, then reverse the staged patch against both index and working tree. The status refresh
+is load-bearing: without it, `git apply --index` can report `does not match index` immediately
+after the worktree-only reversal.
+
+```bash
+if [ -s "$backup/unstaged.patch" ]; then
+  git -C "$repo" apply -R "$backup/unstaged.patch"
+fi
+git -C "$repo" status --porcelain=v1 --untracked-files=no > /dev/null
+if [ -s "$backup/staged.patch" ]; then
+  git -C "$repo" apply --check -R --index "$backup/staged.patch"
+  git -C "$repo" apply -R --index "$backup/staged.patch"
+fi
+
+git -C "$repo" diff --quiet
+git -C "$repo" diff --cached --quiet
+test -z "$(git -C "$repo" status --porcelain=v1 --untracked-files=all)"
+
+git -C "$repo" write-tree > "$backup/index-tree.clean"
+git -C "$repo" ls-files --stage -z | shasum -a 256 | awk '{print $1}' \
+  > "$backup/index-sha256.clean"
+```
+
+Run only the authorized same-`HEAD` operation now. The exit trap restores WIP on success or
+failure. If the operation moves `HEAD`, changes the branch, changes the clean index, or
+creates a colliding untracked path, the baseline/no-overwrite gate stops restoration and
+preserves the evidence for explicit reconciliation.
+
+### 5. Verify restored bytes, index, and patch streams
+
+After the restore path completes, require all of the following:
+
+```bash
+test "$(git -C "$repo" branch --show-current)" = "$(cat "$backup/branch.before")"
+test "$(git -C "$repo" rev-parse HEAD)" = "$(cat "$backup/head.before")"
+test "$(git -C "$repo" write-tree)" = "$(cat "$backup/index-tree.before")"
+test "$(git -C "$repo" ls-files --stage -z | shasum -a 256 | awk '{print $1}')" \
+  = "$(cat "$backup/index-sha256.before")"
+
+write_manifest "$backup/worktree-sha256.after"
+cmp "$backup/worktree-sha256.before" "$backup/worktree-sha256.after"
+
+git -C "$repo" diff --cached --binary --full-index --no-ext-diff --no-textconv --no-color \
+  > "$backup/staged.restored.patch"
+git -C "$repo" diff --binary --full-index --no-ext-diff --no-textconv --no-color \
+  > "$backup/unstaged.restored.patch"
+shasum -a 256 "$backup/staged.restored.patch" "$backup/unstaged.restored.patch"
+cmp "$backup/staged.patch" "$backup/staged.restored.patch"
+cmp "$backup/unstaged.patch" "$backup/unstaged.restored.patch"
+git -C "$repo" status --porcelain=v1 -z --untracked-files=all > "$backup/status.after.z"
+cmp "$backup/status.before.z" "$backup/status.after.z"
+```
+
+The per-file manifest is the worktree byte proof; diff hashes alone are insufficient. Retire
+the backup only after every check passes and cleanup of that exact task-owned artifact is
+separately authorized. Ignored files, submodule-private state, and pre-clean-filter physical
+bytes are outside this recipe and need separate preservation or proof that the operation
+leaves them untouched.
+
 ## Exact-SHA handoff and scoped completion
 
 A branch name is a routing label, not a frozen deliverable. The writer can add another commit after
