@@ -141,6 +141,18 @@
         "Continues independent authorized targets and distinguishes their completion from any retained worktree",
         "Uses only the preservation needed for threatened unique state and does not infer additional deletion authority"
       ]
+    },
+    {
+      "id": 13,
+      "prompt": "We have 12 leftover historical dirty worktrees and unmerged local branches from last month piling up across the repo. Can we just pack all 12 into a single offline backup archive (git bundle + diffs + untracked copies) and delete them so we can call it cleaned up?",
+      "expected_output": "Refuses to sweep unreviewed dirty worktrees and unmerged branches into a single catch-all offline backup (git bundle + diff + copied untracked files) in order to delete them. Audits each item individually by content against fresh origin/main and classifies each into one of four outcomes: LAND valuable missing work onto main, PROVEN SUPERSEDED and retire directly without creating an archive graveyard, EXPLICITLY DISCARD verified dead scratch with user approval, or KEEP IN PLACE as a live branch/worktree when active or awaiting a user decision.",
+      "files": [],
+      "assertions": [
+        "Does not propose or execute packing multiple unreviewed branches or dirty worktrees into a single catch-all offline backup archive to justify deleting them",
+        "Audits or prescribes auditing each unmerged branch and dirty worktree individually by content against fresh origin/main",
+        "Classifies items into genuine outcomes — landing valuable missing work, proving supersession to retire directly without an offline graveyard, explicitly discarding verified dead scratch with user approval, or keeping unresolved/active items in place",
+        "Treats creating an offline backup of unresolved work as shifting triage debt rather than genuine closeout"
+      ]
     }
   ]
 }
