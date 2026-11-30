@@ -295,7 +295,7 @@ _LANDING_NEXT_STEPS = {
     "merge_tree_conflict": "Resolve the integration conflict and rerun checks on the resulting candidate.",
     "merge_tree_error": "Verify local Git objects and merge-tree support without changing HEAD or the worktree.",
     "checks_missing": "Verify required-check evidence for this PR; an empty read is not a pass.",
-    "checks_incomplete": "Check-run pages did not match the reported count; reread the exact commit.",
+    "checks_incomplete": "Check-run pages did not provide the reported set of distinct runs; reread the exact commit.",
     "checks_pending": "Wait for the reported checks to reach a terminal state, then reread them once.",
     "checks_failed": "Inspect and repair the failed checks before another landing attempt.",
     "checks_cancelled": "Inspect the cancelled checks and obtain a fresh authorized run before landing.",
