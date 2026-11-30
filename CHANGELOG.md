@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Antigravity takeover** (`daymade-claude-code` v5.3.25 → v5.3.26). Add a case where the current agent acts on the exact original request despite a later CLI input bearing the same source label.
+
 - **github-ops** (v1.20.7 → v1.20.8). Parse complete GitHub check-run pages and bind legacy commit statuses to the reviewed commit in the landing preflight.
 
 - **setup-notifications-via-wecom** (`setup-notifications-via-wecom` v1.3.0 → v1.4.0). Reconcile reviewed historical unknown/interrupted notification receipts through a dry-run and hash-bound ledger without resending, deleting, rewriting, or marking them delivered; keep new unknowns active and preserve `45009` as the retryable outcome.
