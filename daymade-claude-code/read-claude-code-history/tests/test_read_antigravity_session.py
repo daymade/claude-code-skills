@@ -611,6 +611,45 @@ class TestReadAntigravitySession(unittest.TestCase):
         self.assertFalse(step["hydrated_from_full"])
         self.assertEqual(step["original_record"]["content"], "README_CONTENT_FULL...")
 
+    def test_takeover_boundary_excludes_later_cli_input_with_same_source_label(self) -> None:
+        conversation_id = "11111111-1111-4111-8111-111111111111"
+        fixture = (
+            Path(__file__).resolve().parents[2] / "local-conversation-history" /
+            "evals" / "fixtures" / "takeover.jsonl"
+        )
+        transcript = self.store / "brain" / conversation_id / ".system_generated" / "logs" / "transcript.jsonl"
+        transcript.parent.mkdir(parents=True)
+        transcript.write_bytes(fixture.read_bytes())
+        human, _, cli_injection = (json.loads(line) for line in fixture.read_text().splitlines())
+        base = ["--app-data-dir", str(self.store), "--session", conversation_id, "--format", "json"]
+
+        rc, out, err = self._run_cli([*base, "--verbatim-inputs"])
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(
+            [(row["step_index"], row["source"]) for row in json.loads(out)["user_inputs"]],
+            [(0, "USER_EXPLICIT"), (2, "USER_EXPLICIT")],
+        )
+        self.assertEqual(cli_injection["source"], human["source"])
+
+        boundary = ["--through-step", "1"]
+        rc, out, err = self._run_cli([*base, *boundary])
+        self.assertEqual(rc, 0, err)
+        revision = json.loads(out)["source_revision"]
+        bound = [*base, *boundary, "--expect-revision", revision]
+        rc, out, err = self._run_cli([*bound, "--verbatim-inputs"])
+        self.assertEqual(rc, 0, err)
+        inputs = json.loads(out)["user_inputs"]
+        self.assertEqual([(row["step_index"], row["text"]) for row in inputs], [
+            (0, "In this workspace, create takeover-marker.txt with the exact text: continued-here."),
+        ])
+        rc, out, err = self._run_cli([*bound, "--step", "0", "--original-record"])
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(json.loads(out)["steps"][0]["original_record"], human)
+        rc, out, _ = self._run_cli([*bound, "--step", "2", "--original-record"])
+        self.assertEqual(rc, 1)
+        self.assertEqual(json.loads(out)["status"], "missing_or_ambiguous")
+        self.assertEqual(json.loads(out)["steps"], [])
+
     def test_large_timeline_preserves_extended_only_anchors(self) -> None:
         base = ["--app-data-dir", str(self.store), "--session", "conv-alpha-001", "--format", "json"]
         full = self.store / "brain" / "conv-alpha-001" / ".system_generated" / "logs" / "transcript_full.jsonl"
