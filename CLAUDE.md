@@ -504,7 +504,9 @@ reclaim, follow [growth attribution and target allocation](daymade-macos/macos-c
 ### Automated Test Suites (CI)
 
 For third-party model speed, protocol, concurrency or answer collection, enter
-[llm-eval-harness](llm-eval-harness/SKILL.md). For machine results, consumed inputs,
+[llm-eval-harness](llm-eval-harness/SKILL.md). For a streaming tool-call defect
+report, follow the [vendor evidence protocol](llm-eval-harness/references/vendor_evidence_protocol.md#evidence-package-what-to-capture-per-request).
+For machine results, consumed inputs,
 retained answers, output-directory reuse or interrupted runs, read its
 [machine-result contract](llm-eval-harness/references/machine-results.md).
 For endpoint throttling or exhausted quota, follow its
@@ -761,10 +763,10 @@ For Claude history discovery without a known Session, use
 [read-claude-code-history's indexed search entry](daymade-claude-code/read-claude-code-history/SKILL.md#indexed-content-search).
 Keep executable examples and coverage requirements in that owner.
 
-For Antigravity (`agy`) indexed inventory, FTS5 search, exact-session evidence, or
-locating recently interrupted or resumed sessions whose SQLite timestamps lagged, use
+For Antigravity (`agy`) history and exact-session evidence, use
 [Antigravity (agy)](daymade-claude-code/read-claude-code-history/SKILL.md#antigravity-agy).
-Keep commands and stale-timestamp handling in that owner.
+To carry forward an Antigravity conversation in the current agent, use
+[Take over Antigravity work](daymade-claude-code/local-conversation-history/references/antigravity-takeover.md).
 
 For Codex session inventory, launch-source interpretation or task clustering, use
 [Recent inventory](daymade-claude-code/read-codex-history/SKILL.md#recent-inventory).
@@ -1038,6 +1040,8 @@ When individual approvals disagree with effective merge requirements, use
 [the landing diagnosis](github-review-pr/references/remediation_and_landing.md#merge-with-the-reviewed-head-guard).
 For archive/ingestion repair publication, enter
 [the repair and publication preflight](github-review-pr/references/remediation_and_landing.md#prepare-an-isolated-repair-environment).
+To check whether the reviewed PR head can land, use the
+[read-only landing preflight](github-ops/references/pr_operations.md#landing-preflight).
 For direct, queued or separately authorized bypass merges, disclosed CI setup failures,
 refusal diagnosis and landed-rule readback,
 follow the [checked-merge workflow](github-ops/references/pr_operations.md#merging-prs).

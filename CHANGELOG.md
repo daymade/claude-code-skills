@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **github-ops** (v1.20.8 → v1.20.9). Route landing preflight through its canonical procedure and clarify the diagnostic for incomplete check evidence.
+
 - **Antigravity takeover** (`daymade-claude-code` v5.3.25 → v5.3.26). Add a case where the current agent acts on the exact original request despite a later CLI input bearing the same source label.
 
 - **github-ops** (v1.20.7 → v1.20.8). Parse complete GitHub check-run pages and bind legacy commit statuses to the reviewed commit in the landing preflight.
