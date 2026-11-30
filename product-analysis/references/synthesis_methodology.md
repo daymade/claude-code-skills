@@ -41,6 +41,30 @@ When agents disagree:
 Apply the same source check to agreement. Reproduce the material claim at its
 actual consumer; qualify scope when rendering, roles, data or clients differ.
 
+#### Test the effect on the user's work
+
+1. Name the person doing the work, the decision the recommendation would change,
+   and the outcome that matters to the user. Identify the current workflow and
+   trace the claim to an original record or an observable action.
+2. Try a counterexample in which the proxy improves while the outcome stays flat
+   or gets worse. State which part you reproduced and which part is hypothetical.
+   Keep the outcome unknown when available evidence fits both explanations.
+3. If the decision warrants a trial, compare the proposed and current workflows
+   on comparable real tasks with the people who normally do them. Keep inputs,
+   access, budget and support comparable. Count unfinished work and rework
+   alongside completed work. Include reviewer and downstream effort in the total.
+   Read back the actual deliverable or accepted handoff. For a claim of lift,
+   check that the comparison can distinguish the proposed change from other causes.
+
+**Synthetic example.** Before a new campaign, 40 appointments were completed and
+none were attributed to the campaign. After launch, the campaign gets credit for
+24 appointments. If all 24 would have happened anyway, campaign credit increased
+while the total stayed at 40. If all 24 were additional to the usual 40, the total
+would be 64. Keep campaign credit and total appointments separate and leave lift
+unknown. Use separately verified budget or cost limits for any immediate spend
+decision. Compare total qualified appointments under comparable conditions before
+making a recommendation based on lift.
+
 ### Step 4: Priority Assignment
 
 **P0 (Critical)**: Issues that prevent a new user from completing basic tasks

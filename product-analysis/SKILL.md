@@ -215,6 +215,10 @@ independence, rather than votes or model identity. Reconcile different scopes
 before combining counts. Use counts to locate possible task friction; verify the
 task effect before claiming usability or business impact.
 
+For a recommendation based on a competitor pattern or a proxy metric, use the
+[task outcome check](references/synthesis_methodology.md#test-the-effect-on-the-users-work)
+to identify the decision it changes and test a counterexample.
+
 ### Quantification
 
 Keep each number's evidence basis visible. Source exploration can produce an

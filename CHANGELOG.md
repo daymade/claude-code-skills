@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **product-analysis** (v1.0.6 → v1.0.7). Test competitor-inspired recommendations and proxy metrics against the user's decision and compare actual task outcomes when the effect is unknown.
+
 - **Watchdog incident cooldown** (`daymade-macos` v1.34.39 → v1.34.40). Add the verification case for independent incidents whose recovery overlaps.
 
 - **prior-work-retrieval** (`daymade-claude-code` v5.3.27 → v5.3.28). Reproduce required-source drift and verify that it blocks active retrieval while completed obligations stay retired during ordinary continuations.
