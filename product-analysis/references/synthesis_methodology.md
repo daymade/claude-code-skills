@@ -56,12 +56,13 @@ actual consumer; qualify scope when rendering, roles, data or clients differ.
    Read back the actual deliverable or accepted handoff. For a claim of lift,
    check that the comparison can distinguish the proposed change from other causes.
 
-**Synthetic example.** A tool attributes 24 completed appointments to a campaign
-and reports a historical baseline of 40 appointments. If the usual 40 still
-occurred and the 24 were additional, subtracting the baseline would give the wrong
-direction. Show the attributed count and baseline separately, leave lift unknown,
-and compare total qualified appointments under comparable conditions before
-making a spend recommendation based on lift.
+**Synthetic example.** A campaign gets credit for 24 completed appointments,
+against a historical total of 40. The 24 could be additional to the usual 40, or
+they could be appointments that would have happened anyway. In the second case,
+campaign credit increased while total appointments stayed flat. Record the two
+counts separately and keep lift unknown. Use separately verified budget or cost
+limits for any immediate spend decision. Compare total qualified appointments
+under comparable conditions before making a recommendation based on lift.
 
 ### Step 4: Priority Assignment
 
