@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Watchdog incident cooldown** (`daymade-macos` v1.34.39 → v1.34.40). Add the verification case for independent incidents whose recovery overlaps.
+
 - **Antigravity takeover replay** (`daymade-claude-code` v5.3.26 → v5.3.27). Route maintenance to the replay and take the fixture inputs and expected results from the selected eval case.
 
 - **github-ops** (v1.20.9 → v1.20.10). Verify comparison bases for baseline-relative CI reuse and coordinate overlapping PRs before requesting more CI.
