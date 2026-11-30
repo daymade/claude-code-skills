@@ -523,7 +523,8 @@ and on-demand tool flags;
 timeouts and additional test steps. For required-check readback, bootstrap mismatches, installation stalls,
 test failures and temporary-Git cleanup, follow [CI operations](references/ci-operations.md).
 
-For CI demand, notification overload, exhausted allowance or repeated validation,
+For CI demand, notification overload, exhausted allowance, PR-to-merge validation
+reuse or overlapping PR checks,
 enter [github-ops' CI demand workflow](github-ops/references/ci-demand-and-notifications.md).
 For missing PR checks or fork runs awaiting approval, follow
 [the run-state diagnosis](github-ops/references/workflow_operations.md#resolve-missing-checks-and-fork-approval).
