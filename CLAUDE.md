@@ -767,6 +767,8 @@ For Antigravity (`agy`) history and exact-session evidence, use
 [Antigravity (agy)](daymade-claude-code/read-claude-code-history/SKILL.md#antigravity-agy).
 To carry forward an Antigravity conversation in the current agent, use
 [Take over Antigravity work](daymade-claude-code/local-conversation-history/references/antigravity-takeover.md).
+When changing the takeover boundary or reader handoff, run the
+[isolated takeover replay](daymade-claude-code/local-conversation-history/evals/README.md).
 
 For Codex session inventory, launch-source interpretation or task clustering, use
 [Recent inventory](daymade-claude-code/read-codex-history/SKILL.md#recent-inventory).
