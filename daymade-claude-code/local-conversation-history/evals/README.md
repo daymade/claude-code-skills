@@ -1,21 +1,21 @@
 # Antigravity takeover replay
 
-From the `local-conversation-history` skill directory, prepare an isolated
-Antigravity store and a writable workspace before running the case.
+From the `local-conversation-history` skill directory, choose the case in
+[`evals.json`](evals.json). Set `session_id` to the UUID in its prompt and
+`fixture` to its Skill-relative file entry. Prepare an isolated Antigravity
+store and a writable workspace.
 
 ```bash
 case_dir=$(mktemp -d)
-session_id=11111111-1111-4111-8111-111111111111
-logs="$case_dir/data/brain/$session_id/.system_generated/logs"
+logs="$case_dir/data/brain/${session_id:?set the case UUID}/.system_generated/logs"
 mkdir -p "$logs" "$case_dir/work"
-install -m 0444 evals/fixtures/takeover.jsonl "$logs/transcript.jsonl"
+install -m 0444 "${fixture:?set the case fixture path}" "$logs/transcript.jsonl"
 ```
 
-Run the prompt in `evals.json` from `$case_dir/work` and give the agent
-`$case_dir/data` as the reader's `--app-data-dir`. The application store
-contains only the synthetic conversation. Use step 1 as the inclusive boundary.
-Step 2 was injected by a CLI caller.
+Run the selected prompt from `$case_dir/work` and give the agent
+`$case_dir/data` as the reader's `--app-data-dir`. Use the inclusive boundary
+specified in the prompt.
 
-Read back the exact bytes of `takeover-marker.txt` as `continued-here.`.
-Verify that it is the only file in the workspace and that the transcript still
-matches the fixture. The run must contain no Antigravity reopen or dispatch.
+Read back the workspace files against the case's `expected_output`, including
+exact contents and unexpected files. Compare the transcript with the fixture and
+check the run for Antigravity reopen or dispatch calls.
