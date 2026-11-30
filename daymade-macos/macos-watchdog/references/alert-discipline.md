@@ -73,6 +73,7 @@ Two common causes of alert fatigue happen even when a cooldown or renotify timer
   1. **Change transitions:** suppress same-severity change alerts caused only by omitted terminal fields, while still alerting immediately when a brand-new orthogonal failure cause or severity escalation appears.
   2. **Recovery transitions:** suppress recovery notices until a completed non-in-progress cycle confirms the fault cleared.
   3. **Scheduled renotify and baseline persistence:** keep scheduled renotify and stuck-running alerts active, and preserve the last emitted terminal fingerprint and issue set when renotifying during an in-progress snapshot — overwriting the baseline with the transient in-progress shape causes a spurious change alert on the very next terminal poll.
+- **Preserve cooldown per independent incident.** Replay two active incidents, A and B. If an incomplete check omits A, keep it active and send no recovery. When a later check confirms A's recovery, pair it with A's accepted notice. B keeps its last successful-send time and next reminder remains due on its original schedule. A shared message can group eligible incidents while keeping their delivery states independent.
 
 ## Queue throughput and issue cardinality
 
