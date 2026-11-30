@@ -500,6 +500,16 @@ documentation edits do not change it.
 
 ## Maintainer verification
 
+If a continuation surfaces `Receipt required-source contract is stale`, compare
+the currently normalized required-source fingerprint with the receipt and check
+`active_for_prompt` before choosing recovery. An active explicit retrieval with
+required-source drift keeps its obligation. Complete it against the current
+manifest. A completed obligation retired by a successful Stop stays retired
+across ordinary continuations, including later manifest changes. A new explicit
+history request arms its own requirement. Test these together by changing an
+actual required source in an isolated manifest. A status-only exception must be
+bound to its prompt identity and leave the write gate in force.
+
 ```bash
 uv run --no-project python -m unittest discover -s tests -p 'test_*.py'
 uv run --no-project python scripts/prior_work.py \

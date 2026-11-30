@@ -1610,6 +1610,55 @@ class PriorWorkHookTests(unittest.TestCase):
         hook.handle_user_prompt({"session_id": session_id, "prompt": "继续，但这次不用查历史"})
         self.assertIsNone(hook.handle_stop(stop))
 
+    def test_required_source_drift_stops_only_an_active_retrieval(self) -> None:
+        session_id = "session-required-source-drift"
+        explicit_prompt = "查一下我们以前做过的 provider contract"
+        stop = {"session_id": session_id, "stop_hook_active": False}
+
+        def complete_current_retrieval() -> None:
+            manifest = hook._manifest()
+            run = prior_work.retrieve(
+                manifest, "Find the verified provider contract.",
+                ["provider contract"], "provider contract", ["provider contract"],
+                session_id, filesystem_scopes=[str(self.source)],
+            )
+            prior_work.complete(
+                manifest, run["run_id"], session_id,
+                [run["candidates"][0]["candidate_id"] + "=reuse verified contract"],
+                [], [], [], None,
+            )
+
+        def change_required_source_limit(limit: int) -> None:
+            manifest = json.loads(self.manifest_path.read_text(encoding="utf-8"))
+            manifest["sources"][0]["max_results"] = limit
+            self.manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+
+        hook.handle_user_prompt({"session_id": session_id, "prompt": explicit_prompt})
+        complete_current_retrieval()
+        change_required_source_limit(9)
+        blocked = hook.handle_stop(stop)
+        self.assertEqual(blocked["decision"], "block")
+        self.assertIn("Receipt required-source contract is stale", blocked["reason"])
+
+        status_prompt_id = "status-required-source-drift"
+        hook.handle_user_prompt({
+            "session_id": session_id, "prompt_id": status_prompt_id, "prompt": "检查现状",
+        })
+        self.assertIsNone(hook.handle_stop(dict(stop, prompt_id=status_prompt_id)))
+        hook.handle_user_prompt({"session_id": session_id, "prompt": "继续"})
+        self.assertEqual(hook.handle_stop(stop)["decision"], "block")
+
+        complete_current_retrieval()
+        self.assertIsNone(hook.handle_stop(stop))
+        change_required_source_limit(8)
+        hook.handle_user_prompt({"session_id": session_id, "prompt": "继续当前修复"})
+        self.assertIsNone(hook.handle_stop(stop))
+
+        hook.handle_user_prompt({
+            "session_id": session_id, "prompt": "继续查找我们之前的另一份方案",
+        })
+        self.assertEqual(hook.handle_stop(stop)["decision"], "block")
+
     def test_chinese_no_tool_executor_does_not_arm_from_case_material(self) -> None:
         for prompt in ["只返回JSON，不得调用工具、读取文件。案例中应复用现有解析器。",
                        "只做选择题，禁止使用任何工具。候选动作是沿用已有方案。"]:
