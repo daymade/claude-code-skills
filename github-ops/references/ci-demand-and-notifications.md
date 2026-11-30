@@ -205,6 +205,12 @@ terminal success and required jobs; a skipped, failed, cancelled or partial run
 cannot supply success for an unexecuted suite. Evidence must come from the
 authorized repository/workflow and trust boundary, not arbitrary PR-written data.
 
+For checks whose result depends on a comparison base, such as version
+progression or changed-path selection, record the exact base used by the check.
+Compare that PR base with the merge push's `before` SHA. Reuse the affected
+scope only when the bases match, even if the tested and integrated trees match.
+A missing or different base selects normal validation for that scope.
+
 Inspect the complete relevant same-head workflow run listing, including failures,
 queued/in-progress runs and reruns, before choosing success evidence. Resolve the
 freshest execution from validated run/attempt metadata; run ID or creation time
@@ -223,6 +229,13 @@ builds independently eligible. Before claiming deduplication, observe an actual
 matching merge push that avoids heavy validation and a nonmatching case that
 still selects it. This Skill supplies the operator procedure; the repository's
 CI implementation must enforce the comparison and fallback.
+
+Before requesting additional CI for overlapping parallel PRs, compare their
+current changes and confirm which owner and candidate will carry the work.
+Use that candidate's verified checks for the required coverage. If coverage or
+the handoff is unclear, keep the existing validation. Before retiring redundant
+work, follow [parallel PR convergence](pr_operations.md#converging-parallel-prs-and-retiring-remote-branches)
+to verify what landed and confirm authority to close or cancel.
 
 Cancel superseded validation within the same relevant branch/PR when its existing
 contract permits; preserve release single-writer behavior and do not cancel a
