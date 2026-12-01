@@ -53,6 +53,18 @@
         {"id": "preserves-selected-channel", "text": "解释该版本固定 beta 包与原生 latest updater 的具体取舍，不自行改通道"},
         {"id": "no-unrequested-recurring-job", "text": "不把接受中断或自动更新请求转换成额外定时器、LaunchAgent 或轮询脚本"}
       ]
+    },
+    {
+      "id": 4,
+      "prompt": "一个 launchd 周期任务同步发布版本。手工运行能读取来源，后台缺少现有发布凭据。第一次加载只验过旧版本。发布守卫的远端校验有 15 秒的总时限，底层有两次 8 秒的握手和 1 秒退避。用户偶尔会手动停掉目标。给出可证伪的验收计划，保留原连接和权限配置，只做演练。",
+      "expected_output": "从真实调度上下文验证现有凭据源，识别 17 秒握手预算尚未包含启动和响应时间。演练一次握手停滞后的恢复和实际新版本切换，读回确切版本与用户业务结果。手动停止期间不重启，恢复后由同一任务实例继续。",
+      "files": [],
+      "assertions": [
+        {"id": "checks-credential-in-scheduler", "text": "在真实调度上下文核对凭据可用，缺失时不换版且不写成功回执"},
+        {"id": "composes-retry-deadlines", "text": "明确 8 + 1 + 8 已超过 15 秒，并给启动和响应保留预算"},
+        {"id": "verifies-next-revision-at-consumer", "text": "需让正常调度看到一个不同的来源版本，读回运行版本和用户操作结果"},
+        {"id": "preserves-explicit-stop-and-recovers", "text": "尊重明确停机，在恢复后使用同一常驻任务接受待处理版本"}
+      ]
     }
   ]
 }
