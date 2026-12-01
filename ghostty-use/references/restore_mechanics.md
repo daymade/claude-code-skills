@@ -173,6 +173,40 @@ seen, return to the initiating conversation, read back its selection and release
 the keyboard/mouse handoff. If takeover occurs, stop input and yield instead of
 restoring an old focus.
 
+## Attach live terminal sessions
+
+On the Mac hosting the sessions, use the provider's roster to identify the live
+targets. For UU Remote, use `uuyc-cli lterm list --json` and report the names
+from a successful response. Check the installed CLI and service if the call
+fails. For a roster-only request, finish here. When the user asks to view the
+sessions in Ghostty, check its current tabs and reuse verified connections.
+
+For each requested session that still needs a tab:
+
+1. Open a new Ghostty tab with the [authorized interaction channel](../SKILL.md#ghostty-interaction-channel).
+   Refresh the window and tab list after creation, since the window ID can
+   change. Match the current window by its established tabs, then confirm the
+   fresh tab is selected and has a shell prompt. If a post-action observation
+   times out, find the tab already created and wait for its prompt before
+   issuing another new-tab action.
+2. Run the provider's attach command in that shell. For UU Remote, use
+   `uuyc-cli lterm attach 'SESSION_NAME'` with the exact displayed session name.
+   When pasting, verify that the command is in the selected shell before
+   submitting it. If the session is gone, use the entry's recovery route for
+   missing terminals.
+3. Match the current Ghostty tab and terminal content to the intended session.
+   For UU Remote, verify the live connection with `list-clients` on the running
+   `uuyc-mux` socket. Read the socket path from the running server's `-S` argument
+   and use the `uuyc-mux` binary bundled in the installed UU Remote app. Use
+   `list-windows` on that socket to map tmux session
+   names to display names, and join by terminal TTY if titles are ambiguous.
+   The UU roster can still show `detached` with a Ghostty client attached. If
+   this Mac has a UU Remote runbook in `~/.claude/references/this-machine.md`,
+   follow its socket discovery and readback commands.
+
+Report the session names and where the verified tabs are visible in Ghostty.
+Identify any requested session that still lacks a verified tab or connection.
+
 ## Locate already-open recovered tabs
 
 When the user cannot find restored sessions, start with a fresh Kimi observation
