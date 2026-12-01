@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **llm-eval-harness** (v1.9.1). Document how to pair streaming tool-call results with request-scoped wire evidence.
+
 - **product-analysis** (v1.0.6 → v1.0.7). Test competitor-inspired recommendations and proxy metrics against the user's decision and compare actual task outcomes when the effect is unknown.
 
 - **Watchdog incident cooldown** (`daymade-macos` v1.34.39 → v1.34.40). Add the verification case for independent incidents whose recovery overlaps.
