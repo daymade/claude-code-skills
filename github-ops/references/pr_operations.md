@@ -67,28 +67,29 @@ gh repo view OWNER/REPO --json nameWithOwner,visibility,isPrivate,stargazerCount
 ```
 
 Before publishing, [check the candidate merge tree](#preflight-the-candidate-merge-tree)
-and complete the repository's required release evidence. When the user's existing Git publishing tools provide
-`push-and-verify.sh`, resolve its approved absolute path and check its header for
-the push interface. It is an optional separately maintained tool, not bundled in
-this Skill. The ordinary form resolves the source to a full commit before
-transport and requires independent remote equality:
+and complete the repository's required release evidence. Retain the exact
+`head_sha` that passed preflight and recheck the intended branch tip and live base
+against those preflight inputs before pushing. Repeat affected checks if either
+has moved. Send the pinned SHA even when the local branch still matches.
+When the user's existing Git publishing tools provide `push-and-verify.sh`,
+resolve its approved absolute path and check its header for the push interface.
+It is an optional separately maintained tool, not bundled in this Skill. Pass
+the preflight SHA as its source and require independent remote equality:
 
 ```bash
 <absolute-push-and-verify-helper> <absolute-repo> origin \
-  'feature/new-feature:refs/heads/feature/new-feature'
+  "${head_sha:?use the preflight commit}:refs/heads/feature/new-feature"
 ```
 
 If no approved helper is available, use native Git with the same pinned source
-and checked readback. Read the full SHA with `rev-parse`; do not compose it from
-displayed fragments. Brace shell variables in refspecs so Zsh cannot interpret
+and checked readback. Brace shell variables in refspecs so Zsh cannot interpret
 the colon as a variable modifier:
 
 ```bash
-publish_sha=$(git -C "<absolute-repo>" rev-parse --verify 'feature/new-feature^{commit}') || exit 1
-git -C "<absolute-repo>" push origin "${publish_sha}:refs/heads/feature/new-feature" || exit 1
+git -C "<absolute-repo>" push origin "${head_sha:?use the preflight commit}:refs/heads/feature/new-feature" || exit 1
 remote_line=$(git -C "<absolute-repo>" ls-remote --exit-code origin refs/heads/feature/new-feature) || exit 1
 read -r remote_sha remote_ref <<< "$remote_line"
-test "$remote_sha" = "$publish_sha" &&
+test "$remote_sha" = "$head_sha" &&
   test "$remote_ref" = refs/heads/feature/new-feature || exit 1
 ```
 
@@ -117,8 +118,10 @@ gh pr create -R OWNER/REPO \
 
 ### Preflight the candidate merge tree
 
-Before the first branch push or PR creation, pin the live target base and the
-candidate head to full commit IDs. Read the repository's applicable push and PR
+Before the first branch push or PR creation, pin the live target base as
+`base_sha` and resolve the intended branch to `head_sha` using
+`git rev-parse --verify 'feature/new-feature^{commit}'`. Use full commit IDs
+through preflight and publication. Read the repository's applicable push and PR
 workflows at the policy refs they use. Match their event, paths, checkout,
 comparison range and configuration. Run locally applicable checks on the input
 each job would consume. A check on the current working tree or branch tip alone
