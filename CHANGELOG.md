@@ -7,6 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **macos-watchdog** (`daymade-macos` v1.34.42 → v1.34.43). Diagnose HTTP timeouts from a running LaunchAgent, compare scheduling classes under controlled load, and verify recovery through the ordinary consumer.
 - **github-ops** (v1.20.10 → v1.20.11). Show how a queued check resumes after runner recovery and how to verify the current head when the base moves.
 - **ghostty-use** (v1.17.5 → v1.18.0). Save UU pane text and exact session IDs locally, plan moves to a chosen Ghostty window, and verify direct tabs and in-flight handoffs.
 - **claude-code-hooks** (`daymade-claude-code` v5.3.28 → v5.3.29): Document why raw JSON is not an informed approval surface and how to verify shared plain-text rendering through actual dialog `argv` and the installed entry.

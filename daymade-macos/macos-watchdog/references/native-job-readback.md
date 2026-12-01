@@ -110,6 +110,39 @@ families are outside the helper's coverage; inspect them through their owning
 procedure when the task depends on them. Configuration equality does not prove
 that a service stays idle or that a filesystem event reaches its consumer.
 
+## Running job with an unresponsive HTTP endpoint
+
+1. Use `launchctl print` to resolve the exact job and PID. Time a bounded request to
+   the service's configured local listener and check whether it has bound the port.
+   Take `ps -p "$pid" -o pid=,etime=,time=,state=` readings around the timeout
+   and compare the change in CPU time with elapsed wall time. Verify that both
+   readings refer to the same process. Use `sample` and startup logs to locate work
+   or waits before deciding which branch to pursue. Flat CPU time alone can also
+   reflect I/O, a lock or an idle listener. If the local probe passes, trace the
+   failing consumer's route. For pressure affecting multiple processes, use
+   [macos-load-doctor](../../macos-load-doctor/SKILL.md).
+2. When the evidence points to constrained progress under load, reproduce the
+   readiness failure in an authorized, isolated launchd job. Compare `ProcessType` values
+   with the same full service wrapper, runtime, GUI domain, configuration apart
+   from isolation, readiness deadline and comparable host load. Use temporary
+   labels, loopback listeners and separate scratch state. Before starting the
+   wrapper, isolate its queue consumers and any other write-capable dependencies
+   from production. A shell import only checks the interpreter. Require the
+   baseline to reproduce the failure and the candidate to repeatedly return the
+   expected HTTP response by the same deadline, with class as the only treatment.
+   If the comparison cannot distinguish the cause, report the observed wait and
+   leave scheduling attribution unresolved.
+   Consult `man 5 launchd.plist` for the supported classes. `Adaptive` responds
+   to XPC activity. Choose `Interactive` for a demonstrated responsiveness
+   requirement when the constrained classes cannot meet it and `Adaptive` is
+   unsuitable. Scope an authorized change to the tested job.
+3. After an authorized rollout, read `ProcessType` from the installed plist.
+   `inspect_native_job.py` does not compare this key. Check the loaded job
+   separately. Record the effective class as unknown if native output does not
+   identify it unambiguously. Verify the endpoint on the new instance, then
+   replay a representative request through the ordinary consumer and read back
+   its result.
+
 ## Reuse and verify the parser
 
 Import `inspect_job_print(expected, text, uid)` for an existing caller that
