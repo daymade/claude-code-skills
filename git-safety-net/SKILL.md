@@ -286,11 +286,15 @@ other local refs, reflogs, stashes, or danglers, which must remain listed as not
 **Filtered and unmaterialized files are a separate state from missing files.** A sparse
 checkout or skipped smudge can leave a tracked path absent from disk while its committed
 content remains intact. Before calling a `.mp4`, image or other filter-managed path lost,
-identify the stored representation and check the payload carrier:
+identify the stored representation and check the payload carrier. For a
+read-only audit of LFS storage, start with stored Git blobs at a fixed commit
+and direct file reads. A worktree comparison such as `git diff --quiet` can
+invoke the LFS `clean` filter and create cache objects. An unchanged index
+does not rule out this write. Skipping smudge only suppresses materialization.
 
 ```bash
-git -C <repo> show HEAD:'<exact path>' | git lfs pointer --check --strict --stdin
-git -C <repo> lfs ls-files --long --size --json -I '<exact path>' HEAD
+git -C <repo> show '<commit-sha>:<exact path>' | git lfs pointer --check --strict --stdin
+git -C <repo> lfs ls-files --long --size --json -I '<exact path>' '<commit-sha>'
 git -C <repo> lfs env
 ```
 
