@@ -157,7 +157,7 @@ gh api -X GET 'repos/OWNER/REPO/actions/runners?per_page=100' --paginate \
 
 If every matching runner is `offline` or `busy` on a long-running job, diagnose the runner/queue instead of polling an empty queue.
 
-**Recovery example:** A required check was queued without an assigned runner. After one matching runner returned to service, the original job picked it up and passed. A fresh landing preflight then found that the base had advanced. The operator integrated the current base, verified the original change was preserved, and waited for the required check on the resulting head. The merge readback showed the change on the remote base. The original green job established that scheduling had recovered. The green check on the integrated head established that the pull request could land.
+**Recovery example:** A required check was queued without an assigned runner. After one matching runner returned to service, the original job ran on it and passed. A fresh landing preflight then found that the base had advanced. The operator integrated the current base, verified the original change was preserved, and waited for the required check on the resulting head. The merge readback showed the change on the remote base. The original green job established that scheduling had recovered. The green check on the integrated head cleared the required check for landing.
 
 #### Triaging shared self-hosted runner contention and transport resets
 
