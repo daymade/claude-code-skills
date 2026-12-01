@@ -583,6 +583,11 @@ gh pr checks NUMBER -R OWNER/REPO --watch --interval 15
 HEAD_SHA=$(gh pr view NUMBER -R OWNER/REPO --json headRefOid --jq .headRefOid)
 ```
 
+For `Base branch was modified. Review and try the merge again.`, use this same workflow as the
+error index: read back the PR and live base, update the branch server-side, then merge only the
+new precise head after its required checks. Do not retry the old head or treat the error as bypass
+authorization.
+
 Use the helper's fixed rejection code and safe next step. The
 [checked-invocation implementation](../scripts/checked_gh.py) owns the reason
 catalogue, refusal conditions and output redaction; do not maintain a second
