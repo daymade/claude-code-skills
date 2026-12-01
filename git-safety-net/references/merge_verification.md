@@ -795,6 +795,27 @@ caller-retained refs explicitly instead of counting them as delivered. Inspect-o
 active collaborator WIP stays untouched and separately reported; neither outcome expands authority
 over it.
 
+### Worked example — prove preservation after closing a batch of PRs
+
+When asked whether a reconciliation lost work, start with the PR heads recorded
+before the operation and the current maintained branch from the remote. Read the
+original remote refs again and prove the reconciliation commits are ancestors of
+the current main. Use the original head and its frozen merge base to derive each
+PR's added paths. Check that union on main, including mode and blob IDs.
+
+In an archive reconciliation, two image paths may intentionally keep newer
+versions. Record those differences by path, resolve the old variants from the
+original refs, and verify both sets of LFS payloads against their SHA-256 and
+size. For links or historical filenames that must continue to work, check the
+exact referenced paths. Follow the same owned-path, trial-merge, or supersession
+checks above for modified or removed content.
+
+Report source reachability and delivery on main as separate observations. A Git
+blob match for an LFS pointer establishes the recorded object identity. An
+actual byte check establishes whether the object is available and intact.
+Document which payloads were checked. Investigate unexplained differences
+before retiring a recovery ref.
+
 ## Independent clone retirement — preserve refs, metadata, and borrowed objects
 
 An independent clone is not a linked worktree. Git has no registry connecting it to the checkout
