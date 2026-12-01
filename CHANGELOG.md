@@ -7,6 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **skill-creator** (`daymade-skill` v1.84.13 → v1.84.14). Exempt ordinary regular-file Markdown changes from exact-head release review, keep code/mixed/mode changes fail-closed, and make the standard review procedure rebind-ready without another reviewer after content-equivalent main integration.
 - **skill-creator** (`daymade-skill` v1.84.12 → v1.84.13). Preserve wire-level request shape when distilling historical network flows, verify the real transport against loopback, and separate reviewer budget from fixing reproduced blockers.
 - **github-ops** (v1.20.12 → v1.20.13). Index GitHub's moved-base merge rejection into the existing update-branch and fresh-head workflow.
 - **git-safety-net** (v1.33.1 → v1.33.2). Route missing LFS media and unexpected cache growth to the same fixed-commit audit from the repository instructions and the Skill.
