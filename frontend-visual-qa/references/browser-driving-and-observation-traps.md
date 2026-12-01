@@ -376,6 +376,22 @@ input, change permissions or upgrade the browser as an automatic recovery. A
 background-only instruction excludes foreground recovery. Later successful
 capture proves that path works now, not the unique cause of the earlier failure.
 
+### Check layout and selection during a pending response
+
+In an isolated browser regression, reproduce the user's starting viewport,
+scroll position, and selected object. Hold only the next view's relevant
+request before switching the date, object, or view. Once the new selection is
+visible and the request is pending, check the scroll position or anchor,
+selection, and which content is shown against the expected interaction.
+For example, stable date navigation can keep the review position and selected
+variant while displaying the new date's loading state.
+
+Release the request in test cleanup even if the pending assertion fails. On a
+passing run, check the same layout and selection again after the response and
+verify that the result belongs to the new selection. Report the viewports and
+the two observed states. Keep the isolated delay as regression evidence, and
+use the live journey for any claim about production behavior or speed.
+
 ## 8. A hidden tab defers media loads — the request is never sent
 
 Driving a tab through extension tooling usually means the tab is **not visible**
