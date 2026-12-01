@@ -7,6 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **frontend-visual-qa** (v1.22.13 → v1.22.14). Verify slow or blank first opens on the original browser URL. Measure when the requested item becomes usable and separate document, frontend resource, and data request timings.
 - **macos-watchdog** (`daymade-macos` v1.34.42 → v1.34.43). Diagnose HTTP timeouts from a running LaunchAgent, compare scheduling classes under controlled load, and verify recovery through the ordinary consumer.
 - **github-ops** (v1.20.10 → v1.20.11). Show how a queued check resumes after runner recovery and how to verify the current head when the base moves.
 - **ghostty-use** (v1.17.5 → v1.18.0). Save UU pane text and exact session IDs locally, plan moves to a chosen Ghostty window, and verify direct tabs and in-flight handoffs.
