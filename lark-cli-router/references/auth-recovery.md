@@ -36,11 +36,20 @@ caller's authorization check; it does not obtain consent or permit extra scopes.
 Never omit the selector and fall back to the CLI's all-domain default.
 
 Before issuing the link, resolve the verified profile's authorized scope policy.
-Use the broadest scope already approved for that account that the app and CLI can request in one flow.
-When the approval explicitly covers all available domains, use the explicit all-domain selector supported by
-the installed CLI. Check app-enabled and already-granted scopes separately, and include any still-needed,
-supported and approved scopes outside the domain preset in the same request. Carry the authorized selection
-and excludes forward when recovering the same flow.
+For each profile, list the scopes needed for the approved workflow, including
+later operations. Compare that list with the app-enabled scopes from
+`auth scopes` and the user's granted scopes from `auth status` or an explicit
+`auth check` for the required scopes. Resolve a missing app scope at the app
+layer. If the user already has the required scopes, proceed to target
+verification without asking for another login for the workflow.
+
+Request the broadest approved set the app and CLI can grant in one flow.
+Include all missing supported workflow scopes, including any outside the
+domain preset. When approval explicitly covers all available domains, use the
+installed CLI's explicit all-domain selector and compare its scope coverage
+with the app-enabled list. If the provider rejects the request size, request
+the batch needed for the workflow first. Track the remaining app scopes separately.
+Carry the authorized selection and excludes forward when recovering the same flow.
 Within that approval, use the longest duration and renewal option the verified service supports.
 When the CLI provides no lifetime selector, the provider sets credential expiry.
 The deadline on the authorization link is the time to complete consent. Read the actual credential and
@@ -103,9 +112,12 @@ proceed only if the profile again matches the flow's original appId/openId. Do n
 edit raw credentials or silently adopt the newly logged-in account.
 
 Read `poll_exit_code`, `missing_scopes` and the verified status together. A
-nonzero exit can coexist with saved credentials and missing scopes; it does not
-justify restarting the flow. `refresh_token_issued: false` warns that another
-login may be needed later. A missing flag stays `unknown`: `offline_access`,
+nonzero exit can coexist with saved credentials and missing scopes. Once the
+verified profile has the required scopes, resume the workflow. Continue with
+the remaining scopes only while the full grant is an explicit deliverable.
+Base any additional approved batch on that profile's actual grant readback.
+`refresh_token_issued: false` warns that another login may be needed later.
+A missing flag stays `unknown`: `offline_access`,
 access-token expiry and refresh-expiry timestamps do not prove issuance.
 
 Every helper result leaves `business_read` required. Return to the selected

@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **lark-cli-router** (v1.0.11 → v1.0.12). Check workflow, app and user scopes before asking for consent, and resume the workflow once its required scopes are verified.
+
 - **macos-cleaner** (`daymade-macos` v1.34.43 → v1.34.44). Verify truncated Git LFS cache objects against complete originals and test byte-exact recovery before cleanup.
 - **git-safety-net** (v1.33.0 → v1.33.1). Use stored Git blobs first in read-only Git LFS audits and account for cache writes from worktree comparisons.
 
