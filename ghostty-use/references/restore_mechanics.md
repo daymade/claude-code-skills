@@ -187,8 +187,9 @@ For each requested session that still needs a tab:
    Refresh the window and tab list after creation, since the window ID can
    change. Match the current window by its established tabs, then confirm the
    fresh tab is selected and has a shell prompt. If a post-action observation
-   times out, find the tab already created and wait for its prompt before
-   issuing another new-tab action.
+   times out, refresh the window and tab list. Continue in the new tab once its
+   shell is ready. Retry creation only after confirming the first action did
+   not create a tab.
 2. Run the provider's attach command in that shell. For UU Remote, use
    `uuyc-cli lterm attach 'SESSION_NAME'` with the exact displayed session name.
    When pasting, verify that the command is in the selected shell before
@@ -198,10 +199,12 @@ For each requested session that still needs a tab:
    For UU Remote, verify the live connection with `list-clients` on the running
    `uuyc-mux` socket. Read the socket path from the running server's `-S` argument
    and use the `uuyc-mux` binary bundled in the installed UU Remote app. Use
-   `list-windows` on that socket to map tmux session
-   names to display names, and join by terminal TTY if titles are ambiguous.
-   The UU roster can still show `detached` with a Ghostty client attached. If
-   this Mac has a UU Remote runbook in `~/.claude/references/this-machine.md`,
+   `list-windows` on that socket to map tmux session names to display names.
+   Match the [Ghostty terminal TTY](#current-native-observation-boundary) to the
+   session's `#{client_tty}` from `list-clients` before counting it as verified.
+   If the TTY match is unavailable, report the visible tab and the unverified
+   connection. The UU roster can still show `detached` with a Ghostty client
+   attached. If this Mac has a UU Remote runbook in `~/.claude/references/this-machine.md`,
    follow its socket discovery and readback commands.
 
 Report the session names and where the verified tabs are visible in Ghostty.
