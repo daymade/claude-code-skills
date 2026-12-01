@@ -658,6 +658,8 @@ Context-veto CLI regressions live in
 
 ### Feishu User Login Recovery
 
+For a Feishu user workflow with unverified scopes for later operations, or
+before requesting consent, enter [workflow scope preflight](lark-cli-router/references/auth-recovery.md#check-workflow-scopes).
 When the version-matched identity guide requires restoring an authorized user
 login, or the user has just completed consent and the original read needs to
 resume, enter [authorization recovery](lark-cli-router/references/auth-recovery.md).
