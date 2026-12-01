@@ -30,6 +30,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Antigravity takeover replay** (`daymade-claude-code` v5.3.26 → v5.3.27). Route maintenance to the replay and take the fixture inputs and expected results from the selected eval case.
 
 - **github-ops** (v1.20.9 → v1.20.10). Verify comparison bases for baseline-relative CI reuse and coordinate overlapping PRs before requesting more CI.
+- **github-ops** (v1.20.11 → v1.20.12). Preflight the candidate merge tree before publishing and verify that authorized byte-exact originals remain retrievable after branch retirement.
 
 - **github-ops** (v1.20.8 → v1.20.9). Route landing preflight through its canonical procedure and clarify the diagnostic for incomplete check evidence.
 
