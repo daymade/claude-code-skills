@@ -245,6 +245,30 @@ def verify(repo, candidate, paths):
     return record
 
 
+def rebind_differences(before, after):
+    old_entries, new_entries = before["entries"], after["entries"]
+    changes = []
+    for path in sorted(old_entries.keys() | new_entries.keys()):
+        if old_entries.get(path) == new_entries.get(path):
+            continue
+        if path not in old_entries:
+            kind = "added"
+        elif path not in new_entries:
+            kind = "removed"
+        else:
+            kind = "changed"
+        changes.append(f"{kind} {json.dumps(path, ensure_ascii=True)}")
+    if before["plugins"] != after["plugins"]:
+        changes.insert(0, 'changed ".claude-plugin/marketplace.json" (reviewed plugin registration)')
+    if before["policy"] != after["policy"]:
+        changes.insert(0, "changed packaging inclusion policy")
+    if before["dependencies"] != after["dependencies"]:
+        changes.insert(0, "changed reviewed dependency scope")
+    if len(changes) > 20:
+        return ", ".join(changes[:20]) + f", and {len(changes) - 20} more"
+    return ", ".join(changes) or "distribution metadata differs"
+
+
 def _rebind_proof(repo, candidate, paths, original_candidate, base):
     """Recompute immutable evidence against its recorded integration frame."""
     identity(repo, candidate)
@@ -265,7 +289,9 @@ def _rebind_proof(repo, candidate, paths, original_candidate, base):
     before = validate_contract(repo, original_candidate, paths, original, data)
     after = distribution_identity(repo, candidate, paths, before["dependencies"])
     if before != after:
-        raise ReleaseError("distributed plugin or reviewed dependency changed; review the changed content")
+        raise ReleaseError(
+            "distributed plugin or reviewed dependency changed (" + rebind_differences(before, after)
+            + "); review the changed content")
     digest = hashlib.sha256(receipt_path(repo, original_candidate).read_bytes()).hexdigest()
     return dict(schema=2, candidate=candidate, skill_paths=paths,
                 original_candidate=original_candidate, original_receipt_sha256=digest,
