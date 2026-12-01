@@ -420,11 +420,19 @@ Prefer archiving or removing the whole obsolete project through a separate, expl
 
 ### Git LFS object caches (`.git/lfs/objects`)
 
-The local LFS object cache is a re-downloadable copy while the remote endpoint is intact — REBUILDABLE, not history. Pruning sequence (measured 2026-10-23, 39.6 GiB released from a 62.1 GiB cache):
+Use `git lfs env` to locate the effective object store and reference stores. Resolve symlinks and check the actual volume before measuring or acting. Cache objects with verified full copies at the configured endpoint are re-downloadable.
 
-1. Prove endpoint completeness from the push side: `git lfs push --all origin` transferring 0 B means every ref-reachable object is already on the endpoint. Under a standalone transfer agent, `git lfs prune --verify-remote` does not merely lose its check — it **fabricates success** (observed on git-lfs 3.7.1 by independent review probe: reports `N verified with remote`, exit 0, for objects absent from the remote). Never treat its output as evidence in this configuration; the push-side proof (or per-object HEAD checks through the repo's own transfer helper for a named candidate set) is the only verification.
-2. Objects absent from the endpoint AND unreferenced by any pushed ref are orphans of amended/abandoned history, not a backup hole — **remote-missing does not imply data loss; check referenced-ness before raising an alarm**. `git lfs prune`'s built-in retention (current checkout across all worktrees, recent commits, stash, unpushed branches) already covers what a cleanup must keep — but prune ignores the reflog: objects referenced only by abandoned commits are deleted even when the local copy is the only one, so accept that loss explicitly before pruning.
-3. Report expected release as unknown until the `df` readback; measure the cache with `du -x -k -s .git/lfs` and the HEAD-referenced share by summing `git lfs ls-files -s`.
+**Ordinary cache pruning.**
+
+1. For a named set, verify the expected OID and size at the configured endpoint through the repository's own transfer helper. During an authorized upload, a successful `git lfs push --all origin` with no bytes transferred provides push-side evidence for its ref scope. Under a standalone transfer agent, `git lfs prune --verify-remote` can report success for objects absent from the endpoint (reproduced with Git LFS 3.7.1). Treat its result as unverified in that configuration.
+2. Remote absence alone leaves the object's origin and recovery status unknown. Check current and local-only Git history, including other worktrees, stashes and reflogs. `git lfs prune` retains current checkouts, recent commits, stashes and unpushed branches, and ignores reflog-only objects. Preserve any sole copy unless its loss is explicitly authorized.
+3. Measure the resolved cache with `du -x -k -s` and the HEAD-referenced payload with `git lfs ls-files --size HEAD`. Report the identified payload and the time-stamped `df` change on the affected volume separately.
+
+**Suspected truncated cache objects.** Git LFS 3.7.1 can persist the bytes received by its `clean` filter after an early end of input. The cache object's SHA-256 can match its name even when the source file is incomplete. A video box extending past end of file or a ZIP missing its central directory identifies a candidate for verification.
+
+1. Pin the exact paths, OIDs and sizes. Check for pointers to those OIDs in the repository's stored blobs, including locally available unreachable objects, and relevant worktrees or other repositories sharing the store. Use ref/blob reads and direct file inspection to avoid triggering worktree filters. Preserve any referenced, unverified or in-use object.
+2. Find the complete retained original. Verify its size and SHA-256 against its source record and require it to be longer than the candidate. Hash the candidate and the first candidate-sized bytes of the original. Require both candidate hashes to match the exact fragment OID before classifying it as a recoverable prefix. A matching header, missing upload receipt or malformed media container is insufficient.
+3. Before authorized removal, record each cache location, fragment OID and byte length, and the verified original location, OID and size. Restore a representative sample from its original into a scratch path and independently check the reconstructed byte count and SHA-256. Remove only the listed objects after rechecking their identities and that their recovery inputs and reference status are still valid. Verify their absence, the continued availability of the originals, and actual same-volume free space. Use the reconstruction record to restore a fragment to a new path if needed.
 
 ## Large Files
 

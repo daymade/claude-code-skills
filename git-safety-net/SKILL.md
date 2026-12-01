@@ -92,6 +92,7 @@ an assistant-authored restriction is a lookup lead, not a new user decision.
 |---|---|
 | Local snapshots are blocked by an `index.lock` or commit-hook refusal | [Blocked local snapshots](references/recovery_playbook.md#blocked-local-snapshots) — preserve the lock and staged state; diagnose both layers before an authorized recovery |
 | "I think I lost a commit / branch / stash", "recover the deleted X", "git reflog" | **Mode A — Recover** |
+| Missing LFS media or unexpected LFS cache growth | [Read-only LFS audit](#read-only-lfs-audit) before general worktree checks |
 | "did I lose anything?", "what worktrees/stashes/branches remain?", after a messy session | **Mode B — Audit & preserve** |
 | "is everything merged?", "what's still not on main?", before deleting old branches | **Mode C — Verify merged** |
 | "so this never happens again", starting parallel/multi-branch work | **Mode D — Prevent** |
@@ -211,6 +212,8 @@ needs `git fsck --dangling` (§ Ladder step 4).
 
 ## Mode B — Audit what's at risk, then preserve it
 
+For missing LFS media or suspicious LFS cache objects, start with the [read-only LFS audit](#read-only-lfs-audit). During that phase, leave the general audit script, fetch, status and worktree comparisons for later.
+
 **Step 0 — establish the evidence scope (rule 1).** What "at risk" covers, and the checkout kinds
 that hide it, are **[references/recovery_playbook.md](references/recovery_playbook.md)** § The authoritative "is anything at risk" check and
 § Linked worktrees and detached worktree HEADs.
@@ -283,14 +286,20 @@ safe until the named worktree is clean and its HEAD is proven contained or delib
 The scoped path proves only the authorized checkout/ref; it says nothing about excluded worktrees,
 other local refs, reflogs, stashes, or danglers, which must remain listed as not audited.
 
+<a id="read-only-lfs-audit"></a>
+
 **Filtered and unmaterialized files are a separate state from missing files.** A sparse
 checkout or skipped smudge can leave a tracked path absent from disk while its committed
 content remains intact. Before calling a `.mp4`, image or other filter-managed path lost,
-identify the stored representation and check the payload carrier:
+identify the stored representation and check the payload carrier. For a
+read-only audit of LFS storage, start with stored Git blobs at a fixed commit
+and direct file reads. A worktree comparison such as `git diff --quiet` can
+invoke the LFS `clean` filter and create cache objects. An unchanged index
+does not rule out this write. Skipping smudge only suppresses materialization.
 
 ```bash
-git -C <repo> show HEAD:'<exact path>' | git lfs pointer --check --strict --stdin
-git -C <repo> lfs ls-files --long --size --json -I '<exact path>' HEAD
+git -C <repo> show '<commit-sha>:<exact path>' | git lfs pointer --check --strict --stdin
+git -C <repo> lfs ls-files --long --size --json -I '<exact path>' '<commit-sha>'
 git -C <repo> lfs env
 ```
 
