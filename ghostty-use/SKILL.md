@@ -2,7 +2,8 @@
 name: ghostty-use
 description: >-
   Backs up Codex/Claude/agy sessions across terminals, restores IDs in Ghostty and locates open tabs
-  (保存会话/重启前备份/恢复窗口/会话找不到). Lists and attaches live UU Remote sessions (网易 UU).
+  (保存会话/重启前备份/恢复窗口/会话找不到). Lists, attaches, saves and moves UU Remote sessions to
+  ordinary Ghostty tabs (网易 UU).
   Audits survivors and takes automatic change-only snapshots (定期增量快照). Switches unmanaged Codex accounts
   (额度耗尽换号). Minions native_runtime uses Account Manager. Targets Ghostty input and background /compact
   (批量压缩). Use dedicated workflows for --resume help, standalone screenshots and general tmux administration.
@@ -44,6 +45,8 @@ focus, tab selection, and the clipboard alone.
 
 For sessions still running under a remote terminal host, check its live roster
 first and [attach the existing sessions](references/restore_mechanics.md#attach-live-terminal-sessions).
+To reopen UU conversations in ordinary Ghostty tabs or keep a recovery bundle
+before UU quits, follow [UU migration](references/restore_mechanics.md#move-uu-sessions-to-ordinary-ghostty-tabs).
 
 For missing Codex terminals without confirmed Ghostty ownership, load the installed
 `read-codex-history` Skill and follow its
@@ -59,6 +62,7 @@ Record the original terminal owner separately from the destination layout.
 | Periodic backup, save only changes ("定期增量快照") | Read automatic-snapshots.md, then `ghostty_watch.py install --apply` |
 | Rebooted, want tabs back ("恢复之前的窗口") | Inspect snapshot coverage first. If absent, outdated or partial (unresolved TUIs or retained-unverified rows), follow [candidate selection](references/session_liveness.md#select-recovery-candidates-by-a-time-window) before reconstructing the selected manifest and restoring it |
 | "Which UU terminal sessions are open?" / "在 Ghostty 看 UU 会话" | [Read the live roster and attach](references/restore_mechanics.md#attach-live-terminal-sessions) when opening tabs is requested |
+| "Save the UU sessions before it quits" / "把 UU 会话搬到当前窗口的普通标签" | `snapshot-uu`, then [plan and verify the move](references/restore_mechanics.md#move-uu-sessions-to-ordinary-ghostty-tabs) |
 | "I can't find the restored sessions" / "我看不到这些会话" | [Locate the existing Ghostty tabs](references/restore_mechanics.md#locate-already-open-recovered-tabs) and identify their windows before considering another restore |
 | "Was anything lost?" / suspicion after restore | `check`; when coverage is partial, follow [candidate selection](references/session_liveness.md#select-recovery-candidates-by-a-time-window) before claiming the set is complete |
 | Snapshot looks too large, or "which sessions were active after <time>?" | Follow [time-window selection](references/session_liveness.md#select-recovery-candidates-by-a-time-window) before choosing a restore set |
@@ -120,10 +124,10 @@ Ghostty, other terminal emulators and headless terminal processes. Use
 backups remain Ghostty-only. A connection client such as ToDesk does not identify
 the terminal owner: inspect CLI processes, not the remote-access service.
 Remote-terminal containers such as NetEase UU Remote (`uuyc-mux` on
-`~/Library/Application Support/UURemote/tmux.sock`) are non-Ghostty hosts whose
-child sessions terminate when the remote host app exits; `--scope all-cli`
-records them with `terminal_owner: non-ghostty` while alive, whereas automatic
-Ghostty-only backups exclude them.
+`~/Library/Application Support/UURemote/tmux.sock`) are non-Ghostty hosts.
+`--scope all-cli` records their live sessions with `terminal_owner: non-ghostty`.
+Automatic Ghostty-only backups exclude them. Use `snapshot-uu` before quitting
+UU and check process survival separately.
 Snapshots persist resumable AI `sessions`, `unresolved` TUIs and the observed
 `terminal_inventory`, including ordinary-terminal cwd/process evidence. Use the saved
 scope and unresolved rows to state coverage; Ghostty-only totals cannot establish

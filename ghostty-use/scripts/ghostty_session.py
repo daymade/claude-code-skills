@@ -89,7 +89,8 @@ class SessionList(list):
         self.observation = observation or {}
 
 
-def list_sessions(resolve_uuidless=True, *, deadline=None, scope='ghostty', preserve_duplicates=False):
+def list_sessions(resolve_uuidless=True, *, deadline=None, scope='ghostty',
+                  preserve_duplicates=False, terminal_ttys=None):
     """One entry per live claude/codex/agy session.
 
     Anchor is a parsed resume/conversation UUID. A fork's argv UUID belongs to its parent.
@@ -116,6 +117,12 @@ def list_sessions(resolve_uuidless=True, *, deadline=None, scope='ghostty', pres
         raise RecoveryError('observation deadline expired during live inventory: ' + str(error)) from error
     except (ValueError, OSError) as error:
         raise RecoveryError("live CLI inventory failed: " + str(error)) from error
+    if terminal_ttys is not None:
+        # Restrict candidates before resolving UUID-less TUIs. A resumed copy
+        # outside the requested terminals must not claim the source transcript.
+        for key in ('sessions', 'unresolved', 'terminal_inventory', 'other_terminals'):
+            observed[key] = [row for row in observed[key]
+                             if os.path.basename(str(row.get('tty') or '')) in terminal_ttys]
     seen, duplicates = {}, []
     for row in observed['sessions']:
         entry = dict(row, anchor='argv', transcript=None)
@@ -972,14 +979,15 @@ def select_sessions(sessions, prefixes, *, option="--only"):
     return [s for s in sessions if s["sid"] in selected]
 
 
-def requested_sessions(doc, args):
+def requested_sessions(doc, args, *, report_exclusions=True):
     """Apply explicit current intent without modifying the preserved snapshot."""
     sessions = select_sessions(doc['sessions'], getattr(args, 'only', None))
     excluded = getattr(args, 'exclude', None)
     if excluded:
         ids = {s['sid'] for s in select_sessions(doc['sessions'], excluded, option='--exclude')}
         sessions = [s for s in sessions if s['sid'] not in ids]
-        print(f"excluded by explicit selection: {len(ids)}")
+        if report_exclusions:
+            print(f"excluded by explicit selection: {len(ids)}")
     return sessions
 
 
@@ -1086,9 +1094,11 @@ def cmd_check(args):
 
 # ---------- restore ----------
 
-def restore_cmd(s, *, env_mapping=None):
+def restore_cmd(s, *, env_mapping=None, ordinary_claude_permissions=False):
     """Quote captured argv and paths; preserve flags and user-local profile prefix."""
     if "restore_command" in s:
+        if ordinary_claude_permissions:
+            raise RecoveryError("targeted migration requires captured argv")
         command = s["restore_command"]
         if not isinstance(command, str) or not command.strip():
             raise RecoveryError("stored restore command must be a nonempty string")
@@ -1129,7 +1139,9 @@ def restore_cmd(s, *, env_mapping=None):
             value = tail[cursor] if cursor < len(tail) else None
             if value is None:
                 raise RecoveryError("captured option is missing its value: " + token)
-            flags.extend([token, value])
+            if not (ordinary_claude_permissions and s['tool'] == 'claude'
+                    and token == '--permission-mode'):
+                flags.extend([token, value])
             cursor += 1
         elif token in variadic | optional:
             flags.append(token)
@@ -1146,6 +1158,10 @@ def restore_cmd(s, *, env_mapping=None):
             continue
         elif s['tool'] == 'agy' and token.startswith('-i') and not token.startswith('--'):
             continue
+        elif (ordinary_claude_permissions and s['tool'] == 'claude' and
+              (token in ('--dangerously-skip-permissions', '--allow-dangerously-skip-permissions')
+               or token.startswith('--permission-mode='))):
+            continue
         elif token.startswith('-'):
             flags.append(token)
         # Positional prompt text is capture evidence, not a new model request.
@@ -1155,6 +1171,8 @@ def restore_cmd(s, *, env_mapping=None):
     elif s["tool"] == "agy":
         command = [executable] + flags + [f"--conversation={s['sid']}"]
     else:
+        if ordinary_claude_permissions:
+            flags.extend(['--permission-mode', 'default'])
         command = [executable] + flags + ["-r", s["sid"]]
     cwd = s.get("cwd") or HOME
     return f"cd -- {shlex.quote(cwd)} && {_profile_env_prefix(s, env_mapping)}{shlex.join(command)}"
@@ -1778,6 +1796,15 @@ def main(argv=None):
     p1.add_argument("--out", type=nonempty)
     p1.add_argument("--expected-tabs", type=positive,
                     help="user-reported tab count; recorded separately from terminal surfaces")
+    uu_snapshot = sub.add_parser("snapshot-uu", help="save the UU panes in a separate local recovery bundle")
+    uu_snapshot.add_argument("--out-dir", type=nonempty, help="new directory for the manifest and pane text")
+    uu_snapshot.add_argument("--socket", type=nonempty, help="verified path to a non-default UU mux socket")
+    uu_plan = sub.add_parser("plan-uu-move", help="reconcile UU sessions against a chosen Ghostty window")
+    uu_plan.add_argument("--snapshot", required=True, type=nonempty)
+    uu_plan.add_argument("--window-tab", required=True, type=nonempty,
+                         help="exact title of an existing tab that identifies the destination window")
+    uu_plan.add_argument("--only", nargs="+", type=nonempty, metavar="ID")
+    uu_plan.add_argument("--exclude", nargs="+", type=nonempty, metavar="ID")
     p2 = sub.add_parser("check")
     p2.add_argument("--snapshot", type=nonempty)
     p2.add_argument("--strict", action="store_true", help="exit 1 when anything is missing")
@@ -1840,7 +1867,7 @@ def main(argv=None):
     compact.add_argument("--verify-timeout", type=nonnegative_seconds, default=0,
                          help="seconds to poll transcripts after dispatches (default: 0, no polling)")
     compact.add_argument("--json", action="store_true", help="emit a single JSON result")
-    for parser in (p1, p4, p5):
+    for parser in (p1, p4, p5, uu_snapshot, uu_plan):
         parser.add_argument("--history-reader", type=nonempty, help="installed read-codex-history Skill directory")
         parser.add_argument("--codex-home", type=nonempty)
     args = ap.parse_args(argv)
@@ -1852,6 +1879,10 @@ def main(argv=None):
         if args.cmd.startswith("switch-"):
             import ghostty_switch
             return ghostty_switch.run(args, sys.modules[__name__])
+        if args.cmd in ('snapshot-uu', 'plan-uu-move'):
+            import ghostty_uu
+            task = ghostty_uu.snapshot if args.cmd == 'snapshot-uu' else ghostty_uu.plan_move
+            return task(args, sys.modules[__name__])
         return {"snapshot": cmd_snapshot, "check": cmd_check, "restore": cmd_restore,
                 "reconstruct": cmd_reconstruct, "compact": cmd_compact}[args.cmd](args)
     except (RecoveryError, ValueError, OSError, RuntimeError) as error:
