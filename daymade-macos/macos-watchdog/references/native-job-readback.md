@@ -122,16 +122,20 @@ that a service stays idle or that a filesystem event reaches its consumer.
    failing consumer's route. For pressure affecting multiple processes, use
    [macos-load-doctor](../../macos-load-doctor/SKILL.md).
 2. When the evidence points to constrained progress under load, reproduce the
-   timeout in an authorized, isolated launchd job. Compare `ProcessType` values
+   readiness failure in an authorized, isolated launchd job. Compare `ProcessType` values
    with the same full service wrapper, runtime, GUI domain, configuration apart
    from isolation, readiness deadline and comparable host load. Use temporary
-   labels, loopback listeners and separate scratch state so the tests cannot take
-   over the live job or queue. A shell import only checks the interpreter. Count
-   a run as ready when its real HTTP probe answers with the expected result.
+   labels, loopback listeners and separate scratch state. Before starting the
+   wrapper, isolate its queue consumers and any other write-capable dependencies
+   from production. A shell import only checks the interpreter. Require the
+   baseline to reproduce the failure and the candidate to repeatedly return the
+   expected HTTP response by the same deadline, with class as the only treatment.
+   If the comparison cannot distinguish the cause, report the observed wait and
+   leave scheduling attribution unresolved.
    Consult `man 5 launchd.plist` for the supported classes. `Adaptive` responds
    to XPC activity. Choose `Interactive` for a demonstrated responsiveness
    requirement when the constrained classes cannot meet it and `Adaptive` is
-   unsuitable. Apply the result to the tested job.
+   unsuitable. Scope an authorized change to the tested job.
 3. After an authorized rollout, read `ProcessType` from the installed plist.
    `inspect_native_job.py` does not compare this key. Check the loaded job
    separately. Record the effective class as unknown if native output does not
