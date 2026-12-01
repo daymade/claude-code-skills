@@ -378,7 +378,7 @@ controls, deks and expanded summaries, use its
 [publication journey calibration](frontend-visual-qa/references/publication-journey-cases.md).
 For the pre-release ancillary-copy gate or density/layout comparisons, follow
 [information necessity](frontend-visual-qa/references/history-derived-checklist.md#information-necessity-before-layout).
-Before measuring loading speed, read its
+For loading speed, including a slow or blank first open, test the reported browser URL and follow the
 [cache and timing comparison](frontend-visual-qa/references/browser-driving-and-observation-traps.md#separate-freshness-checks-from-performance-comparisons).
 For build reuse across source refs, a target redeployed during acceptance, or competing
 current/old pickup URLs, load its
