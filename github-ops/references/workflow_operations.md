@@ -157,6 +157,8 @@ gh api -X GET 'repos/OWNER/REPO/actions/runners?per_page=100' --paginate \
 
 If every matching runner is `offline` or `busy` on a long-running job, diagnose the runner/queue instead of polling an empty queue.
 
+**Recovery example:** A required check was queued without an assigned runner. After one matching runner returned to service, the original job ran on it and passed. A fresh landing preflight then found that the base had advanced. The operator integrated the current base, verified the original change was preserved, and waited for the required check on the resulting head. The merge readback showed the change on the remote base. The original green job established that scheduling had recovered. The green check on the integrated head cleared the required check for landing.
+
 #### Triaging shared self-hosted runner contention and transport resets
 
 When a job fails on a **shared self-hosted runner** (for example, a host that shares CPU, GPU, or egress bandwidth with co-resident background workloads), bind the triage to the exact `head_sha` and read both the failed step logs (`gh run view RUN_ID -R OWNER/REPO --log-failed`, or the per-job log endpoint below while sibling jobs are still running) and the REST jobs breakdown (`runner_name`, `labels`, step durations — see [Workflow Performance Monitoring](#workflow-performance-monitoring)) before attributing the failure to PR code. Separate three failure shapes before editing code or requesting a rerun:
