@@ -85,10 +85,7 @@ broken" — so close those doors first, and SAY you closed them in the report:
   characters and observed length conditions in the shared payload. Replace
   private text with a plausible message for that tool. If the issue appears
   only beyond a particular length, record the tested lengths and include a
-  short control. Compare stream on and off with the same fixture. For
-  Anthropic-compatible streams, retain the ordered `input_json_delta`
-  fragments and the terminal events. Invalid assembled JSON and valid JSON
-  with different argument content require different diagnoses.
+  short control. Use the [paired wire evidence procedure](#paired-wire-evidence).
 - The contrast pair when the failure is intermittent: two adjacent requests,
   same body, one working and one failing, both IDs. Nothing shortens a
   routing investigation like "these two, 25 seconds apart".
@@ -107,6 +104,23 @@ broken" — so close those doors first, and SAY you closed them in the report:
   escalation and a week of "have you tried…" ping-pong. The strongest single
   row is the interleaved control (disciplines §15): target and control
   sampled round-robin in the same minutes, failing and passing respectively.
+
+### Paired wire evidence
+
+1. Use a shareable synthetic fixture with the operative schema. Send the same
+   fixture with streaming off and on to the same model and endpoint. Save the
+   sanitized request and the response from each call with its own timestamp
+   and request ID, where the provider supplies one.
+2. For Anthropic-compatible SSE, retain the tool block index, the ordered
+   `input_json_delta` fragments, and the events that close the tool block and
+   message. Join the fragments for that block in arrival order and decode them
+   as JSON. Distinguish invalid JSON, valid JSON with different arguments, and
+   a missing terminal event. A stream-only finding requires a matching
+   nonstreaming control.
+3. The bundled probe's `--output` and machine receipt save classifications.
+   Capture the original response separately for a wire-level report. If it
+   takes another call to obtain the fragments, give that call its own request
+   ID and label it as a separate reproduction in the report.
 
 ## Pre-register the verdict thresholds
 

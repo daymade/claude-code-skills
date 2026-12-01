@@ -237,19 +237,11 @@ uv run python scripts/protocol_probe.py \
 
 ### Paired tool arguments
 
-When a tool receives invalid arguments only during streaming, run
-`protocol_probe.py` with `--check tool-arguments` and the same endpoint, model,
-and key options. Each repetition sends six requests. Each bracket, digit, or
-brace-prefixed release note gets a JSON response and an SSE response with all
-other payload parameters held constant. The probe forces a single tool call
-with a `string | object` argument and decodes the assembled SSE fragments.
-
-A matching JSON string paired with invalid assembled SSE JSON is an observed
-wire-format difference. Valid JSON with different arguments, missing terminal
-events, and transport errors produce distinct observations. A matching
-control is required for a stream-only finding. `--check all` retains the two
-thinking checks. For an external report, follow the
-[vendor evidence protocol](references/vendor_evidence_protocol.md).
+For suspected stream-only tool argument failures, run `protocol_probe.py` with
+`--check tool-arguments` using the endpoint, model, and key options above.
+The probe forces a `string | object` tool argument and compares JSON and SSE
+responses to the same synthetic release note. For evidence a vendor can use
+to reconstruct the failure, follow [Paired wire evidence](references/vendor_evidence_protocol.md#paired-wire-evidence).
 
 ## Dimension 4 — Quality / use-case regression (blind judge)
 

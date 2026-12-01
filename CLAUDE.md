@@ -507,8 +507,8 @@ reclaim, follow [growth attribution and target allocation](daymade-macos/macos-c
 ### Automated Test Suites (CI)
 
 For third-party model speed, protocol, concurrency or answer collection, enter
-[llm-eval-harness](llm-eval-harness/SKILL.md). For a streaming tool-call defect
-report, follow the [vendor evidence protocol](llm-eval-harness/references/vendor_evidence_protocol.md#evidence-package-what-to-capture-per-request).
+[llm-eval-harness](llm-eval-harness/SKILL.md). When a streaming tool-call defect
+report needs the original response, follow [Paired wire evidence](llm-eval-harness/references/vendor_evidence_protocol.md#paired-wire-evidence).
 For machine results, consumed inputs,
 retained answers, output-directory reuse or interrupted runs, read its
 [machine-result contract](llm-eval-harness/references/machine-results.md).
