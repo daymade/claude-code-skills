@@ -2,8 +2,13 @@
 
 The operational detail behind standing discipline #5. SKILL.md carries the rules and the
 pass/fail criteria; this file carries the reasoning, the worked cases, and the exact
-procedure. Read it the first time you run an independent pass, and any time a pass returns
+procedure. Read it when an independent pass is actually required, and any time a pass returns
 something you are tempted to argue with.
+
+Do not dispatch a pass merely because a Markdown/reference file changed. Routine
+documentation-only edits use the direct checks in change verification and need no public
+release receipt. A base update, a fresh commit SHA, receipt regeneration or a proved
+content-equivalent rebind is not a substantive edit and never starts another pass.
 
 ## Why self-review cannot substitute
 
@@ -431,7 +436,7 @@ load-bearing operational mechanism the skill kept referencing but never showed h
 
 Write `independent-review.md` under `skill-reviews/<skill-name>/` in your private, git-tracked knowledge repo, **and commit it there in the same turn** — a file sitting uncommitted in a git working directory carries none of the "git-tracked" guarantee this rule exists for; `ls`/`test -f` confirms it's on disk, not that it survives to the next session. If you don't know which repo that is (or don't have one), say so and ask the user — do not guess a location that lands in either forbidden zone. That repo's own commit hook may also restrict where such files may live (a structure guard may reject the path and name the directory it allows); read the hook's message and move the file there rather than bypassing the hook. Two forbidden locations: **NOT** in `<skill-name>-workspace/` (gitignored scratch dirs that get wiped — this file is cross-session review evidence and must survive them) and **NOT** in any repo that is or may become public or distributed — which normally rules out the reviewed skill's own repo. Review content may quote private paths, real names, and project details; when the archive is team-readable, apply the [review-archive redaction rule](sanitization_checklist.md#include-tests-fixtures-and-private-review-artifacts) while preserving commit SHAs, evidence coordinates and failure shape:
 
-**When the reviewed change ships in the public `claude-code-skills` repo, the archive carries one more receipt.** Its repository-owned [pre-push release gate](https://github.com/daymade/claude-code-skills/blob/main/scripts/ci/check_skill_release.py) requires an exact-head binding. For a normal attestation, the archive contains exactly one `<!-- skill-release-review` block holding passed metadata for the reviewed 40-char `candidate` and exact Skill scope — write it as `{"schema": 1, "result": "passed", "candidate": "<head>", "skill_paths": ["<skill-dir>"]}` and keep the authoritative fields with `release_readiness.py`. Amend or rebase requires a new normal reviewed binding. For an unchanged complete distribution after main integration, follow [release readiness's opt-in rebind](release-readiness.md#rebind-an-unchanged-distribution-after-main-integration): declare the complete dependency scope in the original review before attesting, then retain that review unchanged. The helper supplies the new exact-head binding only after equivalence checks; it does not independently review changed content.
+**When a reviewed change ships in the public `claude-code-skills` repo, check whether the gate actually requires a receipt.** Ordinary regular-file Markdown additions, edits and deletions need none; non-Markdown, mixed, mode/type-changing and unknown changes retain the exact-head requirement. For a normal required attestation, the archive contains exactly one `<!-- skill-release-review` block holding passed metadata for the reviewed 40-char `candidate` and exact Skill scope — write it as `{"schema": 1, "result": "passed", "candidate": "<head>", "skill_paths": ["<skill-dir>"]}` and keep the authoritative fields with `release_readiness.py`. Amend or rebase of review-required content requires a new normal reviewed binding. For an unchanged complete distribution after main integration, follow [release readiness's rebind](release-readiness.md#rebind-an-unchanged-distribution-after-main-integration): the standard procedure declares the zero-extra-dependency scope in the first review template, the reviewer checks its completeness, and the original review remains unchanged. The helper supplies the new exact-head binding only after equivalence checks; it does not independently review changed content. Documentation-only integration needs neither a reviewer nor a rebind receipt.
 
 ```markdown
 # Independent review — <artifact>, <date>
@@ -456,6 +461,8 @@ The **verbatim prompt** exposes a leading question; the
 **disposition column** makes filtering auditable; the **not-checked section** stops an
 incomplete pass from being reported as a clean one.
 
-Re-review with a **new** agent after a substantive edit — the one that just reviewed is no
-longer independent of what it reviewed. *Substantive* = you changed a rule, a contract, or a
-number; not a typo or a rewording that leaves every instruction identical.
+Re-review with a **new** agent only after a substantive edit to an artifact that already
+required review, and keep the single recheck on the failed axes. *Substantive* = you changed
+a rule, a contract, or a number; not a typo, a routine documentation edit, or a rewording
+that leaves every instruction identical. A main merge, base update, fresh SHA, receipt
+regeneration or distribution-equivalent rebind is never substantive and requires no new agent.
