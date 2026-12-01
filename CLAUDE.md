@@ -998,9 +998,10 @@ For staged-set inspection, deletions or entries outside this task, follow
 For inbound coordination during delivery or closeout, use
 [agent-message's receiving route](agent-message/SKILL.md#收到-peer-消息先分流再核前提).
 
-For first-push route selection, branch publication or PR creation, read
-[the publication preflight and recipe](github-ops/references/pr_operations.md#basic-pr-creation)
-before preparing the task checkout, including sparse and `--no-checkout` worktrees.
+For first-push route selection, branch publication or PR creation, enter
+[publication preparation](github-ops/references/pr_operations.md#basic-pr-creation).
+Before sending the candidate, follow
+[candidate merge-tree preflight](github-ops/references/pr_operations.md#preflight-the-candidate-merge-tree).
 
 For repository recovery, a divergent local `main`, or convergence under concurrent work, enter
 [git-safety-net's Outcome contract](git-safety-net/SKILL.md#outcome-contract--keep-the-safety-net-subordinate-to-the-users-job).
