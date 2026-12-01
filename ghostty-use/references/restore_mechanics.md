@@ -236,7 +236,8 @@ Identify any requested session that still lacks a verified tab or connection.
    the scripting dictionary cannot capture the window, confirm the anchor tab
    and current front window through the authorized Ghostty observation channel.
    If either still cannot be confirmed, keep tab placement unverified and
-   pause window input.
+   pause window input. The original source process needs a live UU pane match.
+   A terminal can reuse a TTY name after a pane closes.
 3. For each `open_in_requested_window` row, rebind to the anchor immediately
    before creating the tab. Check the window again after creation, then check
    the selected tab has a fresh shell prompt. Submit the row's exact command
@@ -252,8 +253,9 @@ Identify any requested session that still lacks a verified tab or connection.
    UU process still has work in flight, let it finish. If the user agrees to
    open a direct tab before then, use it to inspect history and choose one
    process to send new input from after the in-flight work has settled. A
-   resumed conversation and the original running process have separate
-   lifetimes.
+   direct resume runs in its Ghostty tab. A separately owned tmux server can
+   keep a process running after its client disconnects. Verify process survival
+   separately when testing UU exit.
 
 ## Locate already-open recovered tabs
 

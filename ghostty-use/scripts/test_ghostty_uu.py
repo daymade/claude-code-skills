@@ -17,8 +17,10 @@ SID = '12345678-1234-4321-8642-123456789abc'
 OTHER_SID = '23456789-1234-4321-8642-123456789abc'
 SOURCE = {'sid': SID, 'tty': 'ttys001', 'tool': 'claude', 'cwd': '/tmp/project space',
           'terminal_owner': 'non-ghostty', 'pid': 12,
-          'cmdline': 'claude --dangerously-skip-permissions --permission-mode bypassPermissions'}
-PANE = {'window_name': 'Terminal A', 'pane_tty': '/dev/ttys001', 'pane_id': '%1'}
+          'cmdline': ('claude --dangerously-skip-permissions --permission-mode bypassPermissions '
+                      '--tmux=classic --worktree old -- --dangerously-skip-permissions')}
+PANE = {'window_name': 'Terminal A', 'pane_tty': '/dev/ttys001', 'pane_id': '%1',
+        'session_name': 'uu-example', 'pane_pid': '11'}
 DOC = {'sessions': [SOURCE], 'uu_panes': [PANE]}
 DIRECT = dict(SOURCE, tty='ttys003', terminal_owner='ghostty', cwd='/tmp', pid=35)
 TREE = {'captured': True, 'windows': [
@@ -28,21 +30,22 @@ TREE = {'captured': True, 'windows': [
 
 
 class TestUUMigration(unittest.TestCase):
-    def plan(self, live, tree=TREE, title='anchor', unresolved=()):
+    def plan(self, live, tree=TREE, title='anchor', unresolved=(), live_panes=None):
         return uu.build_move_plan(recovery, DOC, [SOURCE],
                                   recovery.SessionList(live, unresolved=unresolved),
-                                  tree, title)['sessions'][0]
+                                  tree, title, live_panes)['sessions'][0]
 
     def test_live_uu_is_not_direct_and_command_preserves_id_and_cwd(self):
         with patch.object(recovery, '_entry_liveness', return_value=('event time', 'ok')):
-            result = self.plan([SOURCE])
+            result = self.plan([SOURCE], live_panes={'ttys001': PANE})
         self.assertEqual(result['state'], 'open_in_requested_window')
         self.assertEqual(result['source_process'], 'live')
         self.assertEqual(result['command'],
                          f"cd -- '/tmp/project space' && claude --permission-mode default -r {SID}")
 
     def test_existing_direct_session_stays_accounted_for_with_different_cwd(self):
-        result = self.plan([DIRECT], title='another', unresolved=[SOURCE])
+        result = self.plan([DIRECT], title='another', unresolved=[SOURCE],
+                           live_panes={'ttys001': PANE})
         self.assertEqual(result['state'], 'in_requested_window')
         self.assertEqual(result['source_process'], 'unresolved')
         self.assertFalse(result['ghostty_terminals'][0]['cwd_matches'])
@@ -52,6 +55,22 @@ class TestUUMigration(unittest.TestCase):
             self.assertEqual(result['state'], expected)
             self.assertNotIn('command', result)
 
+    def test_existing_direct_session_can_reuse_a_closed_uu_panes_tty(self):
+        tree = {'captured': True, 'windows': [
+            {'id': 'w1', 'tabs': [{'title': 'anchor', 'terminals': [{'tty': 'ttys001'}]}]},
+        ]}
+        direct = dict(DIRECT, tty='ttys001')
+        result = self.plan([direct], tree=tree, live_panes={})
+        self.assertEqual(result['state'], 'in_requested_window')
+        self.assertEqual(result['source_process'], 'not_observed')
+        self.assertNotIn('command', result)
+        result = self.plan([SOURCE], live_panes={'ttys001': dict(PANE, pane_pid='30')})
+        self.assertEqual(result['state'], 'another_terminal_live')
+        self.assertEqual(result['source_process'], 'not_observed')
+        result = self.plan([SOURCE])
+        self.assertEqual(result['state'], 'another_terminal_live')
+        self.assertEqual(result['source_process'], 'unverified')
+
     def test_ambiguous_window_and_missing_history(self):
         with self.assertRaisesRegex(ValueError, 'exactly one'):
             self.plan([], tree={'captured': True, 'windows': TREE['windows'] * 2})
@@ -60,10 +79,19 @@ class TestUUMigration(unittest.TestCase):
         self.assertEqual(self.plan([dict(DIRECT, terminal_owner='non-ghostty')])['state'],
                          'another_terminal_live')
 
+    def test_codex_migration_uses_saved_cwd_and_local_history(self):
+        saved = dict(SOURCE, tool='codex', cmdline=(
+            f'codex resume {SID} -C/path --cd /elsewhere --worktree '
+            '--remote unix:///tmp/server.sock --remote-auth-token-env TOKEN -m model'))
+        command = recovery.restore_cmd(saved, ordinary_tab=True)
+        self.assertEqual(command, f"cd -- '/tmp/project space' && codex resume {SID} -m model")
+
     def test_exclusion_keeps_plan_output_as_one_json_object(self):
-        args = SimpleNamespace(snapshot='snapshot', window_tab='anchor', only=None, exclude=[SID])
+        args = SimpleNamespace(snapshot='snapshot', window_tab='anchor', only=None, exclude=[SID],
+                               socket=None)
         with patch.object(recovery, 'load_snapshot', return_value=DOC), \
                 patch.object(uu, 'capture_window_structure', return_value=TREE), \
+                patch.object(uu, '_panes', side_effect=RuntimeError('UU unavailable')), \
                 patch.object(recovery, 'list_sessions', return_value=recovery.SessionList()), \
                 contextlib.redirect_stdout(io.StringIO()) as output:
             uu.plan_move(args, recovery)

@@ -29,6 +29,11 @@ def _read(command):
         raise RuntimeError(f'UU command {Path(command[0]).name} failed: {error}') from error
 
 
+def _mux(socket):
+    socket = socket or Path.home() / 'Library/Application Support/UURemote/tmux.sock'
+    return [MUX, '-S', str(Path(socket).expanduser().absolute())]
+
+
 def _panes(mux):
     fmt = '\t'.join('#{' + field + '}' for field in PANE_FIELDS)
     panes = []
@@ -78,8 +83,7 @@ def snapshot(args, recovery):
             for row in items):
         raise ValueError('UU roster has missing display names')
     names = {row['name'] for row in items}
-    socket = args.socket or str(Path.home() / 'Library/Application Support/UURemote/tmux.sock')
-    mux = [MUX, '-S', str(Path(socket).expanduser())]
+    mux = _mux(args.socket)
     panes = _panes(mux)
     sources = _sources(panes)
     if names != {pane['window_name'] for pane in panes}:
@@ -108,6 +112,7 @@ def snapshot(args, recovery):
         'kind': 'uu-remote-recovery-snapshot',
         'captured_at': datetime.now().astimezone().isoformat(timespec='seconds'),
         'scope': 'UU Remote panes on this Mac, bound by pane TTY',
+        'source_socket': mux[-1],
         'sessions': sessions,
         'unresolved': unresolved,
         'terminal_inventory': live.terminal_inventory,
@@ -156,7 +161,14 @@ def _history(recovery, saved, lookup):
     return None if timestamp else 'no-history-events'
 
 
-def build_move_plan(recovery, doc, selected, live, tree, title):
+def _same_pane(saved, current):
+    if current is None:
+        return False
+    fields = ('session_name', 'pane_id', 'pane_pid')
+    return all(saved.get(key) and str(saved[key]) == str(current.get(key)) for key in fields)
+
+
+def build_move_plan(recovery, doc, selected, live, tree, title, live_panes):
     sources = _sources(doc.get('uu_panes'))
     destination, tty_windows = _destination(tree, title)
     live_by_id = defaultdict(list)
@@ -167,18 +179,21 @@ def build_move_plan(recovery, doc, selected, live, tree, title):
     for saved in selected:
         if _tty(saved) not in sources:
             raise ValueError('saved session does not match a captured UU pane')
-        source = sources[_tty(saved)]
+        tty = _tty(saved)
+        source = sources[tty]
+        same_pane = _same_pane(source, (live_panes or {}).get(tty))
         active = live_by_id[saved['sid']]
-        ghostty = [entry for entry in active if entry.get('terminal_owner') == 'ghostty'
-                   and _tty(entry) != _tty(saved)]
-        elsewhere = [entry for entry in active
-                     if entry.get('terminal_owner') != 'ghostty' and _tty(entry) != _tty(saved)]
-        source_live = any(_tty(entry) == _tty(saved) for entry in active)
-        source_unresolved = any(_tty(entry) == _tty(saved) for entry in live.unresolved)
+        ghostty = [entry for entry in active if entry.get('terminal_owner') == 'ghostty']
+        non_ghostty = [entry for entry in active if entry.get('terminal_owner') != 'ghostty']
+        elsewhere = [entry for entry in non_ghostty if not same_pane or _tty(entry) != tty]
+        source_live = same_pane and any(_tty(entry) == tty for entry in non_ghostty)
+        source_unresolved = same_pane and any(
+            _tty(entry) == tty and entry.get('terminal_owner') != 'ghostty' for entry in live.unresolved)
         result = {'name': source['window_name'], 'tool': saved['tool'], 'sid': saved['sid'],
                   'cwd': saved.get('cwd'),
                   'source_process': ('live' if source_live else
-                                     'unresolved' if source_unresolved else 'not_observed')}
+                                     'unresolved' if source_unresolved else
+                                     'unverified' if live_panes is None else 'not_observed')}
         if ghostty:
             result['ghostty_terminals'] = [
                 {'tty': entry['tty'], 'cwd': entry.get('cwd'),
@@ -200,11 +215,16 @@ def build_move_plan(recovery, doc, selected, live, tree, title):
             if error:
                 result.update(state='history_unavailable', reason=error)
             else:
-                result.update(state='open_in_requested_window',
-                              command=recovery.restore_cmd(saved, ordinary_claude_permissions=True))
+                try:
+                    command = recovery.restore_cmd(saved, ordinary_tab=True)
+                except ValueError as error:
+                    result.update(state='command_unavailable', reason=str(error))
+                else:
+                    result.update(state='open_in_requested_window', command=command)
         rows.append(result)
     return {'target_tab': title, 'target_window': destination,
             'window_observation': 'known' if destination is not None else 'requires_gui_observation',
+            'source_observation': 'unverified' if live_panes is None else 'known',
             'sessions': rows}
 
 
@@ -213,7 +233,12 @@ def plan_move(args, recovery):
     selected = recovery.requested_sessions(doc, args, report_exclusions=False)
     tree = capture_window_structure(timeout=5, running_only=True)
     live = recovery.list_sessions(scope='all-cli', preserve_duplicates=True)
-    result = build_move_plan(recovery, doc, selected, live, tree, args.window_tab)
+    try:
+        panes = _panes(_mux(args.socket or doc.get('source_socket')))
+        live_panes = _sources(panes) if panes else {}
+    except (OSError, ValueError, RuntimeError):
+        live_panes = None
+    result = build_move_plan(recovery, doc, selected, live, tree, args.window_tab, live_panes)
     result['unresolved'] = len(doc.get('unresolved', []))
     result['pane_count'] = len(doc['uu_panes'])
     print(json.dumps(result, ensure_ascii=False))

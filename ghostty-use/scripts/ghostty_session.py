@@ -1094,10 +1094,10 @@ def cmd_check(args):
 
 # ---------- restore ----------
 
-def restore_cmd(s, *, env_mapping=None, ordinary_claude_permissions=False):
+def restore_cmd(s, *, env_mapping=None, ordinary_tab=False):
     """Quote captured argv and paths; preserve flags and user-local profile prefix."""
     if "restore_command" in s:
-        if ordinary_claude_permissions:
+        if ordinary_tab:
             raise RecoveryError("targeted migration requires captured argv")
         command = s["restore_command"]
         if not isinstance(command, str) or not command.strip():
@@ -1118,10 +1118,28 @@ def restore_cmd(s, *, env_mapping=None, ordinary_claude_permissions=False):
         required, variadic, optional = AGY_REQUIRED, AGY_VARIADIC, AGY_OPTIONAL
     else:
         required, variadic, optional = CLAUDE_REQUIRED, CLAUDE_VARIADIC, CLAUDE_OPTIONAL
+    skip_options = set()
+    if ordinary_tab:
+        skip_options = {
+            'claude': {'--permission-mode', '--dangerously-skip-permissions',
+                       '--allow-dangerously-skip-permissions', '--tmux', '-w', '--worktree'},
+            'codex': {'-C', '--cd', '--worktree', '--remote', '--remote-auth-token-env'},
+            'agy': {'--project'},
+        }[s['tool']]
+    short_skips = tuple(option for option in skip_options if len(option) == 2)
     cursor = 0
     while cursor < len(tail):
         token = tail[cursor]
         cursor += 1
+        if ordinary_tab and token == '--':
+            break
+        if token in skip_options:
+            if token in required or (token in optional and cursor < len(tail)
+                                     and not tail[cursor].startswith('-')):
+                cursor += 1
+            continue
+        if token.partition('=')[0] in skip_options or token.startswith(short_skips):
+            continue
         if token in ("-r", "--resume", "--session-id", "--conversation"):
             value = tail[cursor] if cursor < len(tail) else None
             if not value or value.startswith("-"):
@@ -1139,9 +1157,7 @@ def restore_cmd(s, *, env_mapping=None, ordinary_claude_permissions=False):
             value = tail[cursor] if cursor < len(tail) else None
             if value is None:
                 raise RecoveryError("captured option is missing its value: " + token)
-            if not (ordinary_claude_permissions and s['tool'] == 'claude'
-                    and token == '--permission-mode'):
-                flags.extend([token, value])
+            flags.extend([token, value])
             cursor += 1
         elif token in variadic | optional:
             flags.append(token)
@@ -1158,10 +1174,6 @@ def restore_cmd(s, *, env_mapping=None, ordinary_claude_permissions=False):
             continue
         elif s['tool'] == 'agy' and token.startswith('-i') and not token.startswith('--'):
             continue
-        elif (ordinary_claude_permissions and s['tool'] == 'claude' and
-              (token in ('--dangerously-skip-permissions', '--allow-dangerously-skip-permissions')
-               or token.startswith('--permission-mode='))):
-            continue
         elif token.startswith('-'):
             flags.append(token)
         # Positional prompt text is capture evidence, not a new model request.
@@ -1171,7 +1183,7 @@ def restore_cmd(s, *, env_mapping=None, ordinary_claude_permissions=False):
     elif s["tool"] == "agy":
         command = [executable] + flags + [f"--conversation={s['sid']}"]
     else:
-        if ordinary_claude_permissions:
+        if ordinary_tab:
             flags.extend(['--permission-mode', 'default'])
         command = [executable] + flags + ["-r", s["sid"]]
     cwd = s.get("cwd") or HOME
@@ -1803,6 +1815,7 @@ def main(argv=None):
     uu_plan.add_argument("--snapshot", required=True, type=nonempty)
     uu_plan.add_argument("--window-tab", required=True, type=nonempty,
                          help="exact title of an existing tab that identifies the destination window")
+    uu_plan.add_argument("--socket", type=nonempty, help="verified path to a non-default UU mux socket")
     uu_plan.add_argument("--only", nargs="+", type=nonempty, metavar="ID")
     uu_plan.add_argument("--exclude", nargs="+", type=nonempty, metavar="ID")
     p2 = sub.add_parser("check")
