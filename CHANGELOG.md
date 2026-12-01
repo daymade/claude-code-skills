@@ -7,6 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **macos-watchdog** (`daymade-macos` v1.34.44 → v1.34.45). Verify a status change from existing records while a shared scheduled job finishes its active batch, then check the next ordinary run after switching.
 - **git-safety-net** (`git-safety-net` v1.33.2 → v1.33.3). Verify which archive files and media survive a batch of merged PRs before retiring source refs.
 - **skill-creator** (`daymade-skill` v1.84.13 → v1.84.14). Exempt ordinary regular-file Markdown changes from exact-head release review, keep code/mixed/mode changes fail-closed, and make the standard review procedure rebind-ready without another reviewer after content-equivalent main integration.
 - **lark-cli-router** (v1.0.11 → v1.0.12). Check workflow, app and user scopes before asking for consent, and resume the workflow once its required scopes are verified.
