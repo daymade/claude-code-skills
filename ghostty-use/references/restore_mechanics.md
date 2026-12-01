@@ -245,8 +245,10 @@ Identify any requested session that still lacks a verified tab or connection.
    retrying. If Claude asks whether to trust the home folder, read the actual
    path and the scope in the dialog. Select the session-only Yes option only
    when the user's authorization covers that prompt, then confirm that the
-   dialog is gone. The suggested Claude command uses the default permission
-   mode.
+   dialog is gone. The suggested Claude command leaves permission mode to the
+   installed client's normal configuration. For `command_unavailable`, check the
+   saved argv and rebuild an ordinary resume command with the recorded ID and
+   cwd. Use the same tab and history checks after opening it.
 4. Verify each tab by joining its TTY to the original session UUID and reading
    its current cwd, then check the prior conversation and the normal client
    input prompt on screen. Report missing evidence per session. When the old

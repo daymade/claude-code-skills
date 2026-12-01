@@ -1127,6 +1127,7 @@ def restore_cmd(s, *, env_mapping=None, ordinary_tab=False):
             'agy': {'--project'},
         }[s['tool']]
     short_skips = tuple(option for option in skip_options if len(option) == 2)
+    short_with_value = required | optional | variadic
     cursor = 0
     while cursor < len(tail):
         token = tail[cursor]
@@ -1140,6 +1141,9 @@ def restore_cmd(s, *, env_mapping=None, ordinary_tab=False):
             continue
         if token.partition('=')[0] in skip_options or token.startswith(short_skips):
             continue
+        if (ordinary_tab and len(token) > 2 and token.startswith('-')
+                and not token.startswith('--') and token[:2] not in short_with_value):
+            raise RecoveryError('captured short-option cluster requires manual exact-ID resume: ' + token)
         if token in ("-r", "--resume", "--session-id", "--conversation"):
             value = tail[cursor] if cursor < len(tail) else None
             if not value or value.startswith("-"):
@@ -1183,8 +1187,6 @@ def restore_cmd(s, *, env_mapping=None, ordinary_tab=False):
     elif s["tool"] == "agy":
         command = [executable] + flags + [f"--conversation={s['sid']}"]
     else:
-        if ordinary_tab:
-            flags.extend(['--permission-mode', 'default'])
         command = [executable] + flags + ["-r", s["sid"]]
     cwd = s.get("cwd") or HOME
     return f"cd -- {shlex.quote(cwd)} && {_profile_env_prefix(s, env_mapping)}{shlex.join(command)}"

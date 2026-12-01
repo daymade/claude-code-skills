@@ -41,7 +41,7 @@ class TestUUMigration(unittest.TestCase):
         self.assertEqual(result['state'], 'open_in_requested_window')
         self.assertEqual(result['source_process'], 'live')
         self.assertEqual(result['command'],
-                         f"cd -- '/tmp/project space' && claude --permission-mode default -r {SID}")
+                         f"cd -- '/tmp/project space' && claude -r {SID}")
 
     def test_existing_direct_session_stays_accounted_for_with_different_cwd(self):
         result = self.plan([DIRECT], title='another', unresolved=[SOURCE],
@@ -85,6 +85,14 @@ class TestUUMigration(unittest.TestCase):
             '--remote unix:///tmp/server.sock --remote-auth-token-env TOKEN -m model'))
         command = recovery.restore_cmd(saved, ordinary_tab=True)
         self.assertEqual(command, f"cd -- '/tmp/project space' && codex resume {SID} -m model")
+
+    def test_clustered_legacy_selector_does_not_yield_a_migration_command(self):
+        saved = dict(SOURCE, cmdline='claude -cwtree --tmux')
+        with patch.object(recovery, '_entry_liveness', return_value=('event time', 'ok')):
+            result = uu.build_move_plan(recovery, DOC, [saved], recovery.SessionList(),
+                                        TREE, 'anchor', {})['sessions'][0]
+        self.assertEqual(result['state'], 'command_unavailable')
+        self.assertNotIn('command', result)
 
     def test_exclusion_keeps_plan_output_as_one_json_object(self):
         args = SimpleNamespace(snapshot='snapshot', window_tab='anchor', only=None, exclude=[SID],
