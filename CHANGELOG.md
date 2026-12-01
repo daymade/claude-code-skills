@@ -7,6 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **lark-cli-router** (v1.0.11 → v1.0.12). Check workflow, app and user scopes before asking for consent, and resume the workflow once its required scopes are verified.
 - **frontend-visual-qa** (v1.22.14 → v1.22.15). Verify scroll, selection, and content while a view-switch request is pending and again after it resolves.
 
 - **skill-creator** (`daymade-skill` v1.84.12 → v1.84.13). Preserve wire-level request shape when distilling historical network flows, verify the real transport against loopback, and separate reviewer budget from fixing reproduced blockers.

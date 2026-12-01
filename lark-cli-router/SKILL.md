@@ -152,6 +152,9 @@ a replacement.
 6. For writes, use `--dry-run` when the command supports a useful preview. If a
    high-risk write exits `10`, present the proposed action and wait for explicit
    human confirmation; never append `--yes` automatically.
+   For a user-identity workflow with later operations whose scopes have not
+   been verified, use the [scope preflight](references/auth-recovery.md#check-workflow-scopes)
+   before the first operation. Use the same preflight before requesting consent.
 7. Separate transport completion from business success. Process exit `0` alone
    does not prove the requested result; for JSON output, inspect `ok` and errors
    as well. Outer `ok == true` does not prove each item succeeded. Do not test for
