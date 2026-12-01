@@ -113,8 +113,9 @@ class RebindTests(unittest.TestCase):
                 self.write(name, "changed\n")
                 candidate = self.commit(self.repo)
                 self.git(self.repo, "update-ref", "refs/remotes/origin/main", candidate)
-                with self.assertRaisesRegex(rr.ReleaseError, "distributed plugin"):
+                with self.assertRaises(rr.ReleaseError) as failure:
                     rr.rebind(self.repo, candidate, self.paths, self.before, candidate)
+                self.assertIn(f'changed "{name}"', str(failure.exception))
                 self.assertFalse(rr.receipt_path(self.repo, candidate).exists())
                 self.write(name, "synthetic stable content\n")
                 self.commit(self.repo)
@@ -123,6 +124,28 @@ class RebindTests(unittest.TestCase):
         candidate, base = self.integration({"suite/a/tests/probe.py": "synthetic excluded test\n"})
         rr.rebind(self.repo, candidate, self.paths, self.before, base)
         self.assertEqual(rr.verify(self.repo, candidate, self.paths)["distribution"]["examined_files"], 5)
+
+    def test_cli_reports_the_exact_shared_file_and_keeps_receipts_unchanged(self):
+        candidate, base = self.integration({"CLAUDE.md": "unrelated instructions pointer\n"})
+        result = subprocess.run([
+            sys.executable, str(ROOT / "scripts/release_readiness.py"),
+            "rebind", "--repo", str(self.repo), "--candidate", candidate,
+            "--skill-path", self.paths[0], "--from-candidate", self.before, "--base", base,
+        ], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn('added "CLAUDE.md"', result.stderr)
+        self.assertNotIn("other/SKILL.md", result.stderr)
+        self.assertNotIn("unrelated instructions pointer", result.stderr)
+        self.assertFalse(rr.receipt_path(self.repo, candidate).exists())
+        self.assertEqual(self.original_receipt.read_bytes(), self.original_bytes)
+
+    def test_removed_entry_includes_its_path(self):
+        (self.repo / "suite/helper.py").unlink()
+        candidate = self.commit(self.repo)
+        self.git(self.repo, "update-ref", "refs/remotes/origin/main", candidate)
+        with self.assertRaises(rr.ReleaseError) as failure:
+            rr.rebind(self.repo, candidate, self.paths, self.before, candidate)
+        self.assertIn('removed "suite/helper.py"', str(failure.exception))
 
     def test_cli_writes_then_fresh_process_verifies(self):
         candidate, base = self.integration()
@@ -200,7 +223,7 @@ class RebindTests(unittest.TestCase):
         self.write(".claude-plugin/marketplace.json", json.dumps(manifest))
         candidate = self.commit(self.repo)
         self.git(self.repo, "update-ref", "refs/remotes/origin/main", candidate)
-        with self.assertRaisesRegex(rr.ReleaseError, "distributed plugin"):
+        with self.assertRaisesRegex(rr.ReleaseError, "reviewed plugin registration"):
             rr.rebind(self.repo, candidate, self.paths, self.before, candidate)
         (self.repo / "shared/helper.py").unlink()
         candidate = self.commit(self.repo)
