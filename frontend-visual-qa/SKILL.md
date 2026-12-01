@@ -277,6 +277,9 @@ For a slow or blank first open or a loading-speed claim, follow the
 [cache and timing comparison](references/browser-driving-and-observation-traps.md#separate-freshness-checks-from-performance-comparisons)
 on the requested browser URL.
 
+For a layout jump or lost selection when switching objects, dates, or views,
+use the [pending-response transition check](references/browser-driving-and-observation-traps.md#check-layout-and-selection-during-a-pending-response).
+
 For hidden-page polling, read that reference's **Verify polling stops in a genuinely
 hidden page** recipe before testing; media focus emulation cannot establish that policy.
 
