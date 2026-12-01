@@ -273,7 +273,9 @@ load the reference's
 [Data-bearing Demo states](references/browser-driving-and-observation-traps.md#data-bearing-demo-states)
 recipe before judging the state.
 
-For a loading-speed claim, read §2's performance-comparison boundary before measuring.
+For a slow or blank first open or a loading-speed claim, follow the
+[cache and timing comparison](references/browser-driving-and-observation-traps.md#separate-freshness-checks-from-performance-comparisons)
+on the requested browser URL.
 
 For hidden-page polling, read that reference's **Verify polling stops in a genuinely
 hidden page** recipe before testing; media focus emulation cannot establish that policy.
