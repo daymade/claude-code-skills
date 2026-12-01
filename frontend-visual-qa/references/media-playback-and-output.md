@@ -42,6 +42,26 @@ expand the data import or release. A list of titles is not a media browsing resu
    relevant missing/error branch without manufacturing a bad review. The source
    may be unavailable while its historical business judgment remains valid.
 
+## Multi-camera review
+
+For reference parity on a deployed review desk, fix the intended role,
+shoot or scene, playhead time, viewport, and crop. Open that state from the
+real entry with the available media. Capture after the expected views have
+decoded at the target time. Include role-dependent labels and controls in the
+comparison. Treat a local replay as evidence for that replay's own state.
+
+Time a cold seek from the visible action until all expected views show the
+target frame. Then play through a short shared interval. Compare the views on
+the common shoot clock after applying their recorded offsets, and note whether
+any measured gap occurs during steady playback or buffering and recovery.
+Check the selected audio in the same journey. Report visual parity, time to
+first correct frames, and playback drift separately.
+
+When narrow screens are in scope, open the busiest available multi-view state
+and click each camera control. Include access labels in this check. If opening
+the timeline pauses background prefetch, return to an in-progress media detail
+and verify that it can still finish loading.
+
 ## Known-answer controls
 
 Run the measurement/recipe against one healthy and the affected failing state.
