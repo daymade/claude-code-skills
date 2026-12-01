@@ -265,6 +265,23 @@ that serializes execution also needs a way for contending work to wait or remain
 pending until consumed. Test that boundary with a controlled fixture instead
 of waiting for the timing to recur in production.
 
+### Periodic deployment replay
+
+For a job that follows a release source, let the real scheduler run once against
+the current revision, then let the ordinary trigger see an authorized, distinct
+revision. Keep the target active. Read the exact revision from the running
+target and complete its normal consumer check before accepting the new success
+record. Compare the time the source changed with the time the consumer passed.
+A startup check against the old revision establishes baseline access only.
+
+Replay the following on a task-owned fixture before relying on the job:
+
+| Condition | Expected result |
+| --- | --- |
+| The interactive shell has access, but the scheduled job lacks a required credential. | The scheduled run reports the missing prerequisite without switching the deployment or recording success. Bind the existing [credential source](../SKILL.md#authenticated-evidence-observers) and recheck from the scheduler. |
+| The read deadline is 15 seconds. The transport allows two 8-second attempts and a 1-second retry delay. | A stalled first attempt can leave too little time for the second. Bound the complete retry schedule, including startup and response margin, by the shortest enclosing deadline. Measure a prompt success and a stalled-first-attempt recovery through the existing route. |
+| The operator has stopped the target. | The scheduled job leaves it stopped. Resume it through its normal entry, then let the next eligible run process the pending revision. |
+
 Sources: `man launchd.plist` and `man launchctl` for key and command semantics;
 Apple's [Creating Launchd Jobs](https://developer.apple.com/library/archive/documentation/MacOSX/Conceptual/BPSystemStartup/Chapters/CreatingLaunchdJobs.html)
 for `WatchPaths` trigger behavior.
