@@ -7,6 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **macos-watchdog** (`daymade-macos` v1.34.46 → v1.34.47). Clarify deployment acceptance for jobs that adopt releases on a trigger and shared jobs that need an idle cutover.
 - **macos-cleaner** (`daymade-macos` v1.34.45 → v1.34.46). Attribute ongoing growth to the active writer across the worktree, cache and staging. Verify both live writes and historical originals after an external cutover.
 - **git-safety-net** (v1.33.3 → v1.33.4). Preserve exact external LFS originals and pending upload objects before replacing hydrated working files with pointers.
 - **skill-creator** (`daymade-skill` v1.84.14 → v1.84.15). Apply the input and output budget before creating a single isolated build or preview.
