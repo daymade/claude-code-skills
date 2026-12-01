@@ -274,6 +274,15 @@ target and complete its normal consumer check before accepting the new success
 record. Compare the time the source changed with the time the consumer passed.
 A startup check against the old revision establishes baseline access only.
 
+When a shared job is still processing a batch, use the prepared revision's
+existing read-only status command with the service's interpreter, working
+directory, environment and stored production records. Deliver the verified
+output as soon as those records cover the change. If a case needs fresh input,
+carry that case forward to the normal trigger. Let the active writer finish,
+then follow [the unload procedure](#wait-for-an-authorized-unload-before-replacement)
+to switch versions. Verify the loaded revision and the result produced by its
+next ordinary scheduled run.
+
 Replay the following on a task-owned fixture before relying on the job:
 
 | Condition | Expected result |
