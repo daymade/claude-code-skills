@@ -137,6 +137,23 @@ payload changed. Otherwise recheck the affected content. Bind reusable evidence
 to its source/destination identities and inputs; unexplained drift invalidates
 the affected result, not every unchanged result in the archive.
 
+## Cut over a running job's storage
+
+Use the owning job's configuration and operating guide when it writes new data
+between runs or uses several roots. Resolve every effective write path and the
+reader's entry. Bind the destination to its volume identity before downloads
+start, and verify each scheduled entry stops with an actionable error if the
+volume is absent or replaced. Resume the job through its normal entry and check
+that real new work lands on the destination.
+
+Keep verified historical data in the same storage arrangement. Compare the
+scoped originals and preserve state needed for the next run. Open a historical
+sample through the actual reader. If the source is a hydrated Git LFS checkout,
+use `git-safety-net`'s recovery playbook for pointer-only retirement. Preserve
+still-shared or unverified objects. Read back free space on the same internal
+volume after authorized retirement, following [allocation and mixed free-space
+windows](growth_attribution.md#target-allocation-and-mixed-free-space-windows).
+
 ## Switch the entry and retire only the redundant internal copy
 
 1. Recheck UUIDs, the completed lightweight verification, source stability, holders and

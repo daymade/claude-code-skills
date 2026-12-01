@@ -197,6 +197,31 @@ questions. To confirm a single commit is safe on a remote:
 git branch -r --contains <sha>       # lists remote branches that contain it (empty = local-only)
 ```
 
+## Retire a hydrated LFS copy to pointers
+
+Use this only for an authorized, exact set of regular media files with a
+verified external copy. Keep the [read-only audit](#a-missing-working-tree-file-may-be-an-unmaterialized-lfs-object)
+separate from the retirement.
+
+1. Pin the checkout, its HEAD, the stage-zero index entries and the destination
+   volume identity. For each exact path, use literal Git path handling and
+   `git check-attr -z filter -- <path>` to confirm it is LFS-managed. Inspect
+   the stored index blob directly and check its pointer strictly. Keep conflicted
+   entries, ambiguous attributes and paths changed by an active writer out of
+   the replacement.
+2. Compare the size and SHA-256 of the current working file with its verified
+   external counterpart. Derive the working file's pointer from those bytes.
+   If it differs from the index pointer, or there is no index entry, preserve
+   the working file with its own OID. Before changing that path, verify its
+   object at the correct OID in the external `LocalMediaDir` reported by
+   `git lfs env` for this checkout. This is the active upload store for pending
+   local content. If either copy cannot be verified, retain the working file.
+3. Recheck the file, index entry and store, then atomically replace only the
+   working file with its strict pointer. Leave the index unchanged. Read back
+   the pointer, the scoped index entries, any pending upload object and the
+   original via its external consumer. A local match proves local recoverability.
+   Remote persistence needs the endpoint evidence from the read-only audit.
+
 ## Linked worktrees and detached worktree HEADs
 
 Treat each authorized path from `git worktree list --porcelain` as a separate working tree. Run
