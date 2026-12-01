@@ -399,6 +399,11 @@ defects can remain recorded without blocking release. If the user says to stop r
 ship now, open no new axes; finish the already-declared release gate and report any unresolved
 in-scope BLOCKER/MAJOR rather than hiding it. This boundary limits scope, not honesty.
 
+The reviewer budget limits further reviewers, not fixing a reproduced in-scope blocker; do not
+ask again whether to make that authorized fix. Until the required recheck is complete, mark the
+revised candidate `not independently re-reviewed` rather than carrying over the old candidate's
+`passed` verdict.
+
 ## The convergence protocol — decide the stop BEFORE the first round
 
 An adversarial reviewer's hole-finding rate does not decay on its own. In a real five-round hardening of a mechanical gate checker, rounds 2/3/4 each produced roughly 13 blocking findings. **The count is not the convergence signal; the shape is.** Round 1 found "the gate has no mechanical enforcement at all" (the core promise); round 4 found "swap two table columns and the fabricated quote is never checked" (a parser edge a real executing agent is unlikely to write). When findings degrade from core-promise violations to parser edges, the loop has converged — further rounds buy diminishing and increasingly contrived returns, while the author's time and the user's patience pay full price each round.

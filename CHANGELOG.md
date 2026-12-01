@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **lark-cli-router** (v1.0.11 → v1.0.12). Check workflow, app and user scopes before asking for consent, and resume the workflow once its required scopes are verified.
 
+- **skill-creator** (`daymade-skill` v1.84.12 → v1.84.13). Preserve wire-level request shape when distilling historical network flows, verify the real transport against loopback, and separate reviewer budget from fixing reproduced blockers.
+- **github-ops** (v1.20.12 → v1.20.13). Index GitHub's moved-base merge rejection into the existing update-branch and fresh-head workflow.
 - **macos-cleaner** (`daymade-macos` v1.34.43 → v1.34.44). Verify truncated Git LFS cache objects against complete originals and test byte-exact recovery before cleanup.
 - **git-safety-net** (v1.33.0 → v1.33.1). Use stored Git blobs first in read-only Git LFS audits and account for cache writes from worktree comparisons.
 
