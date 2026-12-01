@@ -89,7 +89,8 @@ class SessionList(list):
         self.observation = observation or {}
 
 
-def list_sessions(resolve_uuidless=True, *, deadline=None, scope='ghostty', preserve_duplicates=False):
+def list_sessions(resolve_uuidless=True, *, deadline=None, scope='ghostty',
+                  preserve_duplicates=False, terminal_ttys=None):
     """One entry per live claude/codex/agy session.
 
     Anchor is a parsed resume/conversation UUID. A fork's argv UUID belongs to its parent.
@@ -116,6 +117,12 @@ def list_sessions(resolve_uuidless=True, *, deadline=None, scope='ghostty', pres
         raise RecoveryError('observation deadline expired during live inventory: ' + str(error)) from error
     except (ValueError, OSError) as error:
         raise RecoveryError("live CLI inventory failed: " + str(error)) from error
+    if terminal_ttys is not None:
+        # Restrict candidates before resolving UUID-less TUIs. A resumed copy
+        # outside the requested terminals must not claim the source transcript.
+        for key in ('sessions', 'unresolved', 'terminal_inventory', 'other_terminals'):
+            observed[key] = [row for row in observed[key]
+                             if os.path.basename(str(row.get('tty') or '')) in terminal_ttys]
     seen, duplicates = {}, []
     for row in observed['sessions']:
         entry = dict(row, anchor='argv', transcript=None)
@@ -972,14 +979,15 @@ def select_sessions(sessions, prefixes, *, option="--only"):
     return [s for s in sessions if s["sid"] in selected]
 
 
-def requested_sessions(doc, args):
+def requested_sessions(doc, args, *, report_exclusions=True):
     """Apply explicit current intent without modifying the preserved snapshot."""
     sessions = select_sessions(doc['sessions'], getattr(args, 'only', None))
     excluded = getattr(args, 'exclude', None)
     if excluded:
         ids = {s['sid'] for s in select_sessions(doc['sessions'], excluded, option='--exclude')}
         sessions = [s for s in sessions if s['sid'] not in ids]
-        print(f"excluded by explicit selection: {len(ids)}")
+        if report_exclusions:
+            print(f"excluded by explicit selection: {len(ids)}")
     return sessions
 
 
@@ -1086,9 +1094,11 @@ def cmd_check(args):
 
 # ---------- restore ----------
 
-def restore_cmd(s, *, env_mapping=None):
+def restore_cmd(s, *, env_mapping=None, ordinary_tab=False):
     """Quote captured argv and paths; preserve flags and user-local profile prefix."""
     if "restore_command" in s:
+        if ordinary_tab:
+            raise RecoveryError("targeted migration requires captured argv")
         command = s["restore_command"]
         if not isinstance(command, str) or not command.strip():
             raise RecoveryError("stored restore command must be a nonempty string")
@@ -1108,10 +1118,32 @@ def restore_cmd(s, *, env_mapping=None):
         required, variadic, optional = AGY_REQUIRED, AGY_VARIADIC, AGY_OPTIONAL
     else:
         required, variadic, optional = CLAUDE_REQUIRED, CLAUDE_VARIADIC, CLAUDE_OPTIONAL
+    skip_options = set()
+    if ordinary_tab:
+        skip_options = {
+            'claude': {'--permission-mode', '--dangerously-skip-permissions',
+                       '--allow-dangerously-skip-permissions', '--tmux', '-w', '--worktree'},
+            'codex': {'-C', '--cd', '--worktree', '--remote', '--remote-auth-token-env'},
+            'agy': {'--project'},
+        }[s['tool']]
+    short_skips = tuple(option for option in skip_options if len(option) == 2)
+    short_with_value = required | optional | variadic
     cursor = 0
     while cursor < len(tail):
         token = tail[cursor]
         cursor += 1
+        if ordinary_tab and token == '--':
+            break
+        if token in skip_options:
+            if token in required or (token in optional and cursor < len(tail)
+                                     and not tail[cursor].startswith('-')):
+                cursor += 1
+            continue
+        if token.partition('=')[0] in skip_options or token.startswith(short_skips):
+            continue
+        if (ordinary_tab and len(token) > 2 and token.startswith('-')
+                and not token.startswith('--') and token[:2] not in short_with_value):
+            raise RecoveryError('captured short-option cluster requires manual exact-ID resume: ' + token)
         if token in ("-r", "--resume", "--session-id", "--conversation"):
             value = tail[cursor] if cursor < len(tail) else None
             if not value or value.startswith("-"):
@@ -1778,6 +1810,16 @@ def main(argv=None):
     p1.add_argument("--out", type=nonempty)
     p1.add_argument("--expected-tabs", type=positive,
                     help="user-reported tab count; recorded separately from terminal surfaces")
+    uu_snapshot = sub.add_parser("snapshot-uu", help="save the UU panes in a separate local recovery bundle")
+    uu_snapshot.add_argument("--out-dir", type=nonempty, help="new directory for the manifest and pane text")
+    uu_snapshot.add_argument("--socket", type=nonempty, help="verified path to a non-default UU mux socket")
+    uu_plan = sub.add_parser("plan-uu-move", help="reconcile UU sessions against a chosen Ghostty window")
+    uu_plan.add_argument("--snapshot", required=True, type=nonempty)
+    uu_plan.add_argument("--window-tab", required=True, type=nonempty,
+                         help="exact title of an existing tab that identifies the destination window")
+    uu_plan.add_argument("--socket", type=nonempty, help="verified path to a non-default UU mux socket")
+    uu_plan.add_argument("--only", nargs="+", type=nonempty, metavar="ID")
+    uu_plan.add_argument("--exclude", nargs="+", type=nonempty, metavar="ID")
     p2 = sub.add_parser("check")
     p2.add_argument("--snapshot", type=nonempty)
     p2.add_argument("--strict", action="store_true", help="exit 1 when anything is missing")
@@ -1840,7 +1882,7 @@ def main(argv=None):
     compact.add_argument("--verify-timeout", type=nonnegative_seconds, default=0,
                          help="seconds to poll transcripts after dispatches (default: 0, no polling)")
     compact.add_argument("--json", action="store_true", help="emit a single JSON result")
-    for parser in (p1, p4, p5):
+    for parser in (p1, p4, p5, uu_snapshot, uu_plan):
         parser.add_argument("--history-reader", type=nonempty, help="installed read-codex-history Skill directory")
         parser.add_argument("--codex-home", type=nonempty)
     args = ap.parse_args(argv)
@@ -1852,6 +1894,10 @@ def main(argv=None):
         if args.cmd.startswith("switch-"):
             import ghostty_switch
             return ghostty_switch.run(args, sys.modules[__name__])
+        if args.cmd in ('snapshot-uu', 'plan-uu-move'):
+            import ghostty_uu
+            task = ghostty_uu.snapshot if args.cmd == 'snapshot-uu' else ghostty_uu.plan_move
+            return task(args, sys.modules[__name__])
         return {"snapshot": cmd_snapshot, "check": cmd_check, "restore": cmd_restore,
                 "reconstruct": cmd_reconstruct, "compact": cmd_compact}[args.cmd](args)
     except (RecoveryError, ValueError, OSError, RuntimeError) as error:

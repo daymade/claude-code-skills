@@ -210,6 +210,55 @@ For each requested session that still needs a tab:
 Report the session names and where the verified tabs are visible in Ghostty.
 Identify any requested session that still lacks a verified tab or connection.
 
+## Move UU sessions to ordinary Ghostty tabs
+
+1. While UU is running, save a UU-only bundle. Take the exact manifest path from
+   the command output. The new local directory contains `restore.json` and up to
+   1,000 lines of scrollback plus the visible screen per pane. It records current
+   UUIDs, cwd, owner and unresolved processes separately. Check the pane count
+   against the live roster and keep unresolved rows and ordinary shells in the
+   accounting. The pane text is saved evidence. Exact-ID resume uses the original
+   local CLI history. When UU has already stopped, use an earlier bundle or the
+   appropriate indexed history reader to recover the original IDs.
+
+   ```bash
+   python3 <skill-dir>/scripts/ghostty_session.py snapshot-uu
+   python3 <skill-dir>/scripts/ghostty_session.py plan-uu-move \
+     --snapshot "$uu_manifest" --window-tab "$target_tab"
+   ```
+
+2. Set `target_tab` to the exact title of one existing tab that identifies the
+   chosen window uniquely across Ghostty. Use `--only` and `--exclude` with exact or unambiguous ID
+   prefixes to carry the user's current selection. The planner distinguishes UU
+   processes from direct Ghostty sessions. Reuse `in_requested_window` rows and
+   report any cwd mismatch. Locate `in_another_window` and
+   `ghostty_window_unverified` rows before considering another launch. When
+   the scripting dictionary cannot capture the window, confirm the anchor tab
+   and current front window through the authorized Ghostty observation channel.
+   If either still cannot be confirmed, keep tab placement unverified and
+   pause window input. The original source process needs a live UU pane match.
+   A terminal can reuse a TTY name after a pane closes.
+3. For each `open_in_requested_window` row, rebind to the anchor immediately
+   before creating the tab. Check the window again after creation, then check
+   the selected tab has a fresh shell prompt. Submit the row's exact command
+   into that shell. On a timeout, look for the new tab and process before
+   retrying. If Claude asks whether to trust the home folder, read the actual
+   path and the scope in the dialog. Select the session-only Yes option only
+   when the user's authorization covers that prompt, then confirm that the
+   dialog is gone. The suggested Claude command leaves permission mode to the
+   installed client's normal configuration. For `command_unavailable`, check the
+   saved argv and rebuild an ordinary resume command with the recorded ID and
+   cwd. Use the same tab and history checks after opening it.
+4. Verify each tab by joining its TTY to the original session UUID and reading
+   its current cwd, then check the prior conversation and the normal client
+   input prompt on screen. Report missing evidence per session. When the old
+   UU process still has work in flight, let it finish. If the user agrees to
+   open a direct tab before then, use it to inspect history and choose one
+   process to send new input from after the in-flight work has settled. A
+   direct resume runs in its Ghostty tab. A separately owned tmux server can
+   keep a process running after its client disconnects. Verify process survival
+   separately when testing UU exit.
+
 ## Locate already-open recovered tabs
 
 When the user cannot find restored sessions, start with a fresh Kimi observation
