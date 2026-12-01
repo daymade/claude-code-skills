@@ -110,7 +110,8 @@ broken" — so close those doors first, and SAY you closed them in the report:
 1. Use a shareable synthetic fixture with the operative schema. Send the same
    fixture with streaming off and on to the same model and endpoint. Save the
    sanitized request and the response from each call with its own timestamp
-   and request ID, where the provider supplies one.
+   and provider request ID when available. Use the local run ID and case label
+   to distinguish captures without a recorded provider ID.
 2. For Anthropic-compatible SSE, retain the tool block index, the ordered
    `input_json_delta` fragments, and the events that close the tool block and
    message. Join the fragments for that block in arrival order and decode them
@@ -118,9 +119,9 @@ broken" — so close those doors first, and SAY you closed them in the report:
    a missing terminal event. A stream-only finding requires a matching
    nonstreaming control.
 3. The bundled probe's `--output` and machine receipt save classifications.
-   Capture the original response separately for a wire-level report. If it
-   takes another call to obtain the fragments, give that call its own request
-   ID and label it as a separate reproduction in the report.
+   Capture the original response alongside the classification for a wire-level
+   report. If it takes another call to obtain the fragments, label that call
+   as a separate reproduction. Keep its identifiers with that capture.
 
 ## Pre-register the verdict thresholds
 
