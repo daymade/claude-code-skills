@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **skill-creator** (`daymade-skill` v1.84.12 → v1.84.13). Preserve wire-level request shape when distilling historical network flows, verify the real transport against loopback, and separate reviewer budget from fixing reproduced blockers.
+- **github-ops** (v1.20.12 → v1.20.13). Index GitHub's moved-base merge rejection into the existing update-branch and fresh-head workflow.
 - **macos-watchdog** (`daymade-macos` v1.34.42 → v1.34.43). Diagnose HTTP timeouts from a running LaunchAgent, compare scheduling classes under controlled load, and verify recovery through the ordinary consumer.
 - **github-ops** (v1.20.10 → v1.20.11). Show how a queued check resumes after runner recovery and how to verify the current head when the base moves.
 - **ghostty-use** (v1.17.5 → v1.18.0). Save UU pane text and exact session IDs locally, plan moves to a chosen Ghostty window, and verify direct tabs and in-flight handoffs.
