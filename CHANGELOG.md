@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **macos-cleaner** (`daymade-macos` v1.34.44 → v1.34.45). Attribute LFS disk usage across the working copy, object cache and temporary download directory. Verify routine sync and external retrieval independently.
+- **skill-creator** (`daymade-skill` v1.84.13 → v1.84.14). Apply the input and output budget before creating a single isolated build or preview.
+
 - **lark-cli-router** (v1.0.11 → v1.0.12). Check workflow, app and user scopes before asking for consent, and resume the workflow once its required scopes are verified.
 - **frontend-visual-qa** (v1.22.14 → v1.22.15). Verify scroll, selection, and content while a view-switch request is pending and again after it resolves.
 

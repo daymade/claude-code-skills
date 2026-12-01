@@ -422,6 +422,10 @@ Prefer archiving or removing the whole obsolete project through a separate, expl
 
 Use `git lfs env` to locate the effective object store and reference stores. Resolve symlinks and check the actual volume before measuring or acting. Cache objects with verified full copies at the configured endpoint are re-downloadable.
 
+When a media repository is a top disk consumer, measure working-tree payloads separately from the LFS cache. A pathname can hold either a small pointer or the full file. Locate the custom transfer client's actual payload temporary directory as well as Git LFS `TempDir`, and check which setup or sync entry can write each location. Measure those paths on their physical volumes and avoid double-counting shared caches. Use growth evidence before naming the process that filled the disk.
+
+After moving media off the internal volume or changing its download default, exercise the ordinary setup or sync and a checkout with a known cached object. Read the resulting internal file to confirm it stays a pointer. Separately retrieve one authorized file from the intended external entry, verify its path, size and SHA-256, and confirm where the adapter staged the bytes. A cache-only restore proves recovery from that cache. To prove remote retrieval, use the repository owner's isolated empty-cache test. Tell the user what still works with the drive disconnected and where to open the media.
+
 **Ordinary cache pruning.**
 
 1. For a named set, verify the expected OID and size at the configured endpoint through the repository's own transfer helper. During an authorized upload, a successful `git lfs push --all origin` with no bytes transferred provides push-side evidence for its ref scope. Under a standalone transfer agent, `git lfs prune --verify-remote` can report success for objects absent from the endpoint (reproduced with Git LFS 3.7.1). Treat its result as unverified in that configuration.

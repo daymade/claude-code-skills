@@ -137,7 +137,7 @@ Treat “unsupported” as a hypothesis and investigate alternative documented p
   changes** recipe: preserve the original user result and exercise the actual
   downstream consumer, including asynchronous/device removal and human-review
   exits. A reachable pointer alone does not prove the handoff runs.
-- For any necessary review/eval input copies, declare exact immutable inputs,
+- Before creating an isolated review, eval, build or preview copy, declare exact immutable inputs,
   cumulative bytes, reserve and session owner, then use
   [materialization prepare → run → finish](references/materialization-budget.md).
   Finish inputs after success, failure or interruption. Classify all task-created

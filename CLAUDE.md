@@ -477,7 +477,7 @@ For Skill eval grading, aggregation or previous-iteration review, follow
 and [the viewer workflow](daymade-skill/skill-creator/references/paired-evaluation.md#step-4-grade-aggregate-and-launch-the-viewer).
 Keep assertion identity, missing-data semantics and viewer startup instructions in those owners.
 
-When review, replay or evaluation needs input copies or task-output closeout, follow
+When review, replay, evaluation, build or preview needs an isolated input copy or task-output closeout, follow
 [the materialization SOP](daymade-skill/skill-creator/references/materialization-budget.md)
 from the locked skill-creator project above. Its
 [CLI](daymade-skill/skill-creator/scripts/materialize.py) owns argument parsing,
@@ -1021,7 +1021,7 @@ For local snapshot failures involving an index lock or commit-hook refusal, use 
 [snapshot recovery procedure](git-safety-net/references/recovery_playbook.md#blocked-local-snapshots).
 For missing LFS media or unexpected cache growth, start with the
 [read-only LFS audit](git-safety-net/references/recovery_playbook.md#a-missing-working-tree-file-may-be-an-unmaterialized-lfs-object)
-before inspecting the worktree. For cache cleanup or recovery, follow the
+before inspecting the worktree. For disk attribution, cache cleanup or recovery, follow the
 [Git LFS object cache procedure](daymade-macos/macos-cleaner/references/cleanup_targets.md#git-lfs-object-caches-gitlfsobjects).
 For Tibo's application retry and acceptance, follow
 [the forecast journal owner](tibo-reset-codex/references/forecast-feedback.md#快照诊断与显式恢复).

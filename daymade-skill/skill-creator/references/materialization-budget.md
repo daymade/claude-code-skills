@@ -11,6 +11,12 @@ description: >-
 For read-only work that needs no input copy, read the required objects directly
 with `git show <commit>:<path>`.
 
+For a single review, build or preview, declare one arm and run capacity preflight
+before copying inputs or launching the producer. Generate and consume intermediate
+builds and previews directly at the declared output path. Preserve the delivered
+result, unique edits and necessary evidence. Retire the registered intermediates
+after use through the output procedure below.
+
 For Agent calls, use `python3 "<skill-creator-path>/scripts/creator.py" materialize_agent`
 with the absolute skill-creator path; see the [fixed entry](fixed-command-entry.md).
 It runs the existing `scripts/materialize.py` owner on POSIX with Python 3.10+ and
