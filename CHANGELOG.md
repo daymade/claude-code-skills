@@ -8,6 +8,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 - **claude-code-hooks** (`daymade-claude-code` v5.3.28 → v5.3.29): Document why raw JSON is not an informed approval surface and how to verify shared plain-text rendering through actual dialog `argv` and the installed entry.
+- **lark-cli-router** (v1.0.10 → v1.0.11). Route standalone group handoffs to a new message and replies to a verified source message.
+- **macos-watchdog** (`daymade-macos` v1.34.40 → v1.34.41). Diagnose a running job with stale results by sampling the parent and blocked child before restarting.
+
 - **ghostty-use** (v1.17.4 → v1.17.5). Attach live UU Remote sessions in Ghostty, recheck newly created tabs, and verify the current tmux client and visible tab.
 - **lark-cli-router** (v1.0.9 → v1.0.10). Record effective reader access independently of the sharing setting and hand off only the remaining permission changes to the owner.
 

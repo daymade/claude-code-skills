@@ -56,6 +56,13 @@ page and its descendants, read
 changes. It also covers inspecting and reusing a group the user created manually.
 Use the embedded IM, Wiki and Drive guides for the actual commands.
 
+## Group messages
+
+Send a new message for a standalone notice, handoff, or link delivery. Use the
+embedded IM guide's reply action when responding to a specific message, after
+verifying its message ID and conversation. Follow the host's Feishu send
+authorization for the resolved recipient and content.
+
 ## Workflow
 
 For authorized bulk page- or minute-permission changes (including cross-tenant grants, export/copy settings, or interrupted permission updates),
