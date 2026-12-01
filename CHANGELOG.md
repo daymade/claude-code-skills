@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **macos-cleaner** (`daymade-macos` v1.34.43 → v1.34.44). Verify truncated Git LFS cache objects against complete originals and test byte-exact recovery before cleanup.
+- **git-safety-net** (v1.33.0 → v1.33.1). Use stored Git blobs first in read-only Git LFS audits and account for cache writes from worktree comparisons.
+
 - **macos-watchdog** (`daymade-macos` v1.34.42 → v1.34.43). Diagnose HTTP timeouts from a running LaunchAgent, compare scheduling classes under controlled load, and verify recovery through the ordinary consumer.
 - **github-ops** (v1.20.10 → v1.20.11). Show how a queued check resumes after runner recovery and how to verify the current head when the base moves.
 - **ghostty-use** (v1.17.5 → v1.18.0). Save UU pane text and exact session IDs locally, plan moves to a chosen Ghostty window, and verify direct tabs and in-flight handoffs.
