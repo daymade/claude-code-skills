@@ -232,7 +232,7 @@ Proxy-selection and disruptive VPN changes follow tunnel-doctor's
 [Network Extension recovery section](tunnel-doctor/references/network_change_recovery.md#network-extension-state-and-stale-listener-recovery).
 For Shadowrocket module activation or database rule-order claims, use the same
 proxy-conflict reference; keep its dated build observations separate from current write acceptance.
-When a watchdog is suspected, first align the actual actor and state transitions through
+When a watchdog is suspected or a scheduled job stops completing, use
 [macos-watchdog troubleshooting](daymade-macos/macos-watchdog/SKILL.md#troubleshooting-quick-map).
 For a scheduled release job, follow the [periodic deployment replay](daymade-macos/macos-watchdog/references/event-driven-observers.md#periodic-deployment-replay).
 When independent watchdog faults overlap and notifications repeat, use [incident cooldown and recovery](daymade-macos/macos-watchdog/references/alert-discipline.md#channel-isolation-and-fingerprint-stability).
@@ -677,6 +677,11 @@ For updates that preserve manual formatting or change table/page width, enter
 
 For deleted documents or Wiki spaces, missing-space responses, or an empty
 recycle bin, enter [lark-cli-router's deletion and recovery route](lark-cli-router/SKILL.md#deleted-documents-and-wiki-spaces).
+
+### Feishu Group Messages
+
+For a group handoff or a reply to a specific message, follow
+[lark-cli-router's group-message workflow](lark-cli-router/SKILL.md#group-messages).
 
 ### Feishu External Collaboration
 
