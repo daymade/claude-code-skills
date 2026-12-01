@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 - **ghostty-use** (v1.17.5 → v1.18.0). Save UU pane text and exact session IDs locally, plan moves to a chosen Ghostty window, and verify direct tabs and in-flight handoffs.
+- **claude-code-hooks** (`daymade-claude-code` v5.3.28 → v5.3.29): Document why raw JSON is not an informed approval surface and how to verify shared plain-text rendering through actual dialog `argv` and the installed entry.
 - **ghostty-use** (v1.17.4 → v1.17.5). Attach live UU Remote sessions in Ghostty, recheck newly created tabs, and verify the current tmux client and visible tab.
 - **lark-cli-router** (v1.0.9 → v1.0.10). Record effective reader access independently of the sharing setting and hand off only the remaining permission changes to the owner.
 
