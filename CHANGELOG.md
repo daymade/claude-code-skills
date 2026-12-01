@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 - **ghostty-use** (v1.17.4 → v1.17.5). Attach live UU Remote sessions in Ghostty, recheck newly created tabs, and verify the current tmux client and visible tab.
+- **lark-cli-router** (v1.0.9 → v1.0.10). Record effective reader access independently of the sharing setting and hand off only the remaining permission changes to the owner.
 
 - **llm-eval-harness** (v1.9.1). Document how to pair streaming tool-call results with request-scoped wire evidence.
 

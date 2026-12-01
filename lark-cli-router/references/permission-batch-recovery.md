@@ -61,6 +61,14 @@ action complete only when the readback matches its exact identity and intended
 permission. Derive progress from these records when reporting; do not maintain a
 separate success counter as authoritative state.
 
+Record the reader's actual access and the sharing-setting readback separately.
+Use the intended reader's authorized identity for restricted access, or a
+signed-out session for an approved internet-readable link. If the link opens
+but the current account cannot verify or change its sharing setting, keep that
+setting pending. Finish the authorized items you can manage, then send the
+owner the remaining links and requested setting in one authorized handoff.
+After the owner acts, read back the setting for each affected item.
+
 At continuation, reconcile incomplete or uncertain actions with current remote
 state. Skip unchanged verified completions. If a write may have succeeded but
 readback failed, read first; do not infer failure from the missing receipt or
