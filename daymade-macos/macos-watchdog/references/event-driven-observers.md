@@ -267,21 +267,20 @@ of waiting for the timing to recur in production.
 
 ### Periodic deployment replay
 
-For a job that follows a release source, let the real scheduler run once against
-the current revision, then let the ordinary trigger see an authorized, distinct
-revision. Keep the target active. Read the exact revision from the running
-target and complete its normal consumer check before accepting the new success
-record. Compare the time the source changed with the time the consumer passed.
-A startup check against the old revision establishes baseline access only.
+For a job whose ordinary trigger adopts releases, keep it active. Let it run
+once against the current revision, then let the ordinary trigger see an
+authorized, distinct revision. The first run establishes baseline access.
 
-When a shared job is still processing a batch, use the prepared revision's
-existing read-only status command with the service's interpreter, working
-directory, environment and stored production records. Deliver the verified
-output as soon as those records cover the change. If a case needs fresh input,
-carry that case forward to the normal trigger. Let the active writer finish,
-then follow [the unload procedure](#wait-for-an-authorized-unload-before-replacement)
-to switch versions. Verify the loaded revision and the result produced by its
-next ordinary scheduled run.
+When a shared job needs a manual cutover and is still processing a batch, use
+the prepared revision's existing read-only status command with the service's
+interpreter, working directory, environment and stored production records.
+Deliver the verified output as soon as those records cover the change. If a case
+needs fresh input, carry it forward to the ordinary trigger. Let the active
+writer finish, then follow [the unload procedure](#wait-for-an-authorized-unload-before-replacement).
+
+For either path, read the exact revision from the running job and verify the
+result produced by its next ordinary scheduled run. Compare the time the source
+changed with the time the consumer passed.
 
 Replay the following on a task-owned fixture before relying on the job:
 

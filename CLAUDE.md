@@ -235,7 +235,7 @@ proxy-conflict reference; keep its dated build observations separate from curren
 When a watchdog is suspected, a scheduled job stops completing, or a running
 LaunchAgent misses initial HTTP readiness or times out, use
 [macos-watchdog troubleshooting](daymade-macos/macos-watchdog/SKILL.md#troubleshooting-quick-map).
-For a scheduled release job, follow the [periodic deployment replay](daymade-macos/macos-watchdog/references/event-driven-observers.md#periodic-deployment-replay).
+For a scheduled release job, including a shared job with an active batch, follow the [periodic deployment replay](daymade-macos/macos-watchdog/references/event-driven-observers.md#periodic-deployment-replay).
 When independent watchdog faults overlap and notifications repeat, use [incident cooldown and recovery](daymade-macos/macos-watchdog/references/alert-discipline.md#channel-isolation-and-fingerprint-stability).
 For an interrupted batch collector, follow [interrupted-batch recovery](daymade-macos/macos-watchdog/references/interrupted-batches.md). For intermittent network evidence, use the [collection and recovery acceptance SOP](debugging-network-issues/references/intermittent-evidence-collection.md).
 For unresolved tunnel packet-loss
