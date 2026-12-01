@@ -92,7 +92,7 @@ an assistant-authored restriction is a lookup lead, not a new user decision.
 |---|---|
 | Local snapshots are blocked by an `index.lock` or commit-hook refusal | [Blocked local snapshots](references/recovery_playbook.md#blocked-local-snapshots) — preserve the lock and staged state; diagnose both layers before an authorized recovery |
 | "I think I lost a commit / branch / stash", "recover the deleted X", "git reflog" | **Mode A — Recover** |
-| Missing LFS media or unexpected LFS cache growth | [Read-only LFS audit](#read-only-lfs-audit) before general worktree checks |
+| Missing LFS media or unexpected LFS cache growth | [Read-only LFS audit](references/recovery_playbook.md#a-missing-working-tree-file-may-be-an-unmaterialized-lfs-object) before general worktree checks |
 | "did I lose anything?", "what worktrees/stashes/branches remain?", after a messy session | **Mode B — Audit & preserve** |
 | "is everything merged?", "what's still not on main?", before deleting old branches | **Mode C — Verify merged** |
 | "so this never happens again", starting parallel/multi-branch work | **Mode D — Prevent** |
@@ -212,7 +212,8 @@ needs `git fsck --dangling` (§ Ladder step 4).
 
 ## Mode B — Audit what's at risk, then preserve it
 
-For missing LFS media or suspicious LFS cache objects, start with the [read-only LFS audit](#read-only-lfs-audit). During that phase, leave the general audit script, fetch, status and worktree comparisons for later.
+For missing LFS media or suspicious LFS cache objects, start with the
+[read-only LFS audit](references/recovery_playbook.md#a-missing-working-tree-file-may-be-an-unmaterialized-lfs-object) before the general worktree audit.
 
 **Step 0 — establish the evidence scope (rule 1).** What "at risk" covers, and the checkout kinds
 that hide it, are **[references/recovery_playbook.md](references/recovery_playbook.md)** § The authoritative "is anything at risk" check and
@@ -285,37 +286,6 @@ preserve every reported item. Do not claim cleanup is
 safe until the named worktree is clean and its HEAD is proven contained or deliberately preserved.
 The scoped path proves only the authorized checkout/ref; it says nothing about excluded worktrees,
 other local refs, reflogs, stashes, or danglers, which must remain listed as not audited.
-
-<a id="read-only-lfs-audit"></a>
-
-**Filtered and unmaterialized files are a separate state from missing files.** A sparse
-checkout or skipped smudge can leave a tracked path absent from disk while its committed
-content remains intact. Before calling a `.mp4`, image or other filter-managed path lost,
-identify the stored representation and check the payload carrier. For a
-read-only audit of LFS storage, start with stored Git blobs at a fixed commit
-and direct file reads. A worktree comparison such as `git diff --quiet` can
-invoke the LFS `clean` filter and create cache objects. An unchanged index
-does not rule out this write. Skipping smudge only suppresses materialization.
-
-```bash
-git -C <repo> show '<commit-sha>:<exact path>' | git lfs pointer --check --strict --stdin
-git -C <repo> lfs ls-files --long --size --json -I '<exact path>' '<commit-sha>'
-git -C <repo> lfs env
-```
-
-Require the exact ref, path, full OID and size. Enumerate both `LocalMediaDir` and
-every `LocalReferenceDirs` entry from `git lfs env`; a reference clone can recover
-from its alternate carrier while the primary object directory is empty. Compare each
-candidate object's byte count and SHA-256 with the pointer. `lfs ls-files`'
-`downloaded` flag alone is not a complete carrier inventory. A matching object in
-any configured local carrier proves local recoverability, not remote durability.
-An unreadable or unvalidated configured carrier leaves the local state unknown;
-only exhausting all accessible carriers supports unavailable/corrupt. If the claim
-includes remote persistence, check that exact object at the configured remote
-endpoint; local presence, a cached `origin/main`, or a successful Git push alone
-cannot prove it. Report `unmaterialized_but_locally_recoverable` separately from
-`lost`; do not materialize, fetch, mutate the worktree or delete the only carrier
-during this read-only triage.
 
 **Step 2 — preserve only what the next authorized destructive action threatens (additive,
 gc-proof).** A finding alone does not need a backup. If deletion, gc, or history rewriting can make
