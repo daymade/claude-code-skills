@@ -172,6 +172,18 @@ the route/action, device/browser, build identity and cache conditions with that 
 those conditions comparable across runs; for a version comparison, identify the intended build
 difference explicitly. A cache-disabled freshness check is a different condition from ordinary use.
 
+For a blank or slow first open, navigate in the real browser to the exact reported URL,
+including its query and fragment. For a comparison, hold the actor, data state, access path,
+and HTTP cache policy fixed unless one is the explicit change under test. If the URL opens an
+item inside a list or board, time until the requested item is visible and the intended action is
+usable. Record warm return separately. When the first open times out, retain the visible state
+and the elapsed lower bound until which it stayed that way.
+
+Use the browser request timeline to report separately the navigation document's response time,
+the scripts and styles needed to render, and the data requests needed for the selected item.
+Use their ordering and timings to narrow the delay. A healthy service endpoint confirms only
+its own response. If a request category cannot be observed, leave its contribution unknown.
+
 Inspect the whole resource path needed to reach that endpoint, including the main application and
 later lazy-loaded reader resources. Retain observed transferred bytes and the browser/tool's cache
 indicators when available; missing timing/cache evidence stays unknown. A warm reader resource says
