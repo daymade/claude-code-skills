@@ -151,7 +151,7 @@ required only when local availability is part of the authorized delivery.
 |---|---|---|
 | Candidate and base | Full candidate SHA, full fetched base SHA, clean or declared WIP state | Base moved into a version collision or conflict |
 | Version progression | Repository checker passes for the exact index/commit and projected merge | Any regression, missing bump or stale suite version |
-| Review block | Private review contains the [multiline JSON comment](#commit-the-current-review-first) with the exact candidate and every shipped Skill root | Missing, malformed, stale or narrowed block |
+| Review block | Private review contains the [multiline JSON comment](#commit-the-current-review-first) with the exact candidate and every shipped Skill root. If the base is likely to advance, discuss the complete [opt-in dependency scope](#rebind-an-unchanged-distribution-after-main-integration) with the first reviewer. | Missing, malformed, stale or narrowed block |
 | Review source | Review path is committed and unchanged at the recorded review commit; a temporary review worktree is clean | Dirty, replaced, uncommitted or ambiguous review path |
 | Receipt binding | `release_readiness.py attest` succeeds for the exact candidate and review commit | Missing receipt, wrong scope or candidate changed after attestation |
 | Sparse hook closure | Materialize every repository-managed pre-commit/pre-push dependency before invoking hooks | Missing module, validator or helper; never bypass the hook |
@@ -160,7 +160,7 @@ required only when local availability is part of the authorized delivery.
 
 For an LFS-bearing repository, prefer a sparse linked worktree of the registered source over an ordinary independent clone for publication. Linked worktrees share the repository's LFS object storage; clones do not. Do not bulk-copy `.git/lfs/objects`, disable smudge with `GIT_LFS_SKIP_SMUDGE`, or treat an empty clone store as acceptable audit evidence. Check free space before any explicit object materialization.
 
-When the normal push reports `rebuild-required` with `base_evidence_unavailable`, prepare the exact full base OID through the guard's existing background entry from the registered publication worktree, then retry the same normal push:
+When the normal push reports `rebuild-required` with `base_evidence_unavailable` or `archive_manifest_unavailable`, follow the installed guard's recovery instructions and its exact-base preparation SOP. For an existing branch with a stale archive manifest, the guard may direct you to prepare the verified destination default commit first and the exact remote branch commit second. Run preparation from the registered publication worktree, then retry the same normal push:
 
 ```bash
 python3 <git-pii-guard>/prepare-base.py --repo <registered-publication-worktree> --ref <full-base-oid>
@@ -401,6 +401,8 @@ python3 <skill-creator-path>/scripts/release_readiness.py verify \
 ```
 
 Repeat every original `--skill-path`; changed or omitted scope fails.
+When distribution equivalence fails, use the changed paths printed by the helper
+to scope the next normal review and reuse evidence for unaffected inputs.
 Rebind writes a schema-2 local receipt and leaves both the original receipt and
 committed review untouched. The verifier reopens the original archive, checks its
 current committed clean path, original receipt digest, source identity, complete
