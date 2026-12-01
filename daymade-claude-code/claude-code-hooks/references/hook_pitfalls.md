@@ -2405,6 +2405,14 @@ this list and describe defects you reach by asking a different question):
   repair then found the newly added repository line unfolded — a directory name with
   embedded newlines forged three gate-looking lines — while the suite stood at
   154/154, because every content assertion was a substring match.
+- **Variant — a raw JSON dump is not an informed dialog.** A messaging gate showed
+  the complete `tool_input` as pretty-printed JSON; the operator declined because
+  the recipient and body were buried in syntax. Record that as a human decline,
+  not a mechanical block, timeout or transport failure. Use one labeled plain-text
+  renderer for every host entry, preserving all arguments and the recipient, body,
+  attachment and command fields. Capture the dialog `argv` through both the source
+  and installed-symlink entries, then restore the old renderer to prove the new
+  content assertions fail; green exit-code suites alone remain blind to the text.
 
 ---
 
