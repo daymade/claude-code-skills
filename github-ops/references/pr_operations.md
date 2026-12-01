@@ -66,8 +66,8 @@ git checkout -b feature/new-feature
 gh repo view OWNER/REPO --json nameWithOwner,visibility,isPrivate,stargazerCount,forkCount,url
 ```
 
-Publish only after the repository's checks pass, including any required release
-evidence. When the user's existing Git publishing tools provide
+Before publishing, [check the candidate merge tree](#preflight-the-candidate-merge-tree)
+and complete the repository's required release evidence. When the user's existing Git publishing tools provide
 `push-and-verify.sh`, resolve its approved absolute path and check its header for
 the push interface. It is an optional separately maintained tool, not bundled in
 this Skill. The ordinary form resolves the source to a full commit before
@@ -114,6 +114,43 @@ gh pr create -R OWNER/REPO \
   --head feature/new-feature \
   --draft
 ```
+
+### Preflight the candidate merge tree
+
+Before the first branch push or PR creation, pin the live target base and the
+candidate head to full commit IDs. Read the repository's applicable push and PR
+workflows at the policy refs they use. Match their event, paths, checkout,
+comparison range and configuration. Run locally applicable checks on the input
+each job would consume. A check on the current working tree or branch tip alone
+can miss new findings in a synthetic PR merge.
+
+For a workflow that checks `git diff --check HEAD^ HEAD` on a synthetic PR
+merge, the local check for an ordinary clean two-parent merge is:
+
+```bash
+merge_tree=$(git merge-tree --write-tree "$base_sha" "$head_sha") || exit 1
+git diff --check "$base_sha" "$merge_tree"
+```
+
+Resolve any conflict before relying on a candidate tree. If a job needs the
+merged files or commit ancestry, use an isolated checkout with the equivalent
+tree and parents. Hosted-only checks still run on the published PR. Recheck
+affected inputs when head, base, workflow or merge method changes.
+
+If a byte-exact source artifact fails a check intended for authored content, read
+the repository's retention rules. When archival in immutable Git history is
+already authorized for those bytes and that audience, link the full commit and
+path and record the file's SHA-256 in the authored content. Verify the blob at
+that ref against the original. When reachability depends on branch ancestry,
+select a permitted merge method that retains the archive commit as an ancestor.
+If repository policy requires a tracked original or the permitted methods cannot
+retain it, use the repository's approved archive and publish only after verifying
+retrieval there. Follow the normal hosted checks and merge gates.
+
+After merging, read back the live base. Verify the archival commit's ancestry
+when required, and independently retrieve the original and verify its SHA-256
+after retiring the branch. A link or an object found only in the publishing
+checkout doesn't establish availability for readers.
 
 ### PR Title Convention
 
