@@ -7,9 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-- **macos-cleaner** (`daymade-macos` v1.34.44 → v1.34.45). Attribute LFS disk usage across the working copy, object cache and temporary download directory. Verify routine sync and external retrieval independently.
-- **skill-creator** (`daymade-skill` v1.84.13 → v1.84.14). Apply the input and output budget before creating a single isolated build or preview.
-
+- **macos-cleaner** (`daymade-macos` v1.34.44 → v1.34.45). Attribute ongoing growth to the active writer across the worktree, cache and staging. Verify both live writes and historical originals after an external cutover.
+- **git-safety-net** (v1.33.3 → v1.33.4). Preserve exact external LFS originals and pending upload objects before replacing hydrated working files with pointers.
+- **skill-creator** (`daymade-skill` v1.84.14 → v1.84.15). Apply the input and output budget before creating a single isolated build or preview.
+- **git-safety-net** (`git-safety-net` v1.33.2 → v1.33.3). Verify which archive files and media survive a batch of merged PRs before retiring source refs.
+- **skill-creator** (`daymade-skill` v1.84.13 → v1.84.14). Exempt ordinary regular-file Markdown changes from exact-head release review, keep code/mixed/mode changes fail-closed, and make the standard review procedure rebind-ready without another reviewer after content-equivalent main integration.
 - **lark-cli-router** (v1.0.11 → v1.0.12). Check workflow, app and user scopes before asking for consent, and resume the workflow once its required scopes are verified.
 - **frontend-visual-qa** (v1.22.14 → v1.22.15). Verify scroll, selection, and content while a view-switch request is pending and again after it resolves.
 

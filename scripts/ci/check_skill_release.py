@@ -11,7 +11,35 @@ from release_readiness import git, verify, receipt_path, scope
 from packaging_policy import should_exclude_skill_relative, inclusion_policy_metadata
 
 
+def raw_changes(repo, base, candidate):
+    """Return path/status/mode tuples without discarding type or mode changes."""
+    output = git(repo, "diff", "--no-ext-diff", "--no-renames", "--raw", "-z", base, candidate)
+    if not output:
+        return []
+    parts = output.split("\0")
+    if parts[-1] or (len(parts) - 1) % 2:
+        raise ValueError("malformed raw Git diff")
+    changes = []
+    for index in range(0, len(parts) - 1, 2):
+        fields = parts[index].split()
+        if len(fields) != 5 or not fields[0].startswith(":"):
+            raise ValueError("malformed raw Git diff entry")
+        changes.append((parts[index + 1], fields[4], fields[0][1:], fields[1]))
+    return changes
+
+
+def documentation_only_change(change):
+    """Admit only regular Markdown additions, edits and deletions; fail closed otherwise."""
+    if not isinstance(change, tuple) or len(change) != 4:
+        return False
+    path, status, old_mode, new_mode = change
+    expected_modes = {"A": ("000000", "100644"), "M": ("100644", "100644"), "D": ("100644", "000000")}
+    return (isinstance(path, str) and path.endswith(".md")
+            and expected_modes.get(status) == (old_mode, new_mode))
+
+
 def affected(repo, base, candidate):
+    """Return roots whose shipped delta still requires exact-candidate review evidence."""
     roots = set()
     for ref in (base, candidate):
         manifest = json.loads(git(repo, "show", ref + ":.claude-plugin/marketplace.json"))
@@ -22,8 +50,13 @@ def affected(repo, base, candidate):
                 root = source + ("/" + child.removeprefix("./").rstrip("/") if child else "")
                 if root + "/SKILL.md" in files:
                     roots.add(root)
-    changed = git(repo, "diff", "--no-ext-diff", "--no-renames", "--name-only", "-z", base, candidate).split("\0")
-    return sorted(r for r in roots if any(p.startswith(r + "/") and not should_exclude_skill_relative(Path(p[len(r)+1:]), policy=inclusion_policy_metadata()) for p in changed))
+    policy = inclusion_policy_metadata()
+    changes = raw_changes(repo, base, candidate)
+    return sorted(root for root in roots if any(
+        change[0].startswith(root + "/")
+        and not should_exclude_skill_relative(Path(change[0][len(root) + 1:]), policy=policy)
+        and not documentation_only_change(change)
+        for change in changes))
 
 
 def integrated_base(repo, base, candidate):
@@ -72,7 +105,7 @@ def main():
             if paths:
                 verify(a.repo, a.candidate, paths)
             label = ""
-        print("skill release check OK: " + label + (", ".join(paths) or "no shipped Skill changes"))
+        print("skill release check OK: " + label + (", ".join(paths) or "no Skill changes requiring review evidence"))
     except (ValueError, OSError, TypeError, IndexError, ImportError) as e:
         p.exit(2, f"skill release blocked: {e}; use skill-creator/scripts/release_readiness.py attest for this exact head\n")
 

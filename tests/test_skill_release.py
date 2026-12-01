@@ -12,7 +12,7 @@ sys.path.insert(0, str(ROOT / "daymade-skill/skill-creator/scripts"))
 sys.path.insert(0, str(ROOT / "scripts/ci"))
 import release_readiness as rr
 from skill_read_plan import plan
-from check_skill_release import affected
+from check_skill_release import affected, documentation_only_change
 from test_git_mainline_guard import MainlineGuardTests, init_repo, run
 
 
@@ -54,8 +54,9 @@ class ReleaseTests(MainlineGuardTests):
         run(self.review, "git", "commit", "--allow-empty", "-qm", "private archive baseline")
         self.base = run(self.repo, "git", "rev-parse", "HEAD").stdout.strip()
         self.skill = "daymade-audio/transcript-fixer"
-        p = self.repo / self.skill / "SKILL.md"
-        p.write_text(p.read_text() + "\nNew runtime behavior.\n")
+        p = self.repo / self.skill / "scripts/runtime.py"
+        p.parent.mkdir()
+        p.write_text("def runtime_behavior():\n    return 'changed'\n")
         manifest = self.repo / ".claude-plugin/marketplace.json"
         data = json.loads(manifest.read_text())
         data["plugins"][0]["version"] = "1.1.0"
@@ -109,6 +110,91 @@ class ReleaseTests(MainlineGuardTests):
         run(self.repo, "git", "commit", "--allow-empty", "-qm", "new head")
         with self.assertRaises(OSError):
             rr.verify(self.repo, run(self.repo, "git", "rev-parse", "HEAD").stdout.strip(), [self.skill])
+
+    def test_documentation_only_needs_no_receipt_before_or_after_main_integration(self):
+        run(self.repo, "git", "switch", "-qc", "docs-only", self.base)
+        document = self.repo / self.skill / "references/guide.md"
+        document.parent.mkdir()
+        document.write_text("# Bounded documentation update\n")
+        manifest = self.repo / ".claude-plugin/marketplace.json"
+        data = json.loads(manifest.read_text())
+        data["plugins"][0]["version"] = "1.1.0"
+        manifest.write_text(json.dumps(data))
+        (self.repo / "CHANGELOG.md").write_text("# Changelog\n\n- audio v1.0.0 → v1.1.0: documentation update.\n")
+        run(self.repo, "git", "add", "--", self.skill, ".claude-plugin/marketplace.json", "CHANGELOG.md")
+        run(self.repo, "git", "commit", "-qm", "documentation only")
+        candidate = run(self.repo, "git", "rev-parse", "HEAD").stdout.strip()
+        receipt = rr.receipt_path(self.repo, candidate)
+
+        def check(base, head, projected=False):
+            args = [sys.executable, "scripts/ci/check_skill_release.py", "--repo", str(self.repo),
+                    "--base", base, "--candidate", head]
+            if projected:
+                args.append("--projected-merge")
+            return run(self.repo, *args, check=False)
+
+        self.assertEqual(affected(self.repo, self.base, candidate), [])
+        self.assertFalse(receipt.exists())
+        for projected in (False, True):
+            result = check(self.base, candidate, projected)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertIn("no Skill changes requiring review evidence", result.stdout)
+
+        run(self.repo, "git", "switch", "-qc", "docs-main", self.base)
+        (self.repo / "unrelated.txt").write_text("main advanced without changing the document\n")
+        run(self.repo, "git", "add", "unrelated.txt")
+        run(self.repo, "git", "commit", "-qm", "unrelated main advance")
+        fresh_base = run(self.repo, "git", "rev-parse", "HEAD").stdout.strip()
+        run(self.repo, "git", "push", "origin", "HEAD:main")
+        projected = check(fresh_base, candidate, True)
+        self.assertEqual(projected.returncode, 0, projected.stdout + projected.stderr)
+        self.assertFalse(receipt.exists())
+
+        run(self.repo, "git", "switch", "docs-only")
+        run(self.repo, "git", "merge", "--no-edit", fresh_base)
+        integrated = run(self.repo, "git", "rev-parse", "HEAD").stdout.strip()
+        self.assertNotEqual(integrated, candidate)
+        self.assertEqual(affected(self.repo, fresh_base, integrated), [])
+        result = check(fresh_base, integrated)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertFalse(rr.receipt_path(self.repo, integrated).exists())
+
+    def test_documentation_exemption_fails_closed_for_code_mix_unknown_and_mode_changes(self):
+        healthy = (self.skill + "/SKILL.md", "M", "100644", "100644")
+        self.assertTrue(documentation_only_change(healthy))
+        dangerous = [
+            None,
+            ("", "M", "100644", "100644"),
+            (self.skill + "/scripts/runtime.py", "M", "100644", "100644"),
+            (self.skill + "/hooks/hooks.json", "A", "000000", "100644"),
+            (self.skill + "/references/data.txt", "A", "000000", "100644"),
+            (self.skill + "/SKILL.MD", "M", "100644", "100644"),
+            (self.skill + "/SKILL.md", "M", "100644", "100755"),
+            (self.skill + "/SKILL.md", "T", "100644", "120000"),
+        ]
+        for change in dangerous:
+            with self.subTest(change=change):
+                self.assertFalse(documentation_only_change(change))
+
+        document = self.repo / self.skill / "references/mixed.md"
+        document.parent.mkdir()
+        document.write_text("Documentation must not hide the accompanying code change.\n")
+        run(self.repo, "git", "add", "--", self.skill)
+        run(self.repo, "git", "commit", "-qm", "mixed code and documentation")
+        mixed = run(self.repo, "git", "rev-parse", "HEAD").stdout.strip()
+        self.assertEqual(affected(self.repo, self.base, mixed), [self.skill])
+        blocked = run(self.repo, sys.executable, "scripts/ci/check_skill_release.py",
+                      "--repo", str(self.repo), "--base", self.base, "--candidate", mixed, check=False)
+        self.assertEqual(blocked.returncode, 2, blocked.stdout + blocked.stderr)
+        self.assertIn("skill release blocked", blocked.stderr)
+
+        run(self.repo, "git", "switch", "-qc", "doc-mode", self.base)
+        skill_md = self.repo / self.skill / "SKILL.md"
+        skill_md.chmod(0o755)
+        run(self.repo, "git", "add", "--", self.skill + "/SKILL.md")
+        run(self.repo, "git", "commit", "-qm", "documentation mode change")
+        changed_mode = run(self.repo, "git", "rev-parse", "HEAD").stdout.strip()
+        self.assertEqual(affected(self.repo, self.base, changed_mode), [self.skill])
 
     def test_lightweight_annotated_and_published_tags(self):
         env = self.env.copy()

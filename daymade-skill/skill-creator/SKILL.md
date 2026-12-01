@@ -52,13 +52,14 @@ change or launching evidence work. Apply its complete boundaries:
 
 | Change | Minimum evidence path |
 |---|---|
-| Existing skill: spelling/format only, authoritative factual correction, or deterministic repair of an explicit existing contract; no changed capability/branch/interface/permission | Tier 1: validation, diff, migration gate and the matching direct check |
-| Existing skill: bounded agent behavior change, no new capability/interface/script/dependency/permission; 1–2 named examples exercise the entire change | Tier 2: those output-level replays, narrow deterministic checks and required independent review |
+| Existing skill: routine documentation/reference edits, spelling/format only, authoritative factual correction, or deterministic repair of an explicit existing contract; no new capability/branch/interface/permission | Tier 1: validation, diff, migration gate and the matching direct check; no independent reviewer by default |
+| Existing skill: bounded agent behavior change, no new capability/interface/script/dependency/permission; 1–2 named examples exercise the entire change | Tier 2: those output-level replays and narrow deterministic checks; add independent review only for a named unresolved axis |
 | New skill, broad rewrite/methodology, new or materially changed capability/trigger family/branch/output/script/dependency/permission, high-risk automation or 3+ changed prompt classes | Tier 3: deterministic gates first, then evidence for the named unresolved failure axes |
 
-Materially adding or rewriting a reference changes the runtime loading surface:
-start at Tier 2, escalating for a Tier-3 trigger. A long file, subjective output,
-uncertain scope or an additional benchmark request does not determine the tier.
+Classify reference edits by their actual delta, not by directory or file length.
+Routine documentation-only updates stay at Tier 1; escalate only when the content
+itself meets a behavior or Tier-3 trigger. Main integration, a fresh commit SHA,
+receipt regeneration and content-equivalent rebind never restart review.
 
 Before dispatching cases from a source corpus, follow
 [source-case input preparation](references/eval_pipeline_schemas.md#source-case-input-preparation).
@@ -232,18 +233,22 @@ Validate aggregate and standalone viewer grades through the shared
 eval-directory assertions by original text and multiplicity; keep missing or
 empty targets explicitly unbound for legacy/preparation observations.
 
-Before shipping a new skill or a changed rule/contract/number, follow
+When a new skill, changed rule/contract/number or repository gate leaves a named
+axis requiring independent judgment, follow
 [independent review](references/independent-review-protocol.md) and freeze its
-evidence inputs and scope before dispatch. Use
-fresh context and evidence outside the author's changes. Reproduce hypotheses;
-after substantive fixes recheck the failed axes plus preservation with fresh
-context. Persist and commit the current review in the private review archive,
-not public source or disposable eval scratch. Stop at the declared boundary.
+evidence inputs and scope before dispatch. Do not dispatch for a routine
+Markdown/reference edit or a base/SHA-only change. Use fresh context and evidence
+outside the author's changes. Reproduce hypotheses; after substantive fixes use at
+most one recheck of the failed axes plus preservation with fresh context. Persist
+and commit the required review in the private review archive, not public source or
+disposable eval scratch. Stop at the declared boundary.
 
 For repository publication, enter [release readiness](references/release-readiness.md)
-before requesting the first review. Select the destination's publication contract,
-integrate the required base and declare any opt-in rebind dependency scope there;
-do not discover those prerequisites only when attesting the completed review.
+before requesting the first required review. Select the destination's publication contract
+and integrate the required base. Ordinary regular-file Markdown changes need no release
+receipt. For review-required content, declare the zero-extra-dependency rebind scope
+in the standard review template; add any actual additional dependencies before the
+first attestation.
 When delivery includes local availability, [check the installed target before release](references/release-readiness.md#preflight-the-local-installation-target).
 
 ## Step 5: Sanitization Review
@@ -269,9 +274,11 @@ For a requested or claimed self-contained executable delivery, complete
 [shipping-set acceptance](references/publishing-and-packaging.md#self-contained-executable-acceptance)
 before declaring readiness, even when no archive is requested.
 
-For repository publication, follow [release readiness](references/release-readiness.md)
-with committed exact-candidate independent evidence. Reuse an unchanged complete
-distribution's review only through that procedure's dependency-bound rebind.
+For repository publication, follow [release readiness](references/release-readiness.md).
+Review-required changes need committed exact-candidate independent evidence; ordinary
+regular-file Markdown changes need no release receipt. Reuse an unchanged complete
+distribution's review only through that procedure's dependency-bound rebind. A
+content-equivalent main integration never justifies another reviewer.
 A package-only/source-only request does not acquire installation or publication
 scope. When local availability
 is requested, invoke `skill-governance` and the source-sync owner, preserve host

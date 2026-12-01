@@ -385,6 +385,8 @@ current/old pickup URLs, load its
 [delivery verification procedure](frontend-visual-qa/references/delivery-verification.md).
 For changed asynchronous loading or saving, or nested zoomable workspaces, use its
 [journey and state matrix](frontend-visual-qa/references/journey-and-page-contracts.md#journey-and-state-matrix).
+For a layout jump or lost selection during a view switch, use the
+[pending-response transition check](frontend-visual-qa/references/browser-driving-and-observation-traps.md#check-layout-and-selection-during-a-pending-response).
 For continuous zoom and level-of-detail changes on the same map, use its
 [continuous-map recipe](frontend-visual-qa/references/journey-and-page-contracts.md#continuous-zoomable-maps).
 For collection readiness, exact report reading or retained drafts and return state, use its
@@ -505,6 +507,7 @@ For Cargo or manual CI cleanup, read its
 [artifact selection rules](daymade-macos/macos-cleaner/references/cleanup_targets.md#cargo-and-manual-ci-outputs).
 When free space falls during cleanup, or copy semantics are used to estimate
 reclaim, follow [growth attribution and target allocation](daymade-macos/macos-cleaner/references/growth_attribution.md#target-allocation-and-mixed-free-space-windows).
+For a disk still filling, start with [the active writer](daymade-macos/macos-cleaner/references/growth_attribution.md#6-disk-full-emergencies-still-enter-through-here).
 
 ### Automated Test Suites (CI)
 
@@ -658,6 +661,8 @@ Context-veto CLI regressions live in
 
 ### Feishu User Login Recovery
 
+For a Feishu user workflow with unverified scopes for later operations, or
+before requesting consent, enter [workflow scope preflight](lark-cli-router/references/auth-recovery.md#check-workflow-scopes).
 When the version-matched identity guide requires restoring an authorized user
 login, or the user has just completed consent and the original read needs to
 resume, enter [authorization recovery](lark-cli-router/references/auth-recovery.md).
@@ -1023,6 +1028,7 @@ For missing LFS media or unexpected cache growth, start with the
 [read-only LFS audit](git-safety-net/references/recovery_playbook.md#a-missing-working-tree-file-may-be-an-unmaterialized-lfs-object)
 before inspecting the worktree. For disk attribution, cache cleanup or recovery, follow the
 [Git LFS object cache procedure](daymade-macos/macos-cleaner/references/cleanup_targets.md#git-lfs-object-caches-gitlfsobjects).
+After archiving a hydrated LFS working copy, use [pointer-only retirement](git-safety-net/references/recovery_playbook.md#retire-a-hydrated-lfs-copy-to-pointers) before replacing local files.
 For Tibo's application retry and acceptance, follow
 [the forecast journal owner](tibo-reset-codex/references/forecast-feedback.md#快照诊断与显式恢复).
 For inherited upload restrictions, source paths hidden by ignore rules, or selected/delegated

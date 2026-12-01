@@ -225,6 +225,18 @@ contract. Follow the same baseline, current-allocation and free-space checks;
 do not rank by nominal size or an average inferred from a briefing. Inspect the
 actual distribution when a size threshold would select the next action.
 
+Start with a named or directly observed writer. Measure candidate write paths and
+free space on the affected volume over the same short interval. Bind growth to
+the process and its actual write paths before an exhaustive size scan or cleanup
+of small, unrelated targets. Keep older unexplained loss separate from bytes
+observed during this interval.
+
+For a scheduled archive or media pipeline, trace the active job and its children
+to the archive tree, the canonical media/cache store, and download or build staging.
+Check the effective destinations in the running entry. Git's pointer-only behavior
+covers the Git worktree and provides no evidence about a downloader or archive writer.
+If the fix relocates active writes, use the [live-job cutover](external-cold-archives.md#cut-over-a-running-jobs-storage).
+
 For cleanup selection, retain the [Phase 2 entry gate](../SKILL.md#phase-2-report-and-resolve-authorization).
 An inactive, verified disposable target does not need to be a recent growth source
 to qualify. Conversely, recent growth does not make protected records or an active

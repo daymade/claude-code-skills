@@ -214,6 +214,8 @@ needs `git fsck --dangling` (§ Ladder step 4).
 
 For missing LFS media or suspicious LFS cache objects, start with the
 [read-only LFS audit](references/recovery_playbook.md#a-missing-working-tree-file-may-be-an-unmaterialized-lfs-object) before the general worktree audit.
+When a verified external original exists and the local hydrated copy should be
+retired, follow [pointer-only retirement](references/recovery_playbook.md#retire-a-hydrated-lfs-copy-to-pointers).
 
 **Step 0 — establish the evidence scope (rule 1).** What "at risk" covers, and the checkout kinds
 that hide it, are **[references/recovery_playbook.md](references/recovery_playbook.md)** § The authoritative "is anything at risk" check and
