@@ -33,14 +33,17 @@ script checks process presence, not Kimi availability or readable history.
 
 1. Apply the entry's [foreground authorization](../SKILL.md#ghostty-interaction-channel).
    Tell the user to avoid keyboard and mouse input until reconciliation finishes.
-   Ghostty 1.4+ uses Automation to create each tab with its reopen command as
-   startup input in the configured shell and sets `initial working directory`
-   when the saved directory exists. The receipt identifies the new tab and TTY.
+   On Ghostty 1.4+, keep `macos-applescript` enabled and grant the invoking app
+   macOS Automation permission for Ghostty. The helper creates each tab with its
+   reopen command as startup input in the configured shell and sets
+   `initial working directory` when the saved directory exists. The receipt
+   identifies the new tab and TTY.
    The next creation checks the same window and the preceding selected tab.
    `new tab in w` inserts to the right of the selected tab, so returning to the
    initiating tab between a pilot and a batch puts the batch before the pilot.
    Chain opens in one invocation or reorder with `move_tab` to keep the pilot first.
-   On older Ghostty versions, check Accessibility with
+   For the legacy keystroke route on older Ghostty versions, check System Events
+   Accessibility with
    `osascript -e 'tell application "System Events" to get UI elements enabled'`
    before the legacy Cmd+T, paste and Return sequence. Its timing lives in
    [`ghostty_session.py::_paste_tab`](../scripts/ghostty_session.py).
@@ -49,12 +52,14 @@ script checks process presence, not Kimi availability or readable history.
    changes, or the legacy keystroke call fails. Stop further input on human
    takeover and reconcile read-only. Native process-only restores return to the
    initiating tab after reconciliation if the last opened tab is still selected.
-3. The helper checks live IDs in short batches before opening more tabs. For
-   native creation it also checks that the ID is running on the returned TTY.
+3. The helper skips already-live IDs and checks new launches in short batches
+   before opening more tabs. Read the final `auto-check` against the full wanted
+   set. For native creation it also checks that each ID runs on the returned TTY.
    `--reconcile-seconds` sets the polling budget for each checkpoint and the
    final full-set check. An in-flight process inventory has its own deadline
    and can finish after that polling budget expires.
-   A tab receipt or legacy `SENT (unverified)` is evidence of the delivery step.
+   Treat `TAB OPENED (session unverified)` on the native route and
+   `SENT (unverified)` on the legacy route as delivery receipts.
    If a batch remains incomplete, inspect its reported tab ID, TTY and processes
    before retrying. A created tab may contain a Shell or a startup error. Keep
    that tab available for inspection, and retry only IDs that are still wanted
@@ -297,6 +302,7 @@ Reopen only the sessions the user wants after
 Keep the pre-update manifest as capture evidence. Bind the requested restore set
 to the user's latest selection, rather than requiring its count to equal the old
 snapshot. After a user-run restore, recheck with the same explicit manifest.
+If the user changes the selection, reconcile the updated set before retrying.
 `PRESENT` proves a live recorded ID; `MISSING` means not observed running, with
 cause unknown. Neither a matching count nor a matching cwd proves the visible
 window, tab order or successful model requests.

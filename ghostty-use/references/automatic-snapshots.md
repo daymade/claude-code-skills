@@ -217,10 +217,9 @@ not resumable sessions; use explicit indexed reconstruction and identity
 verification if their session IDs must be recovered. Partial snapshots may retain
 already-closed sessions conservatively; follow
 [current-set reconciliation](restore_mechanics.md#reconcile-the-current-wanted-set)
-before selecting or retrying them. When a captured tree is available, follow
-[recorded tab layout restoration](restore_mechanics.md#restore-recorded-tab-order-and-titles);
-unknown or unsupported grouping retains the legacy process-only boundary. Automatic and
-manual inventories share the bounded UUID-less identity resolver in
+before selecting or retrying them. For a captured tree, use
+[recorded tab layout restoration](restore_mechanics.md#restore-recorded-tab-order-and-titles).
+Automatic and manual inventories share the bounded UUID-less identity resolver in
 [ghostty_session.py](../scripts/ghostty_session.py); unresolved or ambiguous identities
 remain explicit partial coverage. Calendar observation also cannot capture a
 change that occurs and vanishes between scheduled rounds.

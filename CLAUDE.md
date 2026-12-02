@@ -838,6 +838,10 @@ them instead of restating volatile protocol facts.
 For terminal snapshots, recovery, or finding restored tabs the user cannot see, start with
 the [`ghostty-use` decision tree](ghostty-use/SKILL.md#entry-decision-tree).
 
+For an authorized batch restore, follow [the restore protocol](ghostty-use/references/restore_mechanics.md#the-working-protocol)
+and check [history readiness](ghostty-use/references/restore_mechanics.md#verify-history-readiness-after-process-reconciliation)
+before reporting that the conversations are ready to read.
+
 For one-shot helper exits or attribution of an exited terminal, enter
 [helper terminals and original sessions](ghostty-use/SKILL.md#one-shot-helper-terminals-and-original-sessions).
 

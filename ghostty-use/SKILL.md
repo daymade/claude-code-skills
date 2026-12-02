@@ -20,8 +20,8 @@ store recovery metadata with explicit partial coverage and unknown liveness.
 For computer-use observation or interaction with Ghostty, use **Kimi computer use**
 (`kimi-cu` / `mcp__kimi_cu__*`). **Never use Codex computer use** (`mcp__cua_repl`)
 for Ghostty, including screenshots, clicks, typing and tab/window management.
-Prefer Kimi for ad hoc interaction. The existing `osascript` / System Events batch
-restore helpers remain allowed under the foreground and reconciliation rules below.
+Prefer Kimi for ad hoc interaction. For authorized scripted batches, follow
+the [restore protocol](references/restore_mechanics.md#the-working-protocol).
 Snapshot, planning and read-only checks may continue through their existing scripts.
 If Kimi is unavailable, report that gap rather than substituting Codex computer use;
 use an existing script only when it supports the task and is already authorized.
@@ -143,16 +143,10 @@ are plain-shell tabs kept with `session: null`; `sessions_without_tab` are
 headless or already-closed sessions. An empty observation
 refuses to replace the previous backup. Non-AI commands and unresolved argv are
 evidence, not instructions to execute automatically.
-`restore` skips already-live IDs by default and checks new tabs in batches before
-opening more. On Ghostty 1.4+ it checks each new native tab's TTY against the live
-session ID. It finishes with a bounded auto-check
-that prints `N/M present`, manual reopen commands and a retry invocation.
-Layout retries preserve the original selection. Read that result before declaring
-success. Per-tab `SENT (unverified)` acknowledges the paste step. Re-running the same
-manifest opens only the IDs still missing. `--dry-run` prints commands without GUI actions.
-Repeat current-set reconciliation after a manual handoff or any change in selection.
-After process reconciliation, follow [history-readiness acceptance](references/restore_mechanics.md#verify-history-readiness-after-process-reconciliation)
-before claiming that the selected conversations are ready to read.
+Use `restore --dry-run` to preview the reopen commands without GUI actions.
+Follow the [restore protocol](references/restore_mechanics.md#the-working-protocol)
+for permissions, process checks and retries. Before calling the conversations
+ready to read, follow [history-readiness acceptance](references/restore_mechanics.md#verify-history-readiness-after-process-reconciliation).
 
 ## Background targeted `/compact`
 
@@ -258,41 +252,16 @@ or unavailable evidence. Dry-run output is JSON for inspection.
 
 ## Restore mechanics and limits
 
-- Follow the [working protocol](references/restore_mechanics.md#the-working-protocol).
-  Ghostty 1.4+ opens each tab with the reopen command as native startup input.
-  The older System Events path uses Cmd+T, paste and Return.
-- Before creating any tab, tell the user to leave keyboard and mouse untouched through
-  reconciliation. The script repeats this notice before its first GUI action.
 - Settle user-controlled external preconditions before opening the first tab. An in-flight
   ChatGPT account switch is the common one: a reopened tab binds to whichever account
   is logged in when `codex resume` launches, so opening before the switch finishes
   means closing and restoring those tabs again. If switching accounts is the goal,
   use [the switch SOP](references/codex-account-switch.md) instead.
-- The native route requires Ghostty **Automation permission**. The legacy route
-  requires **Accessibility permission** for `osascript` keystrokes (System Events).
-  If the current host denies Ghostty UI automation, do not switch channels to
-  bypass it: prepare the selected manifest and exact user-run restore command,
-  then reconcile after permitted execution. Reboot recovery uses read-only
-  `check --snapshot <manifest> --strict`; account switching uses
+- For reboot recovery, use [current-set reconciliation](references/restore_mechanics.md#reconcile-the-current-wanted-set).
+  Account switching uses
   [the mode-bound switch check](references/codex-account-switch.md#restore-and-resume-an-interrupted-batch).
-- With captured layout and selected sessions mapped to one window and one terminal
-  per tab, restore orders missing sessions by recorded relative tab order, moves existing selected
-  tabs through native `move_tab` actions and reapplies tab-level `name override`
-  values through the current TTY/session join. It preserves unrelated live tabs
-  and independently reads back order and titles. It returns to the initiating tab
-  only while selection still shows the last restored session; an external selection
-  is left untouched. If one initiating tab cannot be captured before a pending
-  restore, it stops before opening the first tab. Unsupported or unknown layouts retain
-  session-list order and skip layout writes. Follow
-  [recorded tab layout restoration](references/restore_mechanics.md#restore-recorded-tab-order-and-titles).
-- The batch restore opens missing sessions as tabs in the active window; it does
-  not reconstruct multi-window placement, split geometry or readable history.
-  Process presence, layout readback and conversation readiness remain separate
-  acceptance layers. Do not infer a platform-wide AX limitation from this script
-  boundary; use the
-  [current native observations](references/restore_mechanics.md#current-native-observation-boundary).
-- Rollout files that codex itself cannot find anymore print `no-artifact`; restoring
-  them replays the same `codex resume <id>` and stays a best effort.
+- [Recorded tab layout restoration](references/restore_mechanics.md#restore-recorded-tab-order-and-titles)
+- [Current native observation boundary](references/restore_mechanics.md#current-native-observation-boundary)
 
 ## Profile environment mapping (optional)
 
@@ -318,7 +287,7 @@ user-local data outside the skill bundle; no default mapping ships.
 | `unknown` Codex liveness | reader/index unavailable or identity ambiguous; resolve the dependency/store instead of choosing the first filename match |
 | `dead-channel` sessions restored anyway | expected: history reopens, session stops at `/login`; re-auth or switch provider |
 | `check` says present but tab looks empty | another live process already claimed that session id (e.g. resumed in another tab) |
-| osascript refuses keystrokes | grant Accessibility (System Events) permission; verify with `osascript -e 'tell application "System Events" to get UI elements enabled'` |
+| Legacy restore cannot send keystrokes | [Restore protocol](references/restore_mechanics.md#the-working-protocol) |
 | a brand-new tab is missing from the session list | a fresh TUI has no argv UUID and its transcript file appears with its first message; until then it shows under unresolved live TUIs. A late first message can fall outside the upper window defined by `FIRST_WRITE_WINDOW_SECONDS` and the candidate filters in [the resolver](scripts/ghostty_session.py) |
 | an obviously active session still shows as unresolved | replay the resolver against the real inputs instead of guessing: `python3 -I` + importlib to load `scripts/ghostty_session.py`, then call `_claude_candidates(cwd, process_start_epoch)` (or `_codex_candidates`), or `_assign_agy_sessions` for `agy` (inspect open `brain/<UUID>` handles via `lsof` and `conversation_summaries.db` read-only indexing). Empty candidates for Claude/Codex point at the filter layer — birth window, or `_head_cwd` identity verification failing closed on its shared `MAX_IDENTITY_HEAD_BYTES` head budget or a foreign sessionId — not at multi-TUI assignment. `_head_cwd(path, expected_sid=sid)` returning None while `_head_cwd(path)` returns a cwd isolates expected-identity/bounded-head verification; inspect the head to distinguish budget overflow from a foreign, missing, or invalid sessionId |
 | a long-open TUI stays unresolved with no transcript of its own | nothing born in its start window means no fresh-TUI anchor: either the tab was never used, or it resumed an older session inside the TUI whose rollout predates the process start (outside the fresh-TUI window by design). Both are correct unresolved behavior — establish which before treating it as a defect |
