@@ -14,7 +14,7 @@ Use Ghostty 1.4 or later on macOS for the native AppleScript `tty`, `pid`,
 Ghostty's configuration. Grant the invoking app macOS **Automation** permission
 to control Ghostty. [Ghostty AppleScript setup](https://ghostty.org/docs/features/applescript)
 
-For session recovery, use [the restore protocol](restore_mechanics.md#the-working-protocol).
+For session recovery, see [the restore protocol and legacy **Accessibility** permission](restore_mechanics.md#the-working-protocol).
 
 Run discovery from a separate terminal or controller outside the Claude target
 set. This command reads live bindings without sending terminal input or writing a
