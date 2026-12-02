@@ -34,8 +34,12 @@ script checks process presence, not Kimi availability or readable history.
 1. Apply the entry's [foreground authorization](../SKILL.md#ghostty-interaction-channel).
    Tell the user to avoid keyboard and mouse input until reconciliation finishes.
    Ghostty 1.4+ uses Automation to create each tab with its reopen command as
-   startup input in the configured shell. The receipt identifies the new tab and
-   TTY. The next creation checks the same window and the preceding selected tab.
+   startup input in the configured shell and sets `initial working directory`
+   when the saved directory exists. The receipt identifies the new tab and TTY.
+   The next creation checks the same window and the preceding selected tab.
+   `new tab in w` inserts to the right of the selected tab, so returning to the
+   initiating tab between a pilot and a batch puts the batch before the pilot.
+   Chain opens in one invocation or reorder with `move_tab` to keep the pilot first.
    On older Ghostty versions, check Accessibility with
    `osascript -e 'tell application "System Events" to get UI elements enabled'`
    before the legacy Cmd+T, paste and Return sequence. Its timing lives in
@@ -43,8 +47,8 @@ script checks process presence, not Kimi availability or readable history.
 2. Keep the same [selected archive and IDs](#reconcile-the-current-wanted-set).
    Stop opening tabs when a native creation is uncertain, the window or tab
    changes, or the legacy keystroke call fails. Stop further input on human
-   takeover and reconcile read-only. Select the initiating tab only after
-   verifying that the selection still belongs to the restore.
+   takeover and reconcile read-only. Native process-only restores return to the
+   initiating tab after reconciliation if the last opened tab is still selected.
 3. The helper checks live IDs in short batches before opening more tabs. For
    native creation it also checks that the ID is running on the returned TTY.
    `--reconcile-seconds` sets the polling budget for each checkpoint and the

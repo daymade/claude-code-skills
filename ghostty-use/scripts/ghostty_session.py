@@ -41,7 +41,7 @@ import math
 import shlex
 import stat
 from collections import Counter, defaultdict
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from pathlib import Path
 from types import SimpleNamespace
 import os
@@ -51,6 +51,7 @@ import subprocess
 import sys
 import time
 from datetime import datetime, timedelta, timezone
+from urllib.parse import unquote, urlparse
 
 HOME = os.path.expanduser("~")
 STATE_DIR = os.path.join(HOME, ".ghostty-session")
@@ -469,20 +470,21 @@ def _agy_app_data_dir():
                 or Path(HOME) / ".gemini" / "antigravity-cli").expanduser()
 
 
+def _open_agy_summary_index(app_data_dir):
+    db_path = Path(app_data_dir) / "conversation_summaries.db"
+    if not db_path.is_file():
+        raise FileNotFoundError(f"missing summary database: {db_path}")
+    resolved = db_path.resolve()
+    return sqlite3.connect(f"{resolved.as_uri()}?mode=ro", uri=True)
+
+
 def _agy_index_sets(app_data_dir):
     """Read-only (top_level_ids, known_subagent_ids) from conversation_summaries.db, or None."""
-    db_path = Path(app_data_dir) / "conversation_summaries.db"
     try:
-        if not db_path.is_file():
-            return None
-        resolved = db_path.resolve()
-        conn = sqlite3.connect(f"{resolved.as_uri()}?mode=ro", uri=True)
-        try:
+        with closing(_open_agy_summary_index(app_data_dir)) as conn:
             rows = conn.execute(
                 "SELECT conversation_id, nesting_depth, parent_conversation_id FROM conversation_summaries"
             ).fetchall()
-        finally:
-            conn.close()
         top_level, subagents = set(), set()
         for cid, depth, parent in rows:
             if not isinstance(cid, str) or not UUID_RE.fullmatch(cid):
@@ -1001,10 +1003,7 @@ def report_scope(doc):
               "AI session restore does not reopen these records")
 
 
-def cmd_reconstruct(args):
-    """Combine past snapshot membership with bounded indexed terminal candidates."""
-    doc = load_snapshot(args.snapshot, optional=args.snapshot is None)
-    sessions = [dict(s, membership="past-snapshot") for s in (doc or {}).get("sessions", [])]
+def _discover_codex_sessions(args, known):
     reader, inventory = history_reader()
     since = args.since or (datetime.now(timezone.utc) - timedelta(hours=args.recent_hours)).isoformat()
     command = [sys.executable, str(inventory), "--source", "codex", "--index-only",
@@ -1017,8 +1016,7 @@ def cmd_reconstruct(args):
     provider = json.loads(result.stdout)["providers"]["codex"]
     # Writer-lock rows appended by inventory are still bounded by this explicit cap.
     candidates = provider["conversations"][:args.limit]
-    known = {s["sid"] for s in sessions}
-    rejected = []
+    sessions, rejected = [], []
     sources = args.terminal_source or ["cli"]
     originators = args.terminal_originator or ["codex-tui"]
     for row in candidates:
@@ -1039,13 +1037,114 @@ def cmd_reconstruct(args):
             known.add(sid)
         except (ValueError, OSError, RuntimeError, KeyError, StopIteration) as error:
             rejected.append({"sid": sid, "reason": str(error)})
+    return sessions, {"since": since, "limit": args.limit, "terminal_sources": sources,
+                      "terminal_originators": originators, "indexed_rows": len(candidates),
+                      "rejected": rejected}
+
+
+def _agy_workspace(workspace_uris):
+    try:
+        uris = json.loads(workspace_uris or "[]")
+    except (ValueError, TypeError, RecursionError):
+        return None
+    if not isinstance(uris, list):
+        return None
+    for uri in uris:
+        if not isinstance(uri, str):
+            continue
+        try:
+            local = urlparse(uri)
+        except ValueError:
+            continue
+        if local.scheme == "file" and local.netloc.lower() in ("", "localhost"):
+            path = unquote(local.path)
+            if os.path.isabs(path) and os.path.isdir(path):
+                return path
+    return None
+
+
+def _resolve_agy_sessions(ids, command):
+    sessions, rejected = [], []
+    try:
+        with closing(_open_agy_summary_index(_agy_app_data_dir())) as conn:
+            for sid in ids:
+                row = conn.execute(
+                    "SELECT conversation_id, title, workspace_uris, last_modified_time, "
+                    "nesting_depth, parent_conversation_id FROM conversation_summaries "
+                    "WHERE conversation_id = ?", (sid,),
+                ).fetchone()
+                if row is None or row[0] != sid:
+                    rejected.append({"sid": sid, "reason": "Antigravity conversation ID not found in summary index"})
+                    continue
+                _, title, uris, ts, depth, parent = row
+                if depth != 0 or parent:
+                    rejected.append({"sid": sid, "reason": "Antigravity conversation is not top-level"})
+                    continue
+                workspace = _agy_workspace(uris)
+                cwd = workspace or HOME
+                ts = ts if math.isfinite(_age_hours(ts)) else None
+                session = {"tool": "agy", "sid": sid, "cwd": cwd, "tty": "unknown", "profile": "direct",
+                           "cmdline": f"agy --conversation={sid}", "membership": "explicit-agy-id",
+                           "title": title or "", "last_interaction": ts,
+                           "status": classify(ts, "ok") if ts else "unknown", "error": "ok"}
+                if workspace is None:
+                    session["workspace_fallback"] = True
+                if command != "agy":
+                    session["restore_command"] = f"cd -- {shlex.quote(cwd)} && {shlex.quote(command)} --conversation={sid}"
+                sessions.append(session)
+    except (OSError, sqlite3.Error, ValueError, RuntimeError) as error:
+        raise RecoveryError(f"Antigravity conversation_summaries.db unavailable: {error}") from error
+    return sessions, rejected
+
+
+def cmd_reconstruct(args):
+    """Combine past membership, bounded Codex candidates and explicit Antigravity IDs."""
+    agy_ids = dict.fromkeys(args.agy_id)
+    if not agy_ids and getattr(args, "agy_cmd_explicit", False):
+        raise RecoveryError("--agy-cmd requires --agy-id")
+    for sid in agy_ids:
+        if not UUID_RE.fullmatch(sid):
+            raise RecoveryError(f"--agy-id requires a full UUID: {sid!r}")
+
+    discover_codex = not agy_ids or any((args.snapshot, args.since, args.only, args.terminal_source,
+                                        args.terminal_originator, args.history_reader, args.codex_home))
+    doc, sessions = None, []
+    discovery = {"indexed_rows": 0, "rejected": []}
+    coverage = ["Codex discovery skipped"]
+    if discover_codex:
+        doc = load_snapshot(args.snapshot, optional=args.snapshot is None)
+        sessions = [dict(s, membership="past-snapshot") for s in (doc or {}).get("sessions", [])]
+        known = {s["sid"] for s in sessions} | agy_ids.keys()
+        candidates, discovery = _discover_codex_sessions(args, known)
+        sessions.extend(candidates)
+        coverage = ["bounded indexed Codex terminal discovery ran"]
+        if doc is not None:
+            coverage.insert(0, "past snapshot membership")
+
+    rejected = discovery["rejected"]
+    if agy_ids:
+        # Explicit IDs use the current summary and requested command, even if already saved.
+        sessions = [s for s in sessions if s["sid"] not in agy_ids]
+        try:
+            agy_sessions, agy_rejected = _resolve_agy_sessions(agy_ids, args.agy_cmd)
+        except RecoveryError as error:
+            if not sessions:
+                raise
+            rejected.extend({"sid": sid, "reason": str(error)} for sid in agy_ids)
+            coverage.append("explicit agy resolution unavailable")
+        else:
+            sessions.extend(agy_sessions)
+            rejected.extend(agy_rejected)
+            coverage.append(f"resolved {len(agy_sessions)}/{len(agy_ids)} explicit agy IDs")
+    else:
+        coverage.append("explicit agy IDs not requested")
+
     sessions = select_sessions(sessions, args.only)
     rebuilt = {"captured_at": datetime.now().isoformat(timespec="seconds"),
                "kind": "reconstructed-manifest", "active_hours_threshold": ACTIVE_HOURS,
-               "coverage": "past snapshot membership plus bounded indexed Codex terminal candidates; Claude discovery unknown",
+               "coverage": ", ".join([*coverage, "Claude discovery unknown"]),
                "source_snapshot": args.snapshot or (os.path.join(SNAP_DIR, "latest.json") if doc else None),
-               "discovery": {"since": since, "limit": args.limit, "terminal_sources": sources, "terminal_originators": originators,
-                             "indexed_rows": len(candidates), "rejected": rejected}, "sessions": sessions}
+               "discovery": discovery, "sessions": sessions}
     # Preserve capture evidence; indexed reconstruction does not establish new
     # window membership or recover the unresolved/non-AI records by itself.
     for field in ('unresolved', 'terminal_inventory', 'scope',
@@ -1054,11 +1153,10 @@ def cmd_reconstruct(args):
             rebuilt[field] = doc[field]
     if doc and 'terminal_inventory' not in doc and 'other_terminals' in doc:
         rebuilt['other_terminals'] = doc['other_terminals']  # unique legacy evidence
-    if not sessions:
-        raise RecoveryError("no verified recovery sessions selected; latest snapshot untouched")
-    if args.dry_run:
+    preview_rejections = args.dry_run and bool(agy_ids and rejected)
+    if args.dry_run and (sessions or preview_rejections):
         print(json.dumps(rebuilt, ensure_ascii=False, indent=2))
-    else:
+    elif sessions:
         target = Path(args.out).expanduser()
         if target.resolve() == Path(SNAP_DIR, "latest.json").resolve():
             raise RecoveryError("reconstruction cannot overwrite latest.json")
@@ -1068,6 +1166,8 @@ def cmd_reconstruct(args):
         print(f"reconstructed {len(sessions)} sessions -> {target}; latest snapshot untouched")
     for row in rejected:
         print(f"unverified candidate {row['sid']}: {row['reason']}", file=sys.stderr)
+    if not sessions and not preview_rejections:
+        raise RecoveryError("no verified recovery sessions selected; latest snapshot untouched")
     return 1 if rejected else 0
 
 
@@ -1248,7 +1348,7 @@ def _restore_recorded_layout(plan, live_sessions, initiating_tab_id=None, last_p
     if any(count > 1 for count in counts.values()):
         result['errors'].append('a selected session has more than one live process')
         return result
-    tree = capture_window_structure(timeout=15)
+    tree = capture_window_structure(timeout=30)
     if not tree.get('captured'):
         result['errors'].append('current window capture: ' + tree.get('reason', 'unknown'))
         return result
@@ -1287,7 +1387,7 @@ def _restore_recorded_layout(plan, live_sessions, initiating_tab_id=None, last_p
                 result['selection'] = 'left-unchanged-after-external-selection'
         else:
             result['selection'] = 'left-unchanged-after-external-selection'
-    readback = capture_window_structure(timeout=15)
+    readback = capture_window_structure(timeout=30)
     if not readback.get('captured'):
         result['errors'].append('layout readback: ' + readback.get('reason', 'unknown'))
         return result
@@ -1315,7 +1415,7 @@ def _restore_recorded_layout(plan, live_sessions, initiating_tab_id=None, last_p
 
 
 def cmd_restore(args):
-    from ghostty_windows import front_tab_id, open_restore_tab, supports_native_restore
+    from ghostty_windows import front_tab_id, open_restore_tab, select_tab, supports_native_restore
 
     doc = load_snapshot(args.snapshot)
     sel = requested_sessions(doc, args)
@@ -1352,7 +1452,7 @@ def cmd_restore(args):
         print("History readiness: unverified by this script. Use the authorized Kimi observation "
               "channel after process reconciliation; unavailable observation remains unverified.")
         print("Keep keyboard and mouse untouched until tab creation and reconciliation finish.", flush=True)
-    initiating_tab_id = front_tab_id() if pending and layout_plan else None
+    initiating_tab_id = front_tab_id() if pending and (layout_plan or native) else None
     if pending and layout_plan and not initiating_tab_id:
         raise RecoveryError("cannot capture one initiating tab before restore; no sessions were opened")
     window_id, tab_id = "", ""
@@ -1364,9 +1464,11 @@ def cmd_restore(args):
     for i, s in enumerate(pending, 1):
         sid = s["sid"]
         if native:
+            cwd = s.get("cwd")
             try:
                 window_id, tab_id, tty = open_restore_tab(
-                    commands[sid], window_id=window_id,
+                    commands[sid], cwd=cwd if isinstance(cwd, str) and os.path.isdir(cwd) else "",
+                    window_id=window_id,
                     selected_tab_id=tab_id or initiating_tab_id or "",
                 )
             except (OSError, subprocess.SubprocessError, ValueError) as error:
@@ -1409,6 +1511,21 @@ def cmd_restore(args):
         layout_failed = bool(layout['errors']) or not layout['order_match'] or layout['titles_matched'] != layout['titles_total']
         if layout_failed and not still_missing:
             print("Layout remains incomplete; rerun this same restore invocation to retry without reopening present IDs.")
+    elif native and initiating_tab_id and not still_missing and not halted and not batch_wait_exhausted:
+        current_tab_id = front_tab_id()
+        if current_tab_id is None:
+            selection = "failed: current selection capture unavailable"
+        elif current_tab_id != tab_id:
+            selection = "left-unchanged-after-external-selection"
+        else:
+            selected = select_tab(initiating_tab_id)
+            if not selected["selected"]:
+                selection = "failed: " + selected["reason"]
+            elif front_tab_id() != initiating_tab_id:
+                selection = "failed: selection readback differs"
+            else:
+                selection = "returned"
+        print(f"selection: {selection}")
     for s in still_missing:
         print(f"  NOT OBSERVED {s['sid']} -> if still wanted: {commands[s['sid']]}")
     if still_missing:
@@ -1818,6 +1935,14 @@ def nonempty(value):
     return value
 
 
+class AgyCommandAction(argparse.Action):
+    def __call__(self, parser, namespace, values, option_string=None):
+        if not re.fullmatch(r"[A-Za-z0-9._/@+-]+", values):
+            raise argparse.ArgumentError(self, "must be a safe single command token or shell alias")
+        setattr(namespace, self.dest, values)
+        namespace.agy_cmd_explicit = True
+
+
 def bounded_seconds(value):
     number = float(value)
     if not 0 <= number <= 60:
@@ -1874,7 +1999,7 @@ def main(argv=None):
     p3.add_argument("--dry-run", action="store_true")
     p3.add_argument("--reconcile-seconds", type=bounded_seconds, default=10)
     p4 = sub.add_parser("reconstruct")
-    p4.add_argument("--snapshot", type=nonempty, help="optional past snapshot; defaults to latest if present")
+    p4.add_argument("--snapshot", type=nonempty, help="optional past snapshot; Codex discovery defaults to latest if present")
     p4.add_argument("--out", type=nonempty)
     p4.add_argument("--dry-run", action="store_true")
     p4.add_argument("--only", nargs="+", type=nonempty, metavar="ID")
@@ -1883,6 +2008,10 @@ def main(argv=None):
     p4.add_argument("--limit", type=positive, default=100)
     p4.add_argument("--terminal-source", type=nonempty, action="append", help="verified session_meta.source (default cli)")
     p4.add_argument("--terminal-originator", type=nonempty, action="append", help="verified originator (default codex-tui)")
+    p4.add_argument("--agy-id", nargs="+", action="extend", type=nonempty, default=[], metavar="UUID",
+                    help="resolve explicit top-level Antigravity conversations")
+    p4.add_argument("--agy-cmd", type=nonempty, action=AgyCommandAction, default="agy", metavar="CMD",
+                    help="interactive command or alias for --agy-id (default: agy)")
     p5 = sub.add_parser("switch-prepare", help="freeze all or selected unmanaged/legacy Ghostty Codex sessions before a manual account switch")
     p5.add_argument("--out", type=nonempty, help="new exclusive manifest path; never replaces an existing file")
     p5.add_argument("--only", nargs="+", type=nonempty, metavar="ID",

@@ -189,14 +189,18 @@ python3 <skill-dir>/scripts/ghostty_session.py reconstruct \
   --history-reader <reader-skill-dir> --since <YYYY-MM-DD> \
   --only <id-prefix-1> <id-prefix-2> --out <recovery-manifest.json>
 
+# Resolve explicit Antigravity conversations in the supplied order:
+python3 <skill-dir>/scripts/ghostty_session.py reconstruct \
+  --agy-id <uuid-1> <uuid-2> --agy-cmd <alias> --out <recovery-manifest.json>
+
 # Restore the full selected set in one invocation, including waiting/quota rows:
 python3 <skill-dir>/scripts/ghostty_session.py restore \
   --snapshot <recovery-manifest.json> --all
 ```
 
-Reconstruction merges the optional `--snapshot` (otherwise latest, if present) with
-bounded recent indexed Codex candidates. `--only` filters this merged result, so the
-output manifest contains exactly the requested rows even when a latest snapshot exists.
+Codex reconstruction automatically merges the optional `--snapshot` (otherwise
+latest, if present) with bounded recent indexed candidates. `--only` filters the
+combined result, including any explicit `agy` rows.
 It verifies internal rollout identity using
 the owning reader and marks each row `past-snapshot` or `indexed-terminal-candidate`.
 Terminal evidence is `source=cli` or `originator=codex-tui`; actual TUIs can report
@@ -208,9 +212,12 @@ Past membership proves only that a session appeared in that snapshot. Indexed
 terminal candidates prove terminal origin, not that the tab was live at shutdown.
 Review timestamps/titles and select the intended set before restore. `--limit` is a
 hard cap on indexed candidates inspected; widen discovery bounds only when needed.
-No snapshot means Claude and `agy` membership remain unknown;
-reconstruction does not discover Claude or `agy` sessions. Preserve explicit
-Claude/`agy` records from a known snapshot rather than claiming an exhaustive recovery.
+`--agy-id` resolves top-level Antigravity conversations from read-only
+`conversation_summaries.db`. Omit `--agy-cmd` to use `agy`, or pass one shell
+alias or executable token. Rows without an existing workspace use the home
+directory and record `workspace_fallback`. With no `--snapshot` or Codex selector
+(including `--only`), this queries only Antigravity and needs no Codex reader.
+Claude and Antigravity tabs beyond the supplied IDs and snapshots remain undiscovered.
 
 The new manifest never changes `snapshots/latest.json` and refuses to overwrite an
 existing output. Exit 0 means the selected evidence was verified; exit 1 means the

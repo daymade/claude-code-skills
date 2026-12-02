@@ -115,6 +115,13 @@ To avoid understating spend when `cacheWrite == 0`:
 `cost` field with a `models` list. Meanwhile, provider quota APIs report
 `reset_time` in UTC ISO-8601 (`"...Z"` or `"+00:00"`).
 
+When an Antigravity rolling bucket (e.g., `gemini-weekly` or `gemini-5h`) shows
+near-full quota (`> 99.9%` remaining or `< 0.1%` used) and
+`window_start = reset_time - window_duration` matches the first request after an
+idle period, report `window_start` as the opening time of the new window.
+Require separate pre-window evidence before reporting when the previous window
+reset or its lockout lifted.
+
 To align a bucket's window `[window_start, now]` for a model group `G`:
 
 1. Convert `reset_time` to local timezone and subtract the parsed window

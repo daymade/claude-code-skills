@@ -117,6 +117,43 @@ class TargetedInputTests(unittest.TestCase):
         self.assertNotIn("input text", script)
 
 
+class NativeRestoreTests(unittest.TestCase):
+    def test_startup_input_and_optional_cwd_are_passed_as_arguments(self):
+        completed = subprocess.CompletedProcess([], 0, stdout="win-1\ntab-a\n/dev/ttys001\n", stderr="")
+        command = 'cd -- "/fixture/project space" && agy'
+        cwd = '/fixture/project space'
+        with mock.patch.object(gw.subprocess, 'run', return_value=completed) as run:
+            self.assertEqual(gw.open_restore_tab(command), ('win-1', 'tab-a', '/dev/ttys001'))
+            self.assertEqual(gw.open_restore_tab(command, cwd=cwd, window_id='win-1',
+                                                 selected_tab_id='previous', timeout=9),
+                             ('win-1', 'tab-a', '/dev/ttys001'))
+        self.assertEqual(run.call_args_list, [
+            mock.call([gw.OSASCRIPT, '-e', gw._RESTORE_TAB_APPLESCRIPT, '--', command, '', '', ''],
+                      capture_output=True, text=True, timeout=12),
+            mock.call([gw.OSASCRIPT, '-e', gw._RESTORE_TAB_APPLESCRIPT, '--', command, 'win-1', 'previous', cwd],
+                      capture_output=True, text=True, timeout=9),
+        ])
+        script = gw._RESTORE_TAB_APPLESCRIPT
+        self.assertIn('set restoreCwd to item 4 of argv', script)
+        self.assertIn('if restoreCwd is "" then\n      set cfg to {initial input:(restoreLine & linefeed)}', script)
+        self.assertIn('new surface configuration from {initial working directory:restoreCwd, '
+                      'initial input:(restoreLine & linefeed)}', script)
+        self.assertIn('new window with configuration cfg', script)
+        self.assertIn('new tab in w with configuration cfg', script)
+
+    def test_native_open_refuses_an_error_or_unusable_binding_with_cwd(self):
+        for code, stdout, stderr, reason in (
+            (1, '', 'automation denied', 'automation denied'),
+            (0, 'win-1\ntab-a\n', '', 'no usable tab/TTY binding'),
+            (0, 'wrong-window\ntab-a\n/dev/ttys001\n', '', 'no usable tab/TTY binding'),
+        ):
+            with self.subTest(reason=reason, stdout=stdout), \
+                    mock.patch.object(gw.subprocess, 'run',
+                                      return_value=subprocess.CompletedProcess([], code, stdout, stderr)):
+                with self.assertRaisesRegex(ValueError, reason):
+                    gw.open_restore_tab('agy', cwd='/fixture/project', window_id='win-1')
+
+
 class LayoutProjectionTests(unittest.TestCase):
     def test_projection_ignores_ephemeral_metadata_but_detects_title_and_order(self):
         block = joined_layout()
@@ -238,6 +275,13 @@ class CaptureDegradationTests(unittest.TestCase):
         result = self._capture_with("/nonexistent/osascript")
         self.assertFalse(result["captured"])
         self.assertIn("osascript failed", result["reason"])
+
+    def test_capture_default_and_explicit_timeouts(self):
+        completed = subprocess.CompletedProcess([], 0, stdout=SAMPLE, stderr='')
+        with mock.patch.object(gw.subprocess, 'run', return_value=completed) as run:
+            self.assertTrue(gw.capture_window_structure()['captured'])
+            self.assertTrue(gw.capture_window_structure(timeout=3.5, running_only=True)['captured'])
+        self.assertEqual([call.kwargs['timeout'] for call in run.call_args_list], [30, 3.5])
 
 
 if __name__ == "__main__":

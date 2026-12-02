@@ -19,8 +19,13 @@ on run argv
   set restoreLine to item 1 of argv
   set expectedWindow to item 2 of argv
   set expectedTab to item 3 of argv
+  set restoreCwd to item 4 of argv
   tell application "Ghostty"
-    set cfg to {initial input:(restoreLine & linefeed)}
+    if restoreCwd is "" then
+      set cfg to {initial input:(restoreLine & linefeed)}
+    else
+      set cfg to new surface configuration from {initial working directory:restoreCwd, initial input:(restoreLine & linefeed)}
+    end if
     if (count of windows) is 0 then
       if expectedWindow is not "" or expectedTab is not "" then error "Restore window was closed"
       set w to new window with configuration cfg
@@ -57,10 +62,10 @@ def supports_native_restore(timeout=8):
     return tuple(map(int, version.groups())) >= (1, 4)
 
 
-def open_restore_tab(command, *, window_id="", selected_tab_id="", timeout=12):
+def open_restore_tab(command, *, cwd="", window_id="", selected_tab_id="", timeout=12):
     """Open a native tab with startup input, returning the exact tab and TTY."""
     result = subprocess.run(
-        [OSASCRIPT, "-e", _RESTORE_TAB_APPLESCRIPT, "--", command, window_id, selected_tab_id],
+        [OSASCRIPT, "-e", _RESTORE_TAB_APPLESCRIPT, "--", command, window_id, selected_tab_id, cwd],
         capture_output=True, text=True, timeout=timeout,
     )
     if result.returncode:
@@ -243,7 +248,7 @@ def parse_window_structure(text):
     return {"windows": [dict(w, tabs=by_window.get(w["id"], [])) for w in windows],
             "coverage": {"tabs": len(tabs), "terminals": sum(len(v) for v in terms.values())}}
 
-def capture_window_structure(timeout=15, *, running_only=False):
+def capture_window_structure(timeout=30, *, running_only=False):
     """Run the capture AppleScript; degrade to captured=False on any failure.
 
     ``timeout`` bounds the osascript call; supervised callers pass their
