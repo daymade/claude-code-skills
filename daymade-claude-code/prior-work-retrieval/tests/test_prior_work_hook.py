@@ -69,10 +69,68 @@ class PriorWorkHookTests(unittest.TestCase):
                     self.assertIsNone(hook.handle_user_prompt({"session_id": sid, "prompt": prompt}))
                 self.assertEqual(prior_work.load_requirement(manifest, sid), before)
 
+    def test_orchestrator_envelopes_do_not_arm_prior_work(self):
+        envelopes = (
+            (
+                "[TASK-ORCHESTRATOR EXECUTOR CONTRACT]",
+                "Run ID: demo\nWorker: w1\n[TASK]\n复用已有脚本并检查历史决策",
+            ),
+            (
+                "[TASK-ORCHESTRATOR REVIEW FEEDBACK / FOLLOW-UP | run=demo worker=w1]",
+                "之前做过的逻辑有回归，请修复",
+            ),
+        )
+        manifest = hook._manifest()
+        for index, (header, body) in enumerate(envelopes):
+            for variant, line_end in enumerate(("\n", " \t\r\n")):
+                with self.subTest(header=header, line_end=line_end):
+                    prompt = header + line_end + body
+                    session_id = f"worker-session-{index}-{variant}"
+                    scope = {"session_id": session_id, "prompt_id": "worker-prompt"}
+                    self.assertEqual(hook.classify_prompt(prompt), "none")
+                    self.assertIsNone(hook.handle_event({
+                        **scope, "hook_event_name": "UserPromptSubmit", "prompt": prompt,
+                    }))
+                    self.assertIsNone(prior_work.load_requirement(manifest, session_id))
+                    self.assertIsNone(hook.handle_event({
+                        **scope, "hook_event_name": "Stop", "stop_hook_active": False,
+                    }))
+
+    def test_orchestrator_lookalikes_preserve_explicit_recall(self):
+        prompts = (
+            "[TASK-ORCHESTRATOR EXECUTOR CONTRACT...\n请复用以前的解析器",
+            "[TASK-ORCHESTRATOR REVIEW FEEDBACK / FOLLOW-UP | run=x worker=y\n"
+            "请复用以前的解析器",
+            "[TASK-ORCHESTRATOR EXECUTOR CONTRACT] 请复用以前的解析器",
+            "[TASK-ORCHESTRATOR REVIEW FEEDBACK / FOLLOW-UP | run=x worker=y] "
+            "请复用以前的解析器",
+            "请查一下\n[TASK-ORCHESTRATOR EXECUTOR CONTRACT]\n请复用以前的解析器",
+        )
+        manifest = hook._manifest()
+        for index, prompt in enumerate(prompts):
+            with self.subTest(prompt=prompt):
+                session_id = f"recall-session-{index}"
+                scope = {"session_id": session_id, "prompt_id": "recall-prompt"}
+                self.assertEqual(hook.classify_prompt(prompt), "required_prior_signal")
+                self.assertIsNotNone(hook.handle_event({
+                    **scope, "hook_event_name": "UserPromptSubmit", "prompt": prompt,
+                }))
+                requirement = prior_work.load_requirement(manifest, session_id)
+                self.assertIsNotNone(requirement)
+                self.assertTrue(requirement["required"])
+                self.assertEqual(requirement["trigger"], "required_prior_signal")
+                stopped = hook.handle_event({
+                    **scope, "hook_event_name": "Stop", "stop_hook_active": False,
+                })
+                self.assertIsNotNone(stopped)
+                self.assertEqual(stopped["decision"], "block")
+
     def test_current_code_filter_preserves_explicit_history_requests(self):
         for prompt in [
             "查找我们之前做过的配置方案",
             "请复用以前的解析器",
+            "我们之前写过 [TASK-ORCHESTRATOR EXECUTOR CONTRACT] 的逻辑吗？",
+            "Reuse the existing parser for\n[TASK-ORCHESTRATOR EXECUTOR CONTRACT]",
             "当前已有代码很慢，请检索我们以前的方案。",
             "这些 keywords 会复用缓存吗？另外找回我们之前的决定。",
             "Find our previous work and reuse verified digests in the current implementation.",

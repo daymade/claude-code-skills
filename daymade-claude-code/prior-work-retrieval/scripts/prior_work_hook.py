@@ -93,6 +93,10 @@ NON_USER_PROMPT = re.compile(
     r"|<hook_prompt\b"
     r"|<codex_delegation\b"
     r"|\[peer-coordination:"
+    # Headless orchestrator executor and review-feedback envelopes.
+    r"|\[[A-Z][A-Z0-9_-]*-ORCHESTRATOR (?:EXECUTOR CONTRACT\]"
+    r"|REVIEW FEEDBACK / FOLLOW-UP[ \t]+\|[ \t]+run=[^\s\]|]+[ \t]+worker=[^\s\]|]+\])"
+    r"[ \t]*(?=\r?$)"
     r"|#\s*Overview\s*$"
     # Harness-generated envelopes, not typed by anyone: <agent-message …>,
     # <task-notification …> (a background workflow finishing reaches the same
