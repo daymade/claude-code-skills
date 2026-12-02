@@ -6,7 +6,14 @@ This document defines the JSON schemas used by skill-creator's evaluation pipeli
 
 ## evals.json
 
-Defines the evals for a skill. Located at `evals/evals.json` within the skill directory.
+Defines an evaluation case set for a skill. Use `evals/evals.json` within the
+Skill for distributable, generic cases. Keep project-specific replay prompts,
+answer keys and evidence in authorized private state outside Skill bundles and
+plugin caches. For machine-local state, use
+`${XDG_STATE_HOME:-$HOME/.local/state}/skill-creator/replays/<skill-slug>/<case-set>/evals.json`
+or an explicitly selected private corpus. Select the detached case set explicitly
+at evaluation time and record its path, revision or digest in the run evidence.
+Ordinary Skill execution does not load the case store.
 
 ```json
 {
@@ -31,15 +38,16 @@ Defines the evals for a skill. Located at `evals/evals.json` within the skill di
 - `evals[].id`: Unique integer identifier
 - `evals[].prompt`: The task to execute
 - `evals[].expected_output`: Human-readable description of success
-- `evals[].files`: Optional source input paths, relative to the selected Skill root; resolve them through the input-preparation contract below before dispatch
+- `evals[].files`: Optional source input paths, relative to the Skill root for bundled cases or the `evals.json` directory for detached cases. The orchestrator resolves them through the input-preparation contract before dispatch.
 - `evals[].expectations`: List of verifiable statements
 
 ### Source-case input preparation
 
 Treat `files` as the default consumer input list, not an executable setup plan.
 Neither this JSON nor `materialize.py` filters records, creates generated inputs,
-or replaces unresolved paths. Read the selected corpus's `evals/README.md` when
-present before preparing or dispatching its cases. When it declares preparation,
+or replaces unresolved paths. Read the selected corpus's bundled `evals/README.md`
+or the detached case file's adjacent `README.md` when present before preparing
+or dispatching its cases. When it declares preparation,
 the orchestrator performs it within the authorized task and records the source
 ref/hash, selected case, transformations, actual output paths/hashes and readiness
 result in the existing run evidence. Do not add an unconsumed `setup` field.

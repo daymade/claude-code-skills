@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **skill-creator** (`daymade-skill` v1.84.15 → v1.84.16). Keep project-specific evaluation prompts and answer keys in separate private state and select them explicitly for replay.
+
 - **transcript-fixer** (`daymade-audio` v1.65.15 → v1.65.16). Clarify that a free-text project ledger line is not a registered name authority: the resolve gate checks only dictionary, roster, context rules and review queue, refusing convergence when none of the four holds the variant.
 
 - **macos-watchdog** (`daymade-macos` v1.34.46 → v1.34.47). Clarify deployment acceptance for jobs that adopt releases on a trigger and shared jobs that need an idle cutover.

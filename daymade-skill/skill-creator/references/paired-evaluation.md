@@ -42,7 +42,10 @@ C) Add more test cases before running
 D) Skip testing — the skill looks good enough to ship
 ```
 
-Save test cases to `evals/evals.json`. Don't write assertions yet — just the prompts. You'll draft assertions in the next step while the runs are in progress.
+Save test cases according to the [case locations](eval_pipeline_schemas.md#evalsjson).
+Use the selected private corpus for domain-specific replays and record its identity
+when running a case. Write prompts first and draft assertions in the next step
+while the runs are in progress.
 
 ```json
 {
