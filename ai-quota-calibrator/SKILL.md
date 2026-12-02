@@ -89,10 +89,8 @@ python3 "<skill-dir>/scripts/calibrate_quota.py" --provider custom \
 ## Calibration Discipline (Mandatory Gates)
 
 Read [references/methodology.md](references/methodology.md) when interpreting
-lockout caps, soft lockouts, mixed-model hours, multi-account bias, or adding a
-new provider. Use [window alignment](references/methodology.md#7-window-alignment--mixed-model-hours)
-to distinguish a freshly opened Antigravity rolling window from the prior window's
-expiry or unlock.
+lockout caps, soft lockouts, rolling-window opens, mixed-model hours,
+multi-account bias, or adding a new provider.
 
 1. **Never extrapolate from a single tiny cold probe (`< 2%` consumed).**
    Single low-output turns sit inside reservation jitter and have skewed cache
