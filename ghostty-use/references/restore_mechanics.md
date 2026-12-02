@@ -1,15 +1,11 @@
 # Restore mechanics for session reopen and tab layout
 
-Earlier CLI/System Events probes: Ghostty 1.3.1 on macOS, 2026-10-04.
-Native startup input and stale-selection refusal were exercised in an isolated
-window on Ghostty 1.4.0.
-
 ## Current native observation boundary
 
 | Observed path | Observation and scope |
 |---|---|
 | `ghostty +new-window` CLI action | `+new-window is not supported on this platform` (verified) |
-| AppleScript tab dictionary | Ghostty 1.4.0 can create a tab in a named window with startup input for its configured shell. It exposes window and tab IDs, terminal TTYs, tab-level `name override`, `select tab` and `move_tab:<relative-offset>`. Join the TTYs to the selected session IDs for process, title and order verification. |
+| AppleScript tab dictionary | Ghostty 1.4.0 supports `new surface configuration from {...}` with `initial working directory` and `initial input` for the configured shell. `new tab in w` inserts to the right of the selected tab. `select tab` has no single-event atomic compare-and-select operation. The helper resolves the target tab, then rechecks the front window and selected tab immediately before selecting. Use window and tab IDs, terminal TTYs, tab-level `name override` and `move_tab:<relative-offset>` to restore and verify process bindings, titles and order. |
 | Kimi native AX observation | a later live probe exposed `AXTabGroup`, tab titles and selected `AXRadioButton` values; use these for observation, not as proof of a complete session-to-window map |
 | `AXUIElement` / `AXValue` readback & overflowed `AXTabGroup` | Ghostty `SurfaceView` backs `AXValue` with `cachedScreenContents` (`500 ms` TTL); reading `AXValue` within `500 ms` of synthetic or remote input can return stale pre-input text and trigger false-negative retries—wait `>500 ms` (e.g., `650 ms`) or cross-check `/dev/ttys*` `atime`. When native tabs overflow window width, `AXTabGroup` child indices shift as tabs scroll (and the visible button count can be smaller than total tabs); re-bind by tab title, window ID, or TTY/SID rather than reusing a prior round's numeric index. |
 | Kimi computer-use side-channel check of a snapshot | window titles carry `<task> | <project>`, matchable against each session's manifest cwd; tab titles carry no session id, so this proves recorded sessions are visibly real, never a per-ID map. Targetable-window listings can omit minimized/other-Space windows that the AX tree still names, and a window leaving the visible list says nothing about process liveness — re-run `check` after observing window changes instead of inferring loss (verified 2026-11-08: a window left the targetable list while every recorded session stayed present) |
@@ -51,7 +47,8 @@ script checks process presence, not Kimi availability or readable history.
    Stop opening tabs when a native creation is uncertain, the window or tab
    changes, or the legacy keystroke call fails. Stop further input on human
    takeover and reconcile read-only. Native process-only restores return to the
-   initiating tab after reconciliation if the last opened tab is still selected.
+   initiating tab after reconciliation if the restore window and last opened tab
+   are still selected.
 3. The helper skips already-live IDs and checks new launches in short batches
    before opening more tabs. Read the final `auto-check` against the full wanted
    set. For native creation it also checks that each ID runs on the returned TTY.

@@ -840,6 +840,8 @@ them instead of restating volatile protocol facts.
 For terminal snapshots, recovery, or finding restored tabs the user cannot see, start with
 the [`ghostty-use` decision tree](ghostty-use/SKILL.md#entry-decision-tree).
 
+To reopen explicit Antigravity conversation IDs with an optional shell alias, [reconstruct the recovery manifest](ghostty-use/SKILL.md#no-suitable-snapshot-reconstruct-the-recovery-manifest) using [ghostty_session.py](ghostty-use/scripts/ghostty_session.py) and [ghostty_windows.py](ghostty-use/scripts/ghostty_windows.py) as the executable authorities.
+
 For an authorized batch restore, follow [the restore protocol](ghostty-use/references/restore_mechanics.md#the-working-protocol)
 and check [history readiness](ghostty-use/references/restore_mechanics.md#verify-history-readiness-after-process-reconciliation)
 before reporting that the conversations are ready to read.
@@ -903,6 +905,11 @@ or recording, reviewing or withdrawing a forecast, load
 [forecast_log.py](tibo-reset-codex/scripts/forecast_log.py) as the executable
 authority for CLI and local journal layout. Keep detailed commands and changing
 account or forecast state out of this file.
+
+### Subscription Quota Calibration
+
+For Antigravity or Codex subscription dollar calibration and lockout forensics, enter [ai-quota-calibrator](ai-quota-calibrator/SKILL.md) and use [calibrate_quota.py](ai-quota-calibrator/scripts/calibrate_quota.py) as the executable authority.
+Use [window alignment](ai-quota-calibrator/references/methodology.md#7-window-alignment--mixed-model-hours) to distinguish a rolling-window opening from prior-window expiry or unlock.
 
 ### WeCom Send Boundary
 
