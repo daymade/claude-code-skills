@@ -326,6 +326,11 @@ python3 "$PEER_SKILL_ROOT/scripts/peer.py" coord commit --message-id '<prepared-
 确定未发送用 `not_sent`，结果不明用 `unknown`。accepted 只证明 transport 层。
 中断留下的 reserved/unknown 不自动重试，即使窗口已过；先在原通道读回精确消息，
 再用 commit 将结果核定为 accepted 或 not_sent。不删除宿主队列，不恢复其他会话。
+同一未变化请求已经 prepare 后，若原生 transport 不可用或拒绝，且能证明 transport
+未被调用，先将该 prepared id 记为 `not_sent` 后停止本轮协调；不要换新 id 对同一
+正文和窗口反复 prepare，也不改走脚本 transport。只有正文、目标或实际窗口发生真实
+变化时才重新评估新请求。共享 checkout 的 clean status 只说明当时没有文件差异，不是
+写窗口 ACK；未取得受影响写者的明确回执，不覆盖、切换或清理其工作树。
 不能将 `coord prepare` 的 body 再喂给脚本 send；脚本 send 自己准备并拒绝手写协调元数据。
 
 ## 收件、回信和关闭
