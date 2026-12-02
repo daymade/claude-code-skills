@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **ghostty-use** (v1.20.1 → v1.20.2). Document explicit Antigravity recovery, reconstruction exit codes, and the native tab selection checks during restore.
+- **ai-quota-calibrator** (v1.2.4 → v1.2.5). Link subscription calibration and lockout forensics to the procedure for distinguishing a new Antigravity rolling window from prior-window expiry or unlock.
+
 - **frontend-visual-qa** (v1.22.15 → v1.22.16). Verify that controls revealed inside a fixed-footer overlay are fully visible and keyboard reachable in a short viewport, with scrolling contained to the overlay.
 
 - **ghostty-use** (v1.20.0 → v1.20.1). Clarify restore permissions, tab-open receipts and retry steps in the recovery SOP.

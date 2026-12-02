@@ -89,8 +89,8 @@ python3 "<skill-dir>/scripts/calibrate_quota.py" --provider custom \
 ## Calibration Discipline (Mandatory Gates)
 
 Read [references/methodology.md](references/methodology.md) when interpreting
-lockout caps, soft lockouts, mixed-model hours, multi-account bias, or adding a
-new provider.
+lockout caps, soft lockouts, rolling-window opens, mixed-model hours,
+multi-account bias, or adding a new provider.
 
 1. **Never extrapolate from a single tiny cold probe (`< 2%` consumed).**
    Single low-output turns sit inside reservation jitter and have skewed cache
@@ -115,6 +115,8 @@ new provider.
      hard cap (`LOCKOUT_CAP`), distinct from unknown-timestamp `SATURATED`
      (`LOW`).
 4. **Align spend to exact window boundaries & bracket cache writes.**
+   Follow [window alignment](references/methodology.md#7-window-alignment--mixed-model-hours)
+   to distinguish an Antigravity rolling-window opening from prior-window expiry or unlock.
    Convert UTC `reset_time` into local time, subtract pure pre-window hours,
    surface mixed-hour boundaries transparently as `[min, upper]` in both JSON
    and Markdown, and report both base `tokscale` spend and 5-minute cache-write

@@ -216,9 +216,12 @@ filter this set by prefixes that each match a supplied `--agy-id` value.
 Claude and Antigravity tabs beyond the supplied IDs and snapshots remain undiscovered.
 
 The new manifest never changes `snapshots/latest.json` and refuses to overwrite an
-existing output. Exit 0 means the selected evidence was verified; exit 1 means the
-manifest lists rejected candidates requiring attention; exit 2 means invalid input
-or unavailable evidence. Dry-run output is JSON for inspection.
+existing output. Exit 0 means the selected evidence was verified. Exit 1 means
+the output includes rejected candidates, including a `--dry-run` in which all
+`--agy-id` rows are rejected. Exit 2 means invalid input, unavailable evidence,
+or zero verified sessions with `--out`. In the zero-session case, the command
+writes no file and still prints rejections to stderr. Dry-run output is JSON for
+inspection.
 
 ## What manual snapshot records per session
 
