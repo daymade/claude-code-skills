@@ -161,10 +161,12 @@ def public(path, state):
         "token_status", "verification_error") if key in state}
     running = active(path)
     result["worker_active"] = running
+    now = time.time()
     if state["outcome"] in PENDING and not running:
-        result["outcome"] = "expired" if time.time() >= state["deadline"] else "worker_lost"
-    if state["outcome"] in PENDING and time.time() < state["deadline"]:
+        result["outcome"] = "expired" if now >= state["deadline"] else "worker_lost"
+    if state["outcome"] in PENDING and now < state["deadline"]:
         result["verification_url"] = state["verification_url"]
+        result["remaining_seconds"] = max(0, int(state["deadline"] - now))
     result["business_read"] = "required_in_selected_domain_guide"
     if state.get("refresh_token_issued") is False:
         result["warning"] = "no_refresh_token_issued; future_login_may_be_required"
@@ -354,7 +356,10 @@ def main(argv=None):
                 if not args.owner:
                     raise FlowError("continuation_requires_session_owner")
                 fd = activity_lock(path)
-                if fd is not None:
+                if fd is None:
+                    if args.action == "retry":
+                        raise FlowError("previous_worker_still_active")
+                else:
                     try:
                         if args.action == "retry":
                             if not args.authorization_confirmed:
