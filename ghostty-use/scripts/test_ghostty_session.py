@@ -296,6 +296,11 @@ class RestoreCmdTest(unittest.TestCase):
         got = gs.restore_cmd(s)
         self.assertTrue(got.startswith("cd -- '/tmp/My Project' && "), got)
 
+    def test_non_string_saved_cwd_raises_recovery_error(self):
+        for cwd in (42, False, []):
+            with self.subTest(cwd=cwd), self.assertRaisesRegex(gs.RecoveryError, '^saved cwd must be a string$'):
+                gs.restore_cmd(dict(entry(), cwd=cwd), env_mapping={})
+
 
 class OnlySelectionTest(unittest.TestCase):
     """High-severity fix: --only accepts the truncated prefixes our own output
@@ -371,6 +376,9 @@ class RecoveryWorkflowTest(unittest.TestCase):
         legacy = mock.patch('ghostty_windows.supports_native_restore', return_value=False)
         self.supports_native_restore = legacy.start()
         self.addCleanup(legacy.stop)
+        front = mock.patch.object(gw, 'front_tab_id', return_value=None)
+        self.front_tab = front.start()
+        self.addCleanup(front.stop)
 
     def snapshot(self, sessions):
         path = Path(self.home) / "old.json"
@@ -414,7 +422,9 @@ class RecoveryWorkflowTest(unittest.TestCase):
 
     def test_native_batch_pauses_before_fifth_tab_when_tty_does_not_match(self):
         self.supports_native_restore.return_value = True
-        rows = [entry(f'abcd0000-0000-7000-8000-{i:012d}') for i in range(6)]
+        self.front_tab.return_value = 'initiating-tab'
+        rows = [dict(entry(f'abcd0000-0000-7000-8000-{i:012d}'), cwd=str(Path(self.home) / 'missing'))
+                for i in range(6)]
         receipts = [('window', f'tab-{i}', f'/dev/ttys{i:03d}') for i in range(4)]
         live = [dict(row, tty=f'ttys{i:03d}') for i, row in enumerate(rows[:4])]
         live[1]['tty'] = 'ttys099'
@@ -424,7 +434,8 @@ class RecoveryWorkflowTest(unittest.TestCase):
                 mock.patch.object(gs, '_paste_tab') as paste, redirect_stdout(output):
             self.assertEqual(gs.cmd_restore(self.args(snapshot=self.snapshot(rows))), 1)
         self.assertEqual(open_tab.call_count, 4)
-        self.assertEqual(open_tab.call_args.kwargs, {'window_id': 'window', 'selected_tab_id': 'tab-2'})
+        self.assertEqual(open_tab.call_args.kwargs, {'cwd': '', 'window_id': 'window', 'selected_tab_id': 'tab-2'})
+        self.front_tab.assert_called_once_with()
         paste.assert_not_called()
         log = output.getvalue()
         self.assertIn('batch check: 3/4 present', log)
@@ -442,11 +453,70 @@ class RecoveryWorkflowTest(unittest.TestCase):
                 redirect_stdout(output):
             self.assertEqual(gs.cmd_restore(self.args(snapshot=self.snapshot(rows))), 0)
         self.assertEqual(open_tab.call_count, 5)
+        self.assertEqual(open_tab.call_args_list[0].kwargs['selected_tab_id'], '')
+        self.front_tab.assert_called_once_with()
         self.assertIn('batch check: 4/4 present', output.getvalue())
         self.assertIn('auto-check: 5/5 present', output.getvalue())
+        self.assertNotIn('selection:', output.getvalue())
+
+    def test_native_process_restore_returns_and_verifies_after_reconciliation(self):
+        self.supports_native_restore.return_value = True
+        self.front_tab.side_effect = ['initiating-tab', 'initiating-tab']
+        cwd = Path(self.home) / 'project space'
+        cwd.mkdir()
+        first = dict(entry(S_CODEX), cwd=str(cwd))
+        second = dict(entry(S_HEALTHY), cwd=str(cwd / 'missing'), tty='ttys002')
+        rows = [first, second]
+        tracker = mock.Mock()
+        tracker.attach_mock(self.front_tab, 'front')
+        with mock.patch.object(gs, 'list_sessions', side_effect=[[], rows]) as observe, \
+                mock.patch.object(gw, 'open_restore_tab', side_effect=[
+                    ('window', 'first-tab', '/dev/ttys001'),
+                    ('window', 'second-tab', '/dev/ttys002')]) as open_tab, \
+                mock.patch.object(gw, 'select_tab', return_value={
+                    'selected': True, 'unchanged': False, 'reason': None}) as select, \
+                redirect_stdout(io.StringIO()) as output:
+            tracker.attach_mock(observe, 'observe')
+            tracker.attach_mock(open_tab, 'open')
+            tracker.attach_mock(select, 'select')
+            self.assertEqual(gs.cmd_restore(self.args(snapshot=self.snapshot(rows))), 0)
+        self.assertEqual(tracker.mock_calls, [
+            mock.call.observe(scope='all-cli'),
+            mock.call.front(),
+            mock.call.open(gs.restore_cmd(first), cwd=str(cwd), window_id='', selected_tab_id='initiating-tab'),
+            mock.call.open(gs.restore_cmd(second), cwd='', window_id='window', selected_tab_id='first-tab'),
+            mock.call.observe(scope='all-cli'),
+            mock.call.select('initiating-tab', expected_window_id='window', expected_selected_tab_id='second-tab'),
+            mock.call.front(),
+        ])
+        self.assertIn('selection: returned', output.getvalue())
+
+    def test_native_process_restore_selection_takeover_and_failures_are_reported(self):
+        self.supports_native_restore.return_value = True
+        row = entry()
+        cases = [
+            ([], {'selected': False, 'unchanged': True, 'reason': 'selection changed before focus return'},
+             'left-unchanged-after-external-selection'),
+            ([], {'selected': False, 'unchanged': False, 'reason': 'tab id not found'}, 'failed: tab id not found'),
+            (['other-tab'], {'selected': True, 'unchanged': False, 'reason': None}, 'failed: selection readback differs'),
+        ]
+        for front_ids, receipt, expected in cases:
+            with self.subTest(selection=expected):
+                self.front_tab.reset_mock()
+                self.front_tab.side_effect = ['initiating-tab', *front_ids]
+                with mock.patch.object(gs, 'list_sessions', side_effect=[[], [row]]), \
+                        mock.patch.object(gw, 'open_restore_tab', return_value=('window', 'opened-tab', '/dev/ttys001')), \
+                        mock.patch.object(gw, 'select_tab', return_value=receipt) as select, \
+                        redirect_stdout(io.StringIO()) as output:
+                    self.assertEqual(gs.cmd_restore(self.args(snapshot=self.snapshot([row]))), 0)
+                self.assertIn(f'selection: {expected}', output.getvalue())
+                self.assertEqual(self.front_tab.call_count, 1 + len(front_ids))
+                select.assert_called_once_with('initiating-tab', expected_window_id='window',
+                                               expected_selected_tab_id='opened-tab')
 
     def test_uncertain_native_open_stops_without_replaying_by_keyboard(self):
         self.supports_native_restore.return_value = True
+        self.front_tab.return_value = 'initiating-tab'
         rows = [entry(S_CODEX), entry(S_HEALTHY)]
         output = io.StringIO()
         with mock.patch.object(gs, 'list_sessions', return_value=[]), \
@@ -455,6 +525,7 @@ class RecoveryWorkflowTest(unittest.TestCase):
                 mock.patch.object(gs, '_paste_tab') as paste, redirect_stdout(output):
             self.assertEqual(gs.cmd_restore(self.args(snapshot=self.snapshot(rows))), 1)
         open_tab.assert_called_once()
+        self.front_tab.assert_called_once_with()
         paste.assert_not_called()
         self.assertIn('NATIVE OPEN UNCONFIRMED', output.getvalue())
 
@@ -497,7 +568,7 @@ class RecoveryWorkflowTest(unittest.TestCase):
                 mock.patch.object(gs, '_paste_tab', return_value=True) as paste, \
                 mock.patch('ghostty_windows.front_tab_id',
                            side_effect=['tab-' + S_HEALTHY[:8], 'tab-' + S_CODEX[:8]]), \
-                mock.patch('ghostty_windows.capture_window_structure', side_effect=[pending, returned]), \
+                mock.patch('ghostty_windows.capture_window_structure', side_effect=[pending, returned]) as capture, \
                 mock.patch('ghostty_windows.apply_tab_title_overrides',
                            return_value={'applied': 1, 'missing': [], 'ambiguous': [], 'error': None}), \
                 mock.patch('ghostty_windows.select_tab', return_value={'selected': True, 'reason': None}) as select, \
@@ -505,6 +576,7 @@ class RecoveryWorkflowTest(unittest.TestCase):
             self.assertEqual(gs.cmd_restore(self.args(snapshot=path)), 0)
         paste.assert_called_once()
         select.assert_called_once_with('tab-' + S_HEALTHY[:8])
+        self.assertEqual(capture.call_args_list, [mock.call(timeout=30), mock.call(timeout=30)])
 
     def test_recorded_tab_order_overrides_session_array_order(self):
         rows = [entry(S_CODEX), dict(entry(S_HEALTHY), tty='ttys002'),
@@ -967,6 +1039,258 @@ class RecoveryWorkflowTest(unittest.TestCase):
         result = json.loads(output.getvalue())
         self.assertEqual(len(result["sessions"]), 1)
         self.assertEqual(result["discovery"]["rejected"][0]["sid"], S_CODEX)
+
+
+class AgyReconstructionTest(unittest.TestCase):
+    def setUp(self):
+        stack = ExitStack()
+        self.addCleanup(stack.close)
+        self.home = Path(stack.enter_context(tempfile.TemporaryDirectory(prefix='ghostty-agy-reconstruct-')))
+        self.app_dir = self.home / 'agy store #1'
+        self.app_dir.mkdir()
+        self.db_path = self.app_dir / 'conversation_summaries.db'
+        self.latest = self.home / 'snapshots' / 'latest.json'
+        stack.enter_context(mock.patch.multiple(
+            gs, HOME=str(self.home), SNAP_DIR=str(self.latest.parent),
+            AGY_APP_DATA_DIR_OVERRIDE=str(self.app_dir), HISTORY_READER=None, CODEX_HOME_OVERRIDE=None,
+        ))
+
+    def make_db(self, *rows):
+        with sqlite3.connect(self.db_path) as conn:
+            conn.execute('CREATE TABLE conversation_summaries ('
+                         'conversation_id TEXT PRIMARY KEY, title TEXT, workspace_uris TEXT, '
+                         'last_modified_time TEXT, nesting_depth INTEGER, parent_conversation_id TEXT)')
+            conn.executemany('INSERT INTO conversation_summaries VALUES (?, ?, ?, ?, ?, ?)', rows)
+        conn.close()
+
+    def reconstruct(self, *args, expected=0):
+        with redirect_stdout(io.StringIO()) as out, redirect_stderr(io.StringIO()) as err:
+            self.assertEqual(gs.main(['reconstruct', *args]), expected, err.getvalue())
+        return out.getvalue(), err.getvalue()
+
+    def test_agy_only_preserves_order_and_uses_read_only_index_and_first_local_directory(self):
+        cwd = self.home / "Workspace's café"
+        cwd.mkdir()
+        file = self.home / 'file'
+        file.touch()
+        later = self.home / 'alternate'
+        later.mkdir()
+        uris = [None, 'file://[', 'file:relative', f'https://example.invalid{later}',
+                later.as_uri().replace('file://', 'file://example.invalid'), file.as_uri(),
+                (self.home / 'missing').as_uri(), cwd.as_uri().replace('file://', 'file://localhost'),
+                later.as_uri()]
+        self.make_db((S_HEALTHY, 'Fixture workspace', json.dumps(uris), iso(1), 0, None),
+                     (S_PROSE, None, '[]', iso(72), 0, ''))
+        self.latest.parent.mkdir()
+        self.latest.write_text('unused latest snapshot')
+        before = self.db_path.read_bytes()
+        with mock.patch.object(gs, 'history_reader') as reader, \
+                mock.patch.object(gs.subprocess, 'run') as run, \
+                mock.patch.object(gs.sqlite3, 'connect', wraps=sqlite3.connect) as connect:
+            out, _ = self.reconstruct('--agy-id', S_PROSE, S_HEALTHY, '--agy-id', S_PROSE, '--dry-run')
+        reader.assert_not_called()
+        run.assert_not_called()
+        connect.assert_called_once_with(f'{self.db_path.resolve().as_uri()}?mode=ro', uri=True)
+        doc = json.loads(out)
+        self.assertIsNone(doc['source_snapshot'])
+        self.assertIn('Codex discovery skipped', doc['coverage'])
+        self.assertIn('resolved 2/2 explicit agy IDs', doc['coverage'])
+        self.assertIn('Claude discovery unknown', doc['coverage'])
+        fallback, workspace = doc['sessions']
+        self.assertEqual(fallback, dict(tool='agy', sid=S_PROSE, cwd=str(self.home), tty='unknown',
+                                        profile='direct', cmdline=f'agy --conversation={S_PROSE}',
+                                        membership='explicit-agy-id', title='', last_interaction=iso(72),
+                                        status='stale', error='ok', workspace_fallback=True))
+        self.assertEqual(workspace, dict(tool='agy', sid=S_HEALTHY, cwd=str(cwd), tty='unknown',
+                                         profile='direct', cmdline=f'agy --conversation={S_HEALTHY}',
+                                         membership='explicit-agy-id', title='Fixture workspace',
+                                         last_interaction=iso(1), status='active', error='ok'))
+        self.assertEqual(gs.restore_cmd(workspace), f'cd -- {shlex.quote(str(cwd))} && agy --conversation={S_HEALTHY}')
+        self.assertEqual(self.db_path.read_bytes(), before)
+        self.assertEqual(self.latest.read_text(), 'unused latest snapshot')
+
+    def test_alias_is_replayed_and_expanded_agy_process_satisfies_check_and_reconcile(self):
+        self.make_db((S_HEALTHY, '', None, None, 0, ''))
+        target = self.home / 'new.json'
+        with mock.patch.object(gs, 'history_reader', side_effect=AssertionError('unexpected Codex reader')):
+            self.reconstruct('--agy-id', S_HEALTHY, '--agy-cmd', 'a', '--out', str(target))
+        doc = gs.load_snapshot(str(target))
+        row, = doc['sessions']
+        self.assertEqual(row['cmdline'], f'agy --conversation={S_HEALTHY}')
+        self.assertEqual(gs.restore_cmd(row), f'cd -- {shlex.quote(str(self.home))} && a --conversation={S_HEALTHY}')
+
+        def process_probe(args, deadline, counters):
+            if args[0] == '/bin/ps':
+                return f'101 1 ttys021 /opt/example/agy --conversation={S_HEALTHY}\n'
+            self.assertEqual(args[0], '/usr/sbin/lsof')
+            return f'p101\nn{self.home}\n'
+
+        with mock.patch('ghostty_watch.run_bounded', side_effect=process_probe), redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(gs.main(['check', '--snapshot', str(target), '--strict']), 0)
+            self.assertEqual(gs.reconcile([row], 0, expected_ttys={S_HEALTHY: 'ttys021'}), [])
+        self.assertIn('PRESENT ttys021', out.getvalue())
+        before = target.read_bytes()
+        self.reconstruct('--agy-id', S_HEALTHY, '--out', str(target), expected=2)
+        self.reconstruct('--agy-id', S_HEALTHY, '--out', str(self.latest), expected=2)
+        self.assertEqual(target.read_bytes(), before)
+        self.assertFalse(self.latest.exists())
+
+    def test_reports_missing_workspace_and_unparseable_timestamp(self):
+        self.make_db((S_HEALTHY, '', json.dumps([(self.home / 'missing').as_uri()]), 'invalid', 0, ''),
+                     (S_PROSE, '', 'not JSON', None, 0, ''),
+                     (S_CODEX, '', '{}', None, 0, ''))
+        out, _ = self.reconstruct('--agy-id', S_HEALTHY, S_PROSE, S_CODEX, '--dry-run')
+        rows = json.loads(out)['sessions']
+        self.assertEqual(len(rows), 3)
+        for row in rows:
+            self.assertEqual(row['cwd'], str(self.home))
+            self.assertIs(row['workspace_fallback'], True)
+            self.assertEqual(row['status'], 'unknown')
+            self.assertIsNone(row['last_interaction'])
+
+    def test_rejects_unknown_and_child_ids_even_when_no_rows_can_be_restored(self):
+        self.make_db((S_HEALTHY, '', None, None, 0, ''),
+                     (S_DEAD, '', None, None, 1, ''),
+                     (S_PROSE, '', None, None, 0, S_HEALTHY))
+        out, err = self.reconstruct('--agy-id', S_DEAD, S_CODEX, S_PROSE, S_CODEX, '--dry-run', expected=1)
+        doc = json.loads(out)
+        self.assertEqual(doc['sessions'], [])
+        self.assertIn('resolved 0/3 explicit agy IDs', doc['coverage'])
+        rejected = doc['discovery']['rejected']
+        self.assertEqual([row['sid'] for row in rejected], [S_DEAD, S_CODEX, S_PROSE])
+        self.assertIn('not top-level', rejected[0]['reason'])
+        self.assertIn('not found', rejected[1]['reason'])
+        self.assertIn('not top-level', rejected[2]['reason'])
+        for row in rejected:
+            self.assertIn(f"unverified candidate {row['sid']}: {row['reason']}", err)
+
+    def test_all_rejected_ids_report_reasons_without_writing_manifest(self):
+        self.make_db((S_DEAD, '', None, None, 1, S_HEALTHY))
+        target = self.home / 'new-output' / 'recovery.json'
+        out, err = self.reconstruct('--agy-id', S_DEAD, S_CODEX, '--out', str(target), expected=2)
+        self.assertEqual(out, '')
+        self.assertEqual(err.splitlines(), [
+            f'unverified candidate {S_DEAD}: Antigravity conversation is not top-level',
+            f'unverified candidate {S_CODEX}: Antigravity conversation ID not found in summary index',
+            'ERROR: no verified recovery sessions selected; latest snapshot untouched',
+        ])
+        self.assertFalse(target.exists())
+        self.assertFalse(target.parent.exists())
+
+    def test_only_matching_no_verified_ids_reports_rejections_before_selection_error(self):
+        self.make_db((S_DEAD, '', None, None, 1, S_HEALTHY))
+        make_index(self.home, [])
+        target = self.home / 'recovery.json'
+        out, err = self.reconstruct('--agy-id', S_DEAD, S_CODEX, '--only', S_HEALTHY[:8],
+                                    '--out', str(target), expected=2)
+        self.assertEqual(out, '')
+        self.assertEqual(err.splitlines(), [
+            f'unverified candidate {S_DEAD}: Antigravity conversation is not top-level',
+            f'unverified candidate {S_CODEX}: Antigravity conversation ID not found in summary index',
+            f'ERROR: --only {S_HEALTHY[:8]!r} matched 0 sessions; use an unambiguous ID',
+        ])
+        self.assertFalse(target.exists())
+
+    def test_only_explicit_agy_child_reports_sqlite_rejection_without_codex_reader(self):
+        self.make_db((S_DEAD, '', None, None, 1, S_HEALTHY))
+        target = self.home / 'new-output' / 'recovery.json'
+        with mock.patch.object(gs, 'history_reader', side_effect=gs.RecoveryError('reader unavailable')) as reader:
+            out, err = self.reconstruct('--agy-id', S_DEAD, '--only', S_DEAD, '--out', str(target), expected=2)
+        reader.assert_not_called()
+        self.assertEqual(out, '')
+        self.assertEqual(err.splitlines(), [
+            f'unverified candidate {S_DEAD}: Antigravity conversation is not top-level',
+            f'ERROR: --only {S_DEAD!r} matched 0 sessions; use an unambiguous ID',
+        ])
+        self.assertFalse(target.exists())
+        self.assertFalse(target.parent.exists())
+
+    def test_only_filters_explicit_agy_prefix_without_codex_reader(self):
+        self.make_db((S_HEALTHY, '', None, None, 0, ''), (S_PROSE, '', None, None, 0, ''))
+        target = self.home / 'recovery.json'
+        with mock.patch.object(gs, 'history_reader', side_effect=gs.RecoveryError('reader unavailable')) as reader:
+            _, err = self.reconstruct('--agy-id', S_HEALTHY, S_PROSE, '--only', S_PROSE[:8], '--out', str(target))
+        reader.assert_not_called()
+        self.assertEqual(err, '')
+        doc = gs.load_snapshot(str(target))
+        self.assertIn('Codex discovery skipped', doc['coverage'])
+        self.assertEqual([row['sid'] for row in doc['sessions']], [S_PROSE])
+
+    def test_missing_and_unreadable_db_fail_agy_only_without_creating_output_or_db(self):
+        target = self.home / 'unused.json'
+        for data, reason in ((None, 'missing summary database'), (b'not SQLite', 'file is not a database')):
+            with self.subTest(reason=reason):
+                if data is not None:
+                    self.db_path.write_bytes(data)
+                out, err = self.reconstruct('--agy-id', S_HEALTHY, '--out', str(target), expected=2)
+                self.assertEqual(out, '')
+                self.assertIn('conversation_summaries.db unavailable', err)
+                self.assertIn(reason, err)
+                self.assertFalse(target.exists())
+                self.assertEqual(self.db_path.exists(), data is not None)
+
+    def test_merges_snapshot_and_real_codex_index_and_filters_combined_rows(self):
+        self.make_db((S_HEALTHY, 'Current summary', None, iso(1), 0, ''),
+                     (S_PROSE, 'First in explicit order', None, None, 0, ''))
+        source = self.home / 'snapshot.json'
+        source.write_text(json.dumps({'sessions': [dict(entry(S_HEALTHY), tool='agy'), entry(S_DEAD)]}))
+        path = make_codex_file(self.home, S_CODEX, [
+            {'type': 'session_meta', 'payload': {'id': S_CODEX, 'source': 'cli'}}, {'timestamp': iso(1)}])
+        make_index(self.home, [(S_CODEX, path), (S_PROSE, str(self.home / 'missing.jsonl'))])
+        selectors = ['--snapshot', str(source), '--agy-id', S_PROSE, S_HEALTHY, '--agy-cmd', 'a', '--dry-run']
+        out, _ = self.reconstruct(*selectors)
+        doc = json.loads(out)
+        self.assertEqual([(s['sid'], s['membership']) for s in doc['sessions']], [
+            (S_DEAD, 'past-snapshot'), (S_CODEX, 'indexed-terminal-candidate'),
+            (S_PROSE, 'explicit-agy-id'), (S_HEALTHY, 'explicit-agy-id')])
+        self.assertIn(' && a --conversation=', gs.restore_cmd(doc['sessions'][-1]))
+        self.assertIn('bounded indexed Codex terminal discovery ran', doc['coverage'])
+        out, _ = self.reconstruct(*selectors, '--only', S_HEALTHY[:8], S_CODEX[:8])
+        self.assertEqual([s['sid'] for s in json.loads(out)['sessions']], [S_CODEX, S_HEALTHY])
+
+    def test_explicit_codex_selectors_invoke_reader(self):
+        source = self.home / 'snapshot.json'
+        source.write_text('{"sessions": []}')
+        selectors = [('--snapshot', str(source)), ('--since', '2026-01-01'), ('--only', S_CODEX),
+                     ('--terminal-source', 'cli'), ('--terminal-originator', 'codex-tui'),
+                     ('--history-reader', '/fixture/history-reader'), ('--codex-home', '/fixture/codex')]
+        for selector in selectors:
+            with self.subTest(selector=selector), mock.patch.object(
+                    gs, 'history_reader', side_effect=gs.RecoveryError('synthetic reader unavailable')) as reader:
+                _, err = self.reconstruct('--agy-id', S_HEALTHY, '--dry-run', *selector, expected=2)
+                self.assertIn('synthetic reader unavailable', err)
+                reader.assert_called_once_with()
+
+    def test_mixed_discovery_records_unavailable_agy_index_without_replaying_requested_saved_id(self):
+        source = self.home / 'snapshot.json'
+        source.write_text(json.dumps({'sessions': [dict(entry(S_HEALTHY), tool='agy'), entry(S_DEAD)]}))
+        make_index(self.home, [])
+        out, err = self.reconstruct('--snapshot', str(source), '--agy-id', S_HEALTHY, '--dry-run', expected=1)
+        doc = json.loads(out)
+        self.assertEqual([s['sid'] for s in doc['sessions']], [S_DEAD])
+        self.assertIn('explicit agy resolution unavailable', doc['coverage'])
+        self.assertEqual(doc['discovery']['rejected'][0]['sid'], S_HEALTHY)
+        self.assertIn('conversation_summaries.db unavailable', err)
+
+    def test_command_requires_ids_even_when_explicitly_set_to_default(self):
+        with mock.patch.object(gs, 'history_reader') as reader:
+            for cmd in ('a', 'agy'):
+                _, err = self.reconstruct('--agy-cmd', cmd, '--dry-run', expected=2)
+                self.assertIn('--agy-cmd requires --agy-id', err)
+        reader.assert_not_called()
+
+    def test_rejects_unsafe_command_values_and_invalid_ids_before_reading_evidence(self):
+        with mock.patch.object(gs, '_resolve_agy_sessions') as resolve:
+            for cmd in ('a;echo', 'a && b', 'a b', "'a'", 'a"', 'a\n', 'a\r', 'a\t', 'a\x00',
+                        '$(a)', '`a`', 'a|b', 'a>b', 'a*', 'a\\b'):
+                with self.subTest(cmd=cmd), redirect_stderr(io.StringIO()) as err:
+                    with self.assertRaises(SystemExit) as failed:
+                        gs.main(['reconstruct', '--agy-id', S_HEALTHY, '--agy-cmd', cmd, '--agy-cmd', 'a', '--dry-run'])
+                    self.assertEqual(failed.exception.code, 2)
+                    self.assertIn('safe single command token', err.getvalue())
+            _, err = self.reconstruct('--agy-id', S_HEALTHY[:8], '--dry-run', expected=2)
+            self.assertIn('--agy-id requires a full UUID', err)
+        resolve.assert_not_called()
 
 
 class TranscriptAnchorTest(unittest.TestCase):

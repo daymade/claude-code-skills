@@ -99,8 +99,12 @@ candidate.
    After a remote-client restart,
    [correlate the interrupted set and exclude live IDs](https://github.com/daymade/claude-code-skills/blob/main/daymade-claude-code/read-codex-history/references/terminal-session-recovery.md#correlate-the-interrupted-set)
    before freezing the restore manifest.
-7. Once the user selects the wanted IDs, freeze that exact set with the existing
-   `reconstruct --only ... --out ...` route and carry the same manifest through
-   preview, restore and reconciliation. Keep the original snapshot unchanged.
+7. Freeze selected snapshot and Codex rows with `reconstruct --only ... --out ...`.
+   For explicit Antigravity (`agy`) conversation IDs, including full UUIDs absent
+   from the snapshot, use `reconstruct --agy-id <uuid>... [--agy-cmd <alias>] --out ...`.
+   Pass the requested shell alias with `--agy-cmd`, for example `--agy-cmd a`.
+   For a mixed set, pass `--agy-id` alongside `--only` and include the chosen
+   Antigravity IDs in the filter. Carry the same manifest through preview,
+   restore and reconciliation. Keep the original snapshot unchanged.
    Do not automatically discard waiting or older sessions when no time filter was
    requested. Stop selection when the requested set and coverage gaps are clear.
