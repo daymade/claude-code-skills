@@ -296,6 +296,11 @@ class RestoreCmdTest(unittest.TestCase):
         got = gs.restore_cmd(s)
         self.assertTrue(got.startswith("cd -- '/tmp/My Project' && "), got)
 
+    def test_non_string_saved_cwd_raises_recovery_error(self):
+        for cwd in (42, False, []):
+            with self.subTest(cwd=cwd), self.assertRaisesRegex(gs.RecoveryError, '^saved cwd must be a string$'):
+                gs.restore_cmd(dict(entry(), cwd=cwd), env_mapping={})
+
 
 class OnlySelectionTest(unittest.TestCase):
     """High-severity fix: --only accepts the truncated prefixes our own output
@@ -456,7 +461,7 @@ class RecoveryWorkflowTest(unittest.TestCase):
 
     def test_native_process_restore_returns_and_verifies_after_reconciliation(self):
         self.supports_native_restore.return_value = True
-        self.front_tab.side_effect = ['initiating-tab', 'second-tab', 'initiating-tab']
+        self.front_tab.side_effect = ['initiating-tab', 'initiating-tab']
         cwd = Path(self.home) / 'project space'
         cwd.mkdir()
         first = dict(entry(S_CODEX), cwd=str(cwd))
@@ -468,7 +473,8 @@ class RecoveryWorkflowTest(unittest.TestCase):
                 mock.patch.object(gw, 'open_restore_tab', side_effect=[
                     ('window', 'first-tab', '/dev/ttys001'),
                     ('window', 'second-tab', '/dev/ttys002')]) as open_tab, \
-                mock.patch.object(gw, 'select_tab', return_value={'selected': True, 'reason': None}) as select, \
+                mock.patch.object(gw, 'select_tab', return_value={
+                    'selected': True, 'unchanged': False, 'reason': None}) as select, \
                 redirect_stdout(io.StringIO()) as output:
             tracker.attach_mock(observe, 'observe')
             tracker.attach_mock(open_tab, 'open')
@@ -480,8 +486,7 @@ class RecoveryWorkflowTest(unittest.TestCase):
             mock.call.open(gs.restore_cmd(first), cwd=str(cwd), window_id='', selected_tab_id='initiating-tab'),
             mock.call.open(gs.restore_cmd(second), cwd='', window_id='window', selected_tab_id='first-tab'),
             mock.call.observe(scope='all-cli'),
-            mock.call.front(),
-            mock.call.select('initiating-tab'),
+            mock.call.select('initiating-tab', expected_window_id='window', expected_selected_tab_id='second-tab'),
             mock.call.front(),
         ])
         self.assertIn('selection: returned', output.getvalue())
@@ -490,10 +495,10 @@ class RecoveryWorkflowTest(unittest.TestCase):
         self.supports_native_restore.return_value = True
         row = entry()
         cases = [
-            (['user-tab'], None, 'left-unchanged-after-external-selection'),
-            ([None], None, 'failed: current selection capture unavailable'),
-            (['opened-tab'], {'selected': False, 'reason': 'tab id not found'}, 'failed: tab id not found'),
-            (['opened-tab', 'other-tab'], {'selected': True, 'reason': None}, 'failed: selection readback differs'),
+            ([], {'selected': False, 'unchanged': True, 'reason': 'selection changed before focus return'},
+             'left-unchanged-after-external-selection'),
+            ([], {'selected': False, 'unchanged': False, 'reason': 'tab id not found'}, 'failed: tab id not found'),
+            (['other-tab'], {'selected': True, 'unchanged': False, 'reason': None}, 'failed: selection readback differs'),
         ]
         for front_ids, receipt, expected in cases:
             with self.subTest(selection=expected):
@@ -506,10 +511,8 @@ class RecoveryWorkflowTest(unittest.TestCase):
                     self.assertEqual(gs.cmd_restore(self.args(snapshot=self.snapshot([row]))), 0)
                 self.assertIn(f'selection: {expected}', output.getvalue())
                 self.assertEqual(self.front_tab.call_count, 1 + len(front_ids))
-                if receipt is None:
-                    select.assert_not_called()
-                else:
-                    select.assert_called_once_with('initiating-tab')
+                select.assert_called_once_with('initiating-tab', expected_window_id='window',
+                                               expected_selected_tab_id='opened-tab')
 
     def test_uncertain_native_open_stops_without_replaying_by_keyboard(self):
         self.supports_native_restore.return_value = True
@@ -1173,6 +1176,20 @@ class AgyReconstructionTest(unittest.TestCase):
         ])
         self.assertFalse(target.exists())
         self.assertFalse(target.parent.exists())
+
+    def test_only_matching_no_verified_ids_reports_rejections_before_selection_error(self):
+        self.make_db((S_DEAD, '', None, None, 1, S_HEALTHY))
+        make_index(self.home, [])
+        target = self.home / 'recovery.json'
+        out, err = self.reconstruct('--agy-id', S_DEAD, S_CODEX, '--only', S_DEAD[:8],
+                                    '--out', str(target), expected=2)
+        self.assertEqual(out, '')
+        self.assertEqual(err.splitlines(), [
+            f'unverified candidate {S_DEAD}: Antigravity conversation is not top-level',
+            f'unverified candidate {S_CODEX}: Antigravity conversation ID not found in summary index',
+            f'ERROR: --only {S_DEAD[:8]!r} matched 0 sessions; use an unambiguous ID',
+        ])
+        self.assertFalse(target.exists())
 
     def test_missing_and_unreadable_db_fail_agy_only_without_creating_output_or_db(self):
         target = self.home / 'unused.json'

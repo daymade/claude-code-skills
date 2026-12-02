@@ -153,6 +153,46 @@ class NativeRestoreTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, reason):
                     gw.open_restore_tab('agy', cwd='/fixture/project', window_id='win-1')
 
+    def test_native_focus_return_guards_window_and_tab_in_one_invocation(self):
+        completed = subprocess.CompletedProcess([], 0, stdout='changed\n', stderr='')
+        with mock.patch.object(gw.subprocess, 'run', return_value=completed) as run:
+            result = gw.select_tab('initiating-tab', expected_window_id='win-1',
+                                   expected_selected_tab_id='restored-tab')
+        self.assertEqual(result, {'selected': False, 'unchanged': True,
+                                  'reason': 'selection changed before focus return'})
+        run.assert_called_once_with(
+            [gw.OSASCRIPT, '-e', gw._SELECT_TAB_APPLESCRIPT, '--', 'initiating-tab', 'win-1', 'restored-tab'],
+            capture_output=True, text=True, timeout=15,
+        )
+        script = gw._SELECT_TAB_APPLESCRIPT
+        self.assertEqual(script.count('tell application "Ghostty"'), 1)
+        guards = ('if (count of windows) is 0 then return "changed"',
+                  'if (id of checkedWindow) is not expectedWindow then return "changed"',
+                  'if (id of selected tab of checkedWindow) is not expectedTab then return "changed"')
+        for guard in guards:
+            self.assertLess(script.index('tell application "Ghostty"'), script.index(guard))
+            self.assertLess(script.index(guard), script.index('select tab t'))
+        self.assertIn('set checkedWindow to front window', script)
+        self.assertIn('set searchWindows to {checkedWindow}', script)
+        self.assertIn('set searchWindows to windows', script)
+
+    def test_native_select_tab_preserves_unguarded_calls_and_legacy_receipts(self):
+        for status, selected in (('selected', True), ('true', True), ('missing', False), ('false', False)):
+            with self.subTest(status=status), mock.patch.object(
+                    gw.subprocess, 'run', return_value=subprocess.CompletedProcess([], 0, status + '\n', '')) as run:
+                result = gw.select_tab('target-tab', 5)
+                self.assertEqual(result, {'selected': selected, 'unchanged': False,
+                                          'reason': None if selected else 'tab id not found'})
+                self.assertEqual(run.call_args.args[0][3:], ['--', 'target-tab', '', ''])
+                self.assertEqual(run.call_args.kwargs['timeout'], 5)
+
+    def test_native_focus_return_reports_transport_failure_as_failure(self):
+        denied = subprocess.CompletedProcess([], 1, stdout='', stderr='automation denied')
+        for process_result, reason in ((denied, 'automation denied'), (OSError('unavailable'), 'osascript failed: unavailable')):
+            with self.subTest(reason=reason), mock.patch.object(gw.subprocess, 'run', side_effect=[process_result]):
+                result = gw.select_tab('target-tab', expected_selected_tab_id='restored-tab')
+                self.assertEqual(result, {'selected': False, 'unchanged': False, 'reason': reason})
+
 
 class LayoutProjectionTests(unittest.TestCase):
     def test_projection_ignores_ephemeral_metadata_but_detects_title_and_order(self):

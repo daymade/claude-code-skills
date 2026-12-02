@@ -1097,6 +1097,11 @@ def _resolve_agy_sessions(ids, command):
     return sessions, rejected
 
 
+def _report_rejected_candidates(rejected):
+    for row in rejected:
+        print(f"unverified candidate {row['sid']}: {row['reason']}", file=sys.stderr)
+
+
 def cmd_reconstruct(args):
     """Combine past membership, bounded Codex candidates and explicit Antigravity IDs."""
     agy_ids = dict.fromkeys(args.agy_id)
@@ -1139,7 +1144,11 @@ def cmd_reconstruct(args):
     else:
         coverage.append("explicit agy IDs not requested")
 
-    sessions = select_sessions(sessions, args.only)
+    try:
+        sessions = select_sessions(sessions, args.only)
+    except RecoveryError:
+        _report_rejected_candidates(rejected)
+        raise
     rebuilt = {"captured_at": datetime.now().isoformat(timespec="seconds"),
                "kind": "reconstructed-manifest", "active_hours_threshold": ACTIVE_HOURS,
                "coverage": ", ".join([*coverage, "Claude discovery unknown"]),
@@ -1164,8 +1173,7 @@ def cmd_reconstruct(args):
         with target.open("x") as fh:
             json.dump(rebuilt, fh, ensure_ascii=False, indent=2)
         print(f"reconstructed {len(sessions)} sessions -> {target}; latest snapshot untouched")
-    for row in rejected:
-        print(f"unverified candidate {row['sid']}: {row['reason']}", file=sys.stderr)
+    _report_rejected_candidates(rejected)
     if not sessions and not preview_rejections:
         raise RecoveryError("no verified recovery sessions selected; latest snapshot untouched")
     return 1 if rejected else 0
@@ -1196,6 +1204,9 @@ def cmd_check(args):
 
 def restore_cmd(s, *, env_mapping=None, ordinary_tab=False):
     """Quote captured argv and paths; preserve flags and user-local profile prefix."""
+    cwd = s.get("cwd")
+    if cwd is not None and not isinstance(cwd, str):
+        raise RecoveryError("saved cwd must be a string")
     if "restore_command" in s:
         if ordinary_tab:
             raise RecoveryError("targeted migration requires captured argv")
@@ -1288,8 +1299,7 @@ def restore_cmd(s, *, env_mapping=None, ordinary_tab=False):
         command = [executable] + flags + [f"--conversation={s['sid']}"]
     else:
         command = [executable] + flags + ["-r", s["sid"]]
-    cwd = s.get("cwd") or HOME
-    return f"cd -- {shlex.quote(cwd)} && {_profile_env_prefix(s, env_mapping)}{shlex.join(command)}"
+    return f"cd -- {shlex.quote(cwd or HOME)} && {_profile_env_prefix(s, env_mapping)}{shlex.join(command)}"
 
 
 def _profile_env_prefix(s, mapping=None):
@@ -1512,19 +1522,15 @@ def cmd_restore(args):
         if layout_failed and not still_missing:
             print("Layout remains incomplete; rerun this same restore invocation to retry without reopening present IDs.")
     elif native and initiating_tab_id and not still_missing and not halted and not batch_wait_exhausted:
-        current_tab_id = front_tab_id()
-        if current_tab_id is None:
-            selection = "failed: current selection capture unavailable"
-        elif current_tab_id != tab_id:
+        selected = select_tab(initiating_tab_id, expected_window_id=window_id, expected_selected_tab_id=tab_id)
+        if selected.get("unchanged"):
             selection = "left-unchanged-after-external-selection"
+        elif not selected["selected"]:
+            selection = "failed: " + selected["reason"]
+        elif front_tab_id() != initiating_tab_id:
+            selection = "failed: selection readback differs"
         else:
-            selected = select_tab(initiating_tab_id)
-            if not selected["selected"]:
-                selection = "failed: " + selected["reason"]
-            elif front_tab_id() != initiating_tab_id:
-                selection = "failed: selection readback differs"
-            else:
-                selection = "returned"
+            selection = "returned"
         print(f"selection: {selection}")
     for s in still_missing:
         print(f"  NOT OBSERVED {s['sid']} -> if still wanted: {commands[s['sid']]}")

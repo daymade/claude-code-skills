@@ -67,6 +67,7 @@ Record the original terminal owner separately from the destination layout.
 | "Was anything lost?" / suspicion after restore | `check`; when coverage is partial, follow [candidate selection](references/session_liveness.md#select-recovery-candidates-by-a-time-window) before claiming the set is complete |
 | Snapshot looks too large, or "which sessions were active after <time>?" | Follow [time-window selection](references/session_liveness.md#select-recovery-candidates-by-a-time-window) before choosing a restore set |
 | One specific session to bring back | `restore --only <id-prefix>` |
+| Reopen explicit Antigravity conversation IDs with or without a snapshot, using a custom shell alias if requested | [Reconstruct a manifest](#no-suitable-snapshot-reconstruct-the-recovery-manifest) with `reconstruct --agy-id <uuid>... [--agy-cmd <alias>] --out <manifest.json>` |
 | Compact specific Claude Code sessions in the background (批量压缩 Ghostty 会话) | Follow [targeted input](references/targeted-input.md) to discover sessions, preview and freeze the chosen targets, then run `compact --from-plan` |
 | Minions `native_runtime` session or managed account-adoption error | Follow [account-owner selection](references/codex-account-switch.md#choose-the-account-owner-first) |
 | An existing Account Manager selects a legacy Ghostty terminal through its configured bridge | Follow [the legacy terminal port](references/account-manager-terminal-port.md); retain that caller's original operation |

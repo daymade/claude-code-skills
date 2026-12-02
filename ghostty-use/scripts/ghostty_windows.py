@@ -500,25 +500,55 @@ def apply_recorded_tab_order(windows, order, timeout=15):
     return result
 
 
-def select_tab(tab_id, timeout=15):
-    """Select an existing native tab ID without synthesizing keyboard input."""
-    script = ("tell application \"Ghostty\"\n"
-              "  repeat with w in windows\n"
-              "    repeat with t in tabs of w\n"
-              f"      if id of t is {_applescript_quote(tab_id)} then\n"
-              "        select tab t\n"
-              "        return true\n"
-              "      end if\n"
-              "    end repeat\n"
-              "  end repeat\n"
-              "end tell\n"
-              "return false")
+_SELECT_TAB_APPLESCRIPT = """
+on run argv
+  set targetTab to item 1 of argv
+  set expectedWindow to item 2 of argv
+  set expectedTab to item 3 of argv
+  tell application "Ghostty"
+    if expectedWindow is not "" or expectedTab is not "" then
+      if (count of windows) is 0 then return "changed"
+      set checkedWindow to front window
+      if expectedWindow is not "" then
+        if (id of checkedWindow) is not expectedWindow then return "changed"
+      end if
+      if expectedTab is not "" then
+        if (id of selected tab of checkedWindow) is not expectedTab then return "changed"
+      end if
+    end if
+    if expectedWindow is not "" then
+      set searchWindows to {checkedWindow}
+    else
+      set searchWindows to windows
+    end if
+    repeat with w in searchWindows
+      repeat with t in tabs of w
+        if id of t is targetTab then
+          select tab t
+          return "selected"
+        end if
+      end repeat
+    end repeat
+  end tell
+  return "missing"
+end run
+"""
+
+
+def select_tab(tab_id, timeout=15, *, expected_window_id="", expected_selected_tab_id=""):
+    """Select a tab by ID, optionally binding the action to the current selection."""
+    argv = [OSASCRIPT, "-e", _SELECT_TAB_APPLESCRIPT, "--", tab_id,
+            expected_window_id, expected_selected_tab_id]
     try:
-        completed = subprocess.run([OSASCRIPT, "-e", script], capture_output=True,
-                                   text=True, timeout=timeout)
+        completed = subprocess.run(argv, capture_output=True, text=True, timeout=timeout)
     except (OSError, subprocess.SubprocessError, UnicodeDecodeError) as error:
-        return {"selected": False, "reason": f"osascript failed: {error}"}
+        return {"selected": False, "unchanged": False, "reason": f"osascript failed: {error}"}
     if completed.returncode:
-        return {"selected": False, "reason": _applescript_error(completed, "select tab failed")}
-    return {"selected": completed.stdout.strip().lower() == "true",
-            "reason": None if completed.stdout.strip().lower() == "true" else "tab id not found"}
+        return {"selected": False, "unchanged": False,
+                "reason": _applescript_error(completed, "select tab failed")}
+    status = completed.stdout.strip().lower()
+    if status in ("selected", "true"):
+        return {"selected": True, "unchanged": False, "reason": None}
+    if status == "changed":
+        return {"selected": False, "unchanged": True, "reason": "selection changed before focus return"}
+    return {"selected": False, "unchanged": False, "reason": "tab id not found"}
