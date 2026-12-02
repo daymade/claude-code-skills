@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **git-safety-net** (`git-safety-net` v1.33.6 → v1.33.7): Align `scripts/git_export_before_drop.sh --help` and `references/recovery_playbook.md` (`Offsite backup acceptance`) with Mode E's per-item disposition boundary against catch-all offline backup closeout.
+
 - **frontend-visual-qa** (v1.22.15 → v1.22.16). Verify that controls revealed inside a fixed-footer overlay are fully visible and keyboard reachable in a short viewport, with scrolling contained to the overlay.
 
 - **ghostty-use** (v1.20.0 → v1.20.1). Clarify restore permissions, tab-open receipts and retry steps in the recovery SOP.
