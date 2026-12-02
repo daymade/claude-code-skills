@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **lark-cli-router** (v1.0.15 → v1.0.16). Harden `references/auth-recovery.md` with pre-consent renewability capability checks (`v1.0.99` `refresh_token_issued` vs `v1.0.96` `unknown`), private split-flow `device_code` validation and redaction, local desktop browser auto-open with per-tab `user_code` account labels, and CLI/consent-page `20027` peripheral scope `--exclude` recovery.
+- **daymade-audio** (`transcript-fixer`, v1.65.16 → v1.65.17). Add occurrence-evidence rules and wholly synthetic controls in `references/native_review_packets.md` for preserving embedded playback of direct archives without reverting human-confirmed verdicts, keeping plausible literal nouns pending without audio, and requiring primary-record corroboration for unfamiliar system spellings.
+
 - **git-safety-net** (v1.33.8 → v1.33.9). Classify staged and unstaged changes separately, require evidence of supersession beyond a historical blob match, and preserve deliberate local reverts as WIP. Check linked-worktree occupancy before preparing a switch to `main`. Verify rollback backups before mutation and retire only authorized backups after verified sync or recovery.
 - **auto-repo-setup** (v2.2.4 → v2.2.5). Keep automatic stash/pop disabled and proceed only when read-only probes confirm zero conflicts and the declared route can preserve genuine WIP. Verify untouched WIP byte for byte with its staged and unstaged state intact, and verify the upstream update and each local staged and unstaged delta in merged WIP. On failure, follow guarded recovery to preserve newer work. Remove only the authorized ephemeral backup after verifying sync or recovery across the affected layers.
 

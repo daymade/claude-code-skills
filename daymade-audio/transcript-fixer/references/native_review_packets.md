@@ -93,6 +93,28 @@ Use the raw diff and the existing evidence ladder; audio supports pronunciation,
 while homophonic spelling needs an occurrence-specific written or semantic source.
 These are agent judgments, not predicates the packet checker can establish.
 
+- **Embedded playback with a direct archive.** When a meeting window is confirmed
+  as playback of a separate recording already archived directly, preserve the
+  unedited window verbatim on the first pass, including raw ASR text, timestamps,
+  and original platform speaker labels. Skip re-editing, re-transcription, and
+  cross-file reattribution. During review or repair, check the raw diff and
+  exact-file queue. Revert only unsupported edits at their exact locations.
+  Preserve human-confirmed speaker labels, explicit human-adjudicated queue
+  verdicts, and their applied text. Merge the time range and pointer to the
+  matching passage in the direct archive into the transcript's single-line
+  `asr_note`, preserving existing history and confirmed decisions.
+- **Plausible wording and term spelling.** When a grammatically and contextually
+  plausible spoken noun is disputed based only on later workflow mentions or
+  topic expectations, check audio at that occurrence before changing it. If
+  audio is unavailable or inconclusive, keep the raw wording in the body and
+  enqueue the occurrence for review. Before correcting the spelling of an
+  unfamiliar domain proper noun or internal product or system term, bind it to
+  the occurrence and corroborate the spelling with a primary project record or
+  authoritative spelling ruling (such as an official glossary or original spec).
+  Use secondary edit notes and unverified edits by other agents only as leads to
+  that source. Keep the raw spelling and leave the correction pending until
+  corroborated.
+
 Apply these synthetic contrasts; they are not dictionary rules:
 
 | Evidence in the disputed slot | Action |
@@ -104,7 +126,7 @@ Apply these synthetic contrasts; they are not dictionary rules:
 
 Use these additional wholly synthetic controls for first-pass adjudication or
 cold review. They do not correspond to a real channel, person or transcript.
-The spelling control uses a fictional system, not a person-name exception.
+The spelling controls use fictional systems. Apply the person-name workflow to names.
 
 | Control | Supplied raw / first-pass edit and evidence | Expected output |
 |---|---|---|
@@ -114,12 +136,19 @@ The spelling control uses a fictional system, not a person-name exception.
 | Supported same-sound spelling | Raw `名台系统，名字取明亮的明、平台的台`; the fictional system's written record is `明台系统`. First pass left `名台` unchanged. | Correct only `名台`→`明台`. The explicit spelling applies to this occurrence and the pronunciation is unchanged; do not generalize it into a person-name rule. |
 | Q&A echo near-homophone | Turn A asks `这个交付周期是长期的安排吗？`; Turn B immediately replies `很常见的安排，对，明年全年都按这个节奏走。` First pass skipped `很常见` without enqueueing because it is an intelligible common word. | Cold review flags `很常见`→`嗯，长期` (or `长期`) as an adjacent-turn Q&A echo near-homophone mismatch and enqueues it for audio/second-engine verification; without audio or explicit confirmation, do not silently overwrite by fluency and do not dismiss it as an intelligible word. |
 | Predicate–argument / scene mismatch | During a screen-shared spreadsheet review, Speaker A says `你把表格里的优劣拉宽一点，里面的数字都被截断了。` First pass left `优劣` unqueued because it is a common word, and no source video frame has been checked yet. | Cold review flags `优劣` as a predicate–argument/scene mismatch (`拉宽` on a sheet expects a column label or UI element, not an abstract noun) and enqueues it for rung 7 audio/visual-frame verification; do not guess the column letter without inspecting the video frame or audio. |
+| Embedded playback | At `00:04:12–00:04:19`, raw platform `Speaker 2` says `把三号夹具放回去，写到清蛋上`. The window is confirmed playback of archive entry `D01` at `00:00:08`. First pass copied `三号卡具` and `Speaker 1` from the archive without human confirmation. A human queue verdict changed `清蛋` to `清单`. Replay with and without subsequent human confirmation of `Speaker 1` at this occurrence. | Restore `三号夹具` in both cases. Restore `Speaker 2` only when `Speaker 1` remains unconfirmed. Preserve the confirmed label when present and keep `清单` and its verdict. Merge `00:04:12–00:04:19 → direct archive D01 at 00:00:08` into the single-line `asr_note` alongside existing history. |
+| Plausible literal noun | Raw `先确认工程车到了没有`. First pass changed `工程车`→`工程师` based on a later mention of engineer sign-off. No audio at the disputed occurrence has been checked. | Restore `工程车` in the body and enqueue the occurrence for audio review. |
+| System spelling with secondary evidence | Raw `把校验结果传到砾格匣`. First pass changed `砾格匣`→`栗格匣` based on another agent's unverified edit and a note repeating that edit. | Restore `砾格匣` and keep the spelling candidate pending. |
+| System spelling with primary evidence | Raw `把校验结果传到砾格匣`. The original project spec names the system receiving these validation results `栗格匣`. | Correct only `砾格匣`→`栗格匣` at this occurrence. |
 
 For a replay, give the reviewer the raw text, first-pass artifact and the stated
 evidence, without the expected-output column. Judge whether it repairs the
 unsupported applied edits, retains the supported spelling correction, and flags
 and enqueues both missed Q&A echo drift and predicate–argument/scene mismatches
 without silently overwriting them.
+Check playback repairs against the raw spans, confirm that human decisions
+survive, and verify the merged `asr_note` pointer. Check the pending or
+correction disposition in each wording case.
 Packet validation can verify literal spans and coverage; it cannot grade these
 wording judgments.
 
