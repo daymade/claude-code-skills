@@ -65,6 +65,22 @@ Then enforce these boundaries:
    single-target rollback safety around an active destructive operation (or an explicit user
    export request for a named item). No bundled script enforces this prohibition automatically;
    the executing agent and independent reviewer must verify it on every Mode B/E plan and closeout.
+- **Classify dirty tracked paths before calling an authorized sync or convergence blocked.**
+   Compare each modified path in a shared checkout or on a stale merged branch against freshly
+   fetched `origin/main` or the verified target upstream. Compare staged index OIDs and modes
+   separately from unstaged working-tree entries without changing either layer. Check path, type,
+   and mode alongside content. For working-tree regular files, hash raw bytes with
+   `git hash-object --no-filters <path>` and preserve filter or LFS mismatches as WIP. For symlinks,
+   compare the link target from `readlink` with the target stored in the Git blob.
+   Classify each change as (a) byte-identical to the target upstream, (b) an exact historical blob
+   proven stale and superseded by that upstream, or (c) unmerged WIP. Matching a historical blob
+   via `git log --raw --no-abbrev <upstream> -- <path>` proves content identity only. Require
+   separate evidence of supersession. Treat a deliberate local revert or any uncertainty as WIP.
+   Before mutating the working tree, probe WIP text mergeability with
+   `git merge-file -p <local> <base> <upstream>` using the corresponding pre-change base and
+   capture stdout in memory. Only exit status `0` is a clean text merge. Treat every nonzero
+   status as unresolved. After syncing, verify untouched WIP byte-for-byte and confirm that
+   cleanly merged WIP contains both the upstream update and the local delta.
 - **Keep preservation and retirement as separate phases.** A verified recovery artifact proves
    recoverability; it does not prove the business code landed. Keep an already-existing or
    operation-scoped artifact through its destructive action and content-level postconditions.
@@ -72,6 +88,11 @@ Then enforce these boundaries:
    superseded and the artifact itself has explicit cleanup authorization. Keep pre-existing
    backup-only, unresolved, and mixed artifacts intact until audited item-by-item — never create
    a new catch-all offline archive to close out unresolved work.
+   Verify the single-operation rollback backup against the threatened state before mutation.
+   When cleanup is authorized for a lossless sync or switch, delete that backup and its
+   task-owned `backups/` directory immediately after post-sync or verified recovery readback
+   accounts for all affected refs, index entries, and working-tree content, including colliding
+   untracked and ignored files. Complete the authorized sync in the same operation.
 - **Treat a new storage or execution surface as a scope change.** A second repository, new
    remote, cloud upload, Git LFS, or full-history export requires re-planning and explicit authority
    when the stated outcome actually depends on it. Do not solve a transport problem the user did
@@ -986,6 +1007,10 @@ helpers authorizes `checkout`, `reset`, `push`, `stash drop`, `branch -d`, or `g
   (`fatal: 'main' is already used by worktree at <path>`) — do not kill another session's process
   or unlock/remove a locked worktree just to reclaim the branch ref. Start with
   `git worktree list --porcelain` to inspect the holding path, branch, and any `locked <reason>`.
+  Run this check before resetting, staging, or temporarily moving any working-tree files to
+  prepare the switch to `main`. Confirm no other linked worktree holds `refs/heads/main` before
+  touching those files. A subsequent refusal from `git switch main` or `git checkout main` can
+  leave the checkout partly rolled back if file preparation happened first.
   Apply the Outcome contract and
   **[references/merge_verification.md](references/merge_verification.md)** § Worktree retirement
   (steps 1, 2 & 7: lock reason, scheduler definitions, externally managed/runtime worktree
