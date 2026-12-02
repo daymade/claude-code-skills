@@ -7,6 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **git-safety-net** (v1.33.9 → v1.33.10). Return exit 2 for missing verifier option operands and extra positional arguments. Clarify current and historical containment, the retirement gate, and the checkout scanner's scope and cached-ref limits. Use one authorized fetch before frozen-commit retirement checks and capture base-to-result paths for clean changed trial merges.
 - **git-safety-net** (v1.33.8 → v1.33.9). Classify staged and unstaged changes separately, require evidence of supersession beyond a historical blob match, and preserve deliberate local reverts as WIP. Check linked-worktree occupancy before preparing a switch to `main`. Verify rollback backups before mutation and retire only authorized backups after verified sync or recovery.
 - **auto-repo-setup** (v2.2.4 → v2.2.5). Keep automatic stash/pop disabled and proceed only when read-only probes confirm zero conflicts and the declared route can preserve genuine WIP. Verify untouched WIP byte for byte with its staged and unstaged state intact, and verify the upstream update and each local staged and unstaged delta in merged WIP. On failure, follow guarded recovery to preserve newer work. Remove only the authorized ephemeral backup after verifying sync or recovery across the affected layers.
 

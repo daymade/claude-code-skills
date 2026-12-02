@@ -58,11 +58,8 @@ Then enforce these boundaries:
    so you can delete the live Git branches/worktrees. That converts inspectable Git state into
    an unsearchable offline graveyard and shifts the triage mess onto the user instead of
    finishing the job. Audit every unresolved branch and dirty worktree item-by-item against the
-   fresh base and resolve each into one of four real outcomes: **land** valuable work the base
-   lacks, **prove superseded** and retire directly (no archive graveyard), **explicitly discard**
-   verified dead scratch with user approval, or **keep in place** as a live branch/worktree when
-   active or awaiting a user decision. Reserve external exports strictly for short-lived,
-   single-target rollback safety around an active destructive operation (or an explicit user
+   fresh base and assign a [Mode E outcome](#mode-e-outcomes). Reserve external exports strictly
+   for short-lived, single-target rollback safety around an active destructive operation (or an explicit user
    export request for a named item). No bundled script enforces this prohibition automatically;
    the executing agent and independent reviewer must verify it on every Mode B/E plan and closeout.
 - **Classify dirty tracked paths before calling an authorized sync or convergence blocked.**
@@ -122,7 +119,7 @@ an assistant-authored restriction is a lookup lead, not a new user decision.
 | "an audit already said it's clean, but is anything *else* lost?", "check again" | **Mode B, starting at Step 0** — a repeat request usually means the first pass had the wrong scope, not that it looked carelessly |
 
 When in doubt, run the **smallest read-only probe that selects a mode**. Use Mode B Step 0's
-machine-wide discovery only when the outcome is an exhaustive loss audit or the target checkout is
+checkout discovery only when the outcome is an exhaustive loss audit or the target checkout is
 unknown. A named repository/branch/worktree task stays named; findings outside that target are
 report-only until the user expands the authorized targets.
 
@@ -134,19 +131,12 @@ report-only until the user expands the authorized targets.
    `git log --not --remotes` — all of them are structurally blind to an **independent clone** of
    the same repository elsewhere on the machine. A linked worktree (`git worktree add`) has a
    gitlink *file* pointing home, so it shows up; a second `git clone` has its own complete `.git`
-   and no back-reference, so it shows up in **nothing**. Run `git_find_all_checkouts.sh` first only
-   for an exhaustive audit or unknown target; otherwise audit the named target. Real incident: a
-   repository audited clean, every branch pushed, while 440 lines of a working feature sat as
-   untracked files in a sibling clone one `rm -rf` from gone.
-   **Scope has a second axis: TIME.** Every `origin/*` ref is a cached snapshot from your last
-   fetch, not the remote — so `git fetch --all --prune` before you trust any verdict that depends
-   on one. Read a stale cache in the right direction: for *"what would be lost"* it errs safe
-   (it can over-report unpushed work, never hide it), which is why the scripts here still run
-   offline. For *"is this already upstream?"* it fails the other way — work the remote already
-   has reads as unique, so you re-ship it, and if the remote improved it meanwhile your "restore"
-   silently **reverts** those improvements while looking like a rescue. Real incident: a
-   comparison base one day old made an already-merged change look unshipped; the rescue PR would
-   have reverted three fixes a later review added on top, one of them a security fix.
+   and no back-reference. For an exhaustive audit or an unknown target, use Mode B Step 0 to
+   search the relevant roots and depth. Otherwise, audit the named target.
+   **Scope has a second axis: TIME.** Remote-tracking refs are local snapshots. A stale cache
+   can undercount unpushed work after a remote rewind or deletion, and overcount it after the
+   remote advances. Check fresh remote authority before clearing retirement or re-shipping work.
+   Refresh shared remote-tracking refs only in the authorized writer window.
    **Scope has a third axis: the REF SET itself moves.** A branch inventory and a verified bundle
    prove what existed at one instant; they do not authorize deletion five minutes later. Immediately
    before deleting, re-enumerate local refs and hosting-service branches, then require every target
@@ -241,11 +231,11 @@ retired, follow [pointer-only retirement](references/recovery_playbook.md#retire
 **Step 0 — establish the evidence scope (rule 1).** What "at risk" covers, and the checkout kinds
 that hide it, are **[references/recovery_playbook.md](references/recovery_playbook.md)** § The authoritative "is anything at risk" check and
 § Linked worktrees and detached worktree HEADs.
-Run machine-wide checkout discovery only when
+Run checkout discovery only when
 the Outcome contract calls for an exhaustive audit or the target checkout is unknown. For a named
 target, record that checkout and continue to Step 1 without turning an unrelated clone into work.
-When exhaustive discovery is warranted, find every checkout of this repository on the machine,
-including the independent clones no in-repo command can see:
+Choose and report the search roots and depth. Include locations where independent clones may
+exist, and report any unscanned or inaccessible locations that affect the requested coverage.
 
 ```bash
 scripts/git_find_all_checkouts.sh              # defaults to this repo's parent + grandparent
@@ -260,9 +250,11 @@ or a candidate checkout has no `origin`. That history check works for shallow cl
 see the repository's true root. It never matches by directory name, because an independent clone
 is usually named differently from the original (`repo` vs `repo-hotfix`), which is exactly when
 name matching fails. It canonicalizes path aliases before identifying the current checkout,
-disables repository-provided fsmonitor commands while inspecting candidates, and treats commits
-reachable from any locally known remote-tracking ref as pushed even when a branch has no upstream.
-Exit is 1 when any *other* checkout holds uncommitted, untracked, unpushed, or uninspectable work.
+disables repository-provided fsmonitor commands while inspecting candidates, and measures HEAD
+reachability against cached remote-tracking refs, including for branches without an upstream.
+Status counts exclude submodules. Exit `1` means another matching checkout was marked at risk,
+including for unknown status or reachability. Exit `0` means no at-risk match was reported in the
+attempted scope. Require fresh remote authority before using discovery to clear retirement.
 For an inspect-only checkout, stop at discovery: Step 1 fetches and changes its remote-tracking
 refs. Run Step 1 only after that checkout is change-authorized; apply Step 2 only to authorized
 items. A "nothing at risk" claim covers only the checkouts actually audited.
@@ -354,7 +346,7 @@ up somewhere."
 recipe **only** for one named checkout during an emergency recovery, a short-lived rollback guard
 before an active destructive rewrite, or an explicit user export request — **never** to dump
 multiple unreviewed dirty worktrees or unmerged branches into a single offline archive so you can
-sweep-delete them (audit and resolve each item through Mode E's four-way disposition instead). Put
+sweep-delete them. Assign each item a [Mode E outcome](#mode-e-outcomes). Put
 `<backup>` outside the target repository and every checkout being retired. Everything above moves
 *git objects*; a file git was never told about is not one. Preserve those explicitly, and keep the
 channels separate so a later reader knows what each restores:
@@ -384,13 +376,10 @@ Never conclude "unmerged" from counts. Per-branch content check (procedure and o
 scripts/git_verify_branch_merged.sh <branch> [<base>]   # base defaults to origin/main
 ```
 
-This mode is the one direction where a stale base is *unsafe* (rule 1): judged against yesterday's
-`origin/main`, a branch whose content landed hours ago still reads UNMERGED, and "rescuing" it
-re-applies an older version over whatever was built on top. The script fetches first for exactly
-that reason. Because fetch moves remote-tracking refs, run it only after existing coordination has
-quiesced every checkout writer and transferred exclusive ownership. During a read-only audit,
-use the [isolated trial merge](references/merge_verification.md#run-a-trial-merge-without-writing-to-the-repository)
-with frozen SHAs. A verdict against cached commits needs fresh authority before retirement.
+The script fetches by default. Because fetch moves remote-tracking refs, run it only after
+coordination has quiesced every checkout writer and transferred exclusive ownership. During a
+read-only audit, pass frozen commit IDs with `--no-fetch "$BRANCH_SHA" --base "$BASE_SHA"`.
+A verdict against cached commits needs fresh authority before retirement.
 If the fetch fails after ownership transfer, the script falls back to cached refs and says so
 **on stderr only**.
 Treat that line as a blocker, not a footnote: rerun once the network is back before acting on the
@@ -400,29 +389,12 @@ answers different questions (**[references/merge_verification.md](references/mer
 you're asking). Signals that may inform a human but must never auto-decide are fenced off in
 § Manual-only investigation hints.
 
-It reports **MERGED (ancestor)** or **MERGED (content contained)** — content-safe for a separately
-authorized Mode E deletion gate — versus
-**UNMERGED / NEEDS REVIEW**, listing the files the branch would still change. The verdict is sound,
-not heuristic: it does a trial 3-way merge of the branch *into* the base with `git merge-tree`
-(without checkout) and only reports content containment when that merge changes nothing — so a
-squash-merged branch reads MERGED despite a nonzero commit count, while a revert/edit/new-file the
-base lacks reads UNMERGED. It is **safety-biased**: anything it can't prove contained is reported
-for review, because a false "merged" loses work while a false "unmerged" only costs a look
-(**[references/merge_verification.md](references/merge_verification.md)**
-§ Why safety-biased). Why the trial merge is sound rather than a
-heuristic, and why `--find-object`/blob comparison is not: § The sound content check. When base has
-changed the SAME lines again since a squash-merge (not just any later edit — an unrelated file or
-unrelated lines still leave the current-base trial merge sound) and it now conflicts instead of
-reproducing base's tree, `--merge-commit <sha>` proves containment at that historical merge commit
-instead — a different, narrower question than "does base have it *now*" (§ The
-historical-merge-commit rung). For a whole
-repo of branches against one frozen base, `scripts/git_classify_refs.sh --base <sha> [--pr-map
-<json>]` runs this same ladder — including the merge-commit rung, via `--pr-map` — in one offline
-pass instead of one invocation per branch. For a whole
-repo of branches, the verification fan-out pattern — one agent per batch, each told to *falsify*
-"everything is merged," every finding independently re-checked — is
-§ Adversarial multi-agent verification, with the constraints those agents must be given in
-§ Rules for the verification agents.
+Use the [per-branch verdict procedure](references/merge_verification.md#per-branch-verdict-procedure)
+to distinguish current-base `MERGED`, historical `LANDED AT MERGE`, and `UNMERGED / NEEDS REVIEW`.
+Apply the separate [retirement gate](references/merge_verification.md#preservation-before-retirement)
+before removing any ref or checkout. For a frozen batch, use `scripts/git_classify_refs.sh --base
+<sha> [--pr-map <json>]`. For a delegated review, follow the
+[reviewer procedure](references/merge_verification.md#adversarial-multi-agent-verification-for-a-whole-repo-of-branches).
 
 ## Mode D — Prevent the disaster
 
@@ -621,9 +593,10 @@ keeper changes unfinished even after its worktrees or backup have been handled. 
 is not delivery; apply [the terminal-state proof](references/merge_verification.md#5-prove-the-user-visible-terminal-state)
 before claiming either a retained-recovery or no-leftovers outcome.
 
-**Mandatory four-way per-item disposition (never "single offline backup & delete").** Before
-retiring any unmerged branch, detached non-ancestor HEAD, or dirty worktree, audit its actual diff
-and untracked files against fresh `origin/main` and assign one of four outcomes:
+### Mode E outcomes
+
+Before retiring any unmerged branch, detached non-ancestor HEAD, or dirty worktree, audit its actual diff
+and untracked files against fresh `origin/main` and assign an outcome from this list:
 
 1. **Land (`LAND`)** — carries valuable fixes, docs, or tests the current base genuinely lacks →
    adopt/merge through the normal commit/PR/check flow, verify landed on `origin/main`, then
@@ -641,9 +614,10 @@ and untracked files against fresh `origin/main` and assign one of four outcomes:
 
 **Step 1 — classify each leftover: live WIP, or superseded draft?** Evidence ladder, strongest first:
 
-1. **Fresh authority plus trial merge** — refresh the base and exact branch tip, then run
-   `scripts/git_verify_branch_merged.sh`. An ancestor/content-contained verdict is deletion-grade
-   evidence. If it returns NEEDS REVIEW, continue down this ladder; do not convert uncertainty to
+1. **Fresh authority plus trial merge** — refresh authority, then run the
+   [frozen-commit verifier](references/merge_verification.md#per-branch-verdict-procedure).
+   Use an ancestor/content-contained verdict at the retirement gate. If it returns NEEDS REVIEW,
+   continue down this ladder; do not convert uncertainty to
    MERGED with a weaker heuristic. For many leftovers against one frozen base,
    `scripts/git_classify_refs.sh` runs this exact rung in one offline pass. For a selected or
    delegated batch, use its `--expected-common-dir` and `--target-manifest` binding from
@@ -888,11 +862,11 @@ never tell a user to run bare `git_verify_branch_merged.sh` unless `command -v` 
 
 | Script | Does | Mutates? |
 |---|---|---|
-| `scripts/git_find_all_checkouts.sh [root ...]` | Find matching checkouts within the scanned roots and depth, including independent clones, and flag uncommitted/untracked/unpushed work, remote-cache age, and borrowed alternates object stores | Nothing (read-only, no fetch) |
+| `scripts/git_find_all_checkouts.sh [root ...]` | Find matching checkouts within the requested or default roots and depth. Report status excluding submodules, HEAD reachability against cached remote-tracking refs, fetch age, and borrowed object stores. See [Mode B](#mode-b--audit-whats-at-risk-then-preserve-it) for exit codes and freshness. | Nothing (read-only, no fetch) |
 | `scripts/git_hosted_vs_cached.sh [remote]` | Ask the hosting service directly (`git ls-remote --heads`) and diff it against this checkout's cached `refs/remotes/<remote>/*`: same / different-SHA / hosted-only / cached-only (prune candidate). A failed `ls-remote` exits 3 and never presents the cache as hosted truth | Nothing (read-only, no fetch — the one authoritative query is `ls-remote`, not `fetch`) |
 | `scripts/git_loss_audit.sh [remote]` | Refresh one remote, then report every worktree, local ref/tag, reflog-only commit, stash, and dangler; no exclusions, so the whole evidence surface must be in scope | Remote-tracking refs only |
 | `scripts/git_preserve_danglers.sh [--patch-dir DIR]` | Pin every dangling commit to `refs/dangling-backup/`, optional patches; whole-set only | Adds refs only (never deletes/gc) |
-| `scripts/git_verify_branch_merged.sh <branch> [base] [--no-fetch] [--base REF] [--merge-commit SHA]` | Give a content-level MERGED/UNMERGED verdict for one branch. `--merge-commit` adds a rung that proves containment at a historical merge commit when base later changed the same lines and the CURRENT base can no longer prove it; the verdict also names the current-base shape (conflict = routine, clean-but-changes = regression candidate). `--no-fetch`/`--base` support offline and flag-driven batch use | Refreshes remote-tracking refs unless `--no-fetch`. Trial objects live in a temporary directory. |
+| `scripts/git_verify_branch_merged.sh <branch> [base] [--no-fetch] [--base REF] [--merge-commit SHA]` | Check one branch for current or historical containment. See the [per-branch verdict procedure](references/merge_verification.md#per-branch-verdict-procedure) for output and follow-up. | Refreshes remote-tracking refs unless `--no-fetch`. Trial objects live in a temporary directory. |
 | `scripts/git_classify_refs.sh --base SHA [--pr-map JSON] [--all-namespaces]` | Batch content classification; bind a selected set with `--expected-common-dir PATH --target-manifest TSV` to reject another clone or missing/moved tips and report full OIDs plus coverage. Classification success does not establish convergence. `--pr-map` retains the historical-merge rung. | Trial merges can write unreferenced Git objects; no fetch or changes to refs, index or working files; no ownership or deletion authority |
 | `scripts/git_align_checkout.sh --preview --target SHA` / `--apply --target SHA --source-worktree PATH --backup-manifest FILE` | Preview or materialize a checkout's content up to a target commit without a throwaway snapshot branch and without moving HEAD; `--apply` only overwrites a path once its current content is proven reproducible (target's own history, or a manifest sha256) | `--preview`: nothing. `--apply`: working-tree files only for paths it proves safe — never the real index, never HEAD, never a delete |
 | `scripts/git_export_before_drop.sh [export options]` | Export authorized refs or stashes; follow [the recovery procedure](references/recovery_playbook.md#export-and-recover-selected-stashes) for dependencies, artifacts and restoration | Writes backup files only (never drops/deletes) |
@@ -937,10 +911,9 @@ helpers authorizes `checkout`, `reset`, `push`, `stash drop`, `branch -d`, or `g
   puzzle. If no authorized imminent deletion threatens the data, the backup was premature. If the
   backup is necessary, keep and verify it in the external backup directory; remote transport is a
   separate decision, not an automatic fallback.
-- **`git fetch` in a script hangs behind a proxy / offline** — loss detection still works on
-  cached remote refs, because a stale cache can only over-report unpushed work. Merge and
-  supersession verdicts (Mode C, Mode E) are the exception and genuinely need a fetch; without
-  one, say so in the report rather than presenting the verdict as settled.
+- **`git fetch` in a script hangs behind a proxy / offline** — report any offline result against
+  its exact cached inputs. Treat hosted reachability as unknown until fresh authority is available
+  before clearing retirement or acting on a merge or supersession verdict.
 - **Your work looks unmerged, but the repository moved while you were working** — check the clock
   before you rescue anything: `git_find_all_checkouts.sh` prints when each checkout last fetched,
   and `git log --oneline <cached-base>..origin/main` after a fresh fetch shows what arrived

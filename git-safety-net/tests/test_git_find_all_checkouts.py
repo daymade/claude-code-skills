@@ -174,6 +174,19 @@ class CheckoutDiscoveryTests(unittest.TestCase):
         )
         self.assertNotIn("AT RISK", candidate_line)
         self.assertIn("unpushed: 0", completed.stdout)
+        self.assertIn("Status counts exclude submodules.", completed.stdout)
+        self.assertIn("after a remote rewind or deletion", completed.stdout)
+        self.assertIn("authority before clearing a retirement target", completed.stdout)
+
+    def test_status_failure_marks_the_matching_checkout_at_risk(self) -> None:
+        (self.candidate / ".git" / "index").write_bytes(b"invalid fixture index")
+
+        completed = self.run_scanner(self.checkouts)
+
+        self.assertEqual(completed.returncode, 1, completed.stdout + completed.stderr)
+        self.assertIn(f"{self.candidate.resolve()}  <-- AT RISK", completed.stdout)
+        self.assertIn("modified:  unknown   untracked: unknown", completed.stdout)
+        self.assertEqual(completed.stderr, "")
 
     def test_path_alias_is_recognized_as_the_current_checkout(self) -> None:
         raw_root = str(self.checkouts)
