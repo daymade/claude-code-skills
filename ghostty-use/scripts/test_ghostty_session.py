@@ -1181,15 +1181,40 @@ class AgyReconstructionTest(unittest.TestCase):
         self.make_db((S_DEAD, '', None, None, 1, S_HEALTHY))
         make_index(self.home, [])
         target = self.home / 'recovery.json'
-        out, err = self.reconstruct('--agy-id', S_DEAD, S_CODEX, '--only', S_DEAD[:8],
+        out, err = self.reconstruct('--agy-id', S_DEAD, S_CODEX, '--only', S_HEALTHY[:8],
                                     '--out', str(target), expected=2)
         self.assertEqual(out, '')
         self.assertEqual(err.splitlines(), [
             f'unverified candidate {S_DEAD}: Antigravity conversation is not top-level',
             f'unverified candidate {S_CODEX}: Antigravity conversation ID not found in summary index',
-            f'ERROR: --only {S_DEAD[:8]!r} matched 0 sessions; use an unambiguous ID',
+            f'ERROR: --only {S_HEALTHY[:8]!r} matched 0 sessions; use an unambiguous ID',
         ])
         self.assertFalse(target.exists())
+
+    def test_only_explicit_agy_child_reports_sqlite_rejection_without_codex_reader(self):
+        self.make_db((S_DEAD, '', None, None, 1, S_HEALTHY))
+        target = self.home / 'new-output' / 'recovery.json'
+        with mock.patch.object(gs, 'history_reader', side_effect=gs.RecoveryError('reader unavailable')) as reader:
+            out, err = self.reconstruct('--agy-id', S_DEAD, '--only', S_DEAD, '--out', str(target), expected=2)
+        reader.assert_not_called()
+        self.assertEqual(out, '')
+        self.assertEqual(err.splitlines(), [
+            f'unverified candidate {S_DEAD}: Antigravity conversation is not top-level',
+            f'ERROR: --only {S_DEAD!r} matched 0 sessions; use an unambiguous ID',
+        ])
+        self.assertFalse(target.exists())
+        self.assertFalse(target.parent.exists())
+
+    def test_only_filters_explicit_agy_prefix_without_codex_reader(self):
+        self.make_db((S_HEALTHY, '', None, None, 0, ''), (S_PROSE, '', None, None, 0, ''))
+        target = self.home / 'recovery.json'
+        with mock.patch.object(gs, 'history_reader', side_effect=gs.RecoveryError('reader unavailable')) as reader:
+            _, err = self.reconstruct('--agy-id', S_HEALTHY, S_PROSE, '--only', S_PROSE[:8], '--out', str(target))
+        reader.assert_not_called()
+        self.assertEqual(err, '')
+        doc = gs.load_snapshot(str(target))
+        self.assertIn('Codex discovery skipped', doc['coverage'])
+        self.assertEqual([row['sid'] for row in doc['sessions']], [S_PROSE])
 
     def test_missing_and_unreadable_db_fail_agy_only_without_creating_output_or_db(self):
         target = self.home / 'unused.json'
@@ -1226,7 +1251,7 @@ class AgyReconstructionTest(unittest.TestCase):
     def test_explicit_codex_selectors_invoke_reader(self):
         source = self.home / 'snapshot.json'
         source.write_text('{"sessions": []}')
-        selectors = [('--snapshot', str(source)), ('--since', '2026-01-01'), ('--only', S_HEALTHY),
+        selectors = [('--snapshot', str(source)), ('--since', '2026-01-01'), ('--only', S_CODEX),
                      ('--terminal-source', 'cli'), ('--terminal-originator', 'codex-tui'),
                      ('--history-reader', '/fixture/history-reader'), ('--codex-home', '/fixture/codex')]
         for selector in selectors:

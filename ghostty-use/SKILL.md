@@ -216,8 +216,9 @@ hard cap on indexed candidates inspected; widen discovery bounds only when neede
 `--agy-id` resolves top-level Antigravity conversations from read-only
 `conversation_summaries.db`. Omit `--agy-cmd` to use `agy`, or pass one shell
 alias or executable token. Rows without an existing workspace use the home
-directory and record `workspace_fallback`. With no `--snapshot` or Codex selector
-(including `--only`), this queries only Antigravity and needs no Codex reader.
+directory and record `workspace_fallback`. With no `--snapshot` or Codex selector,
+reconstruction queries only Antigravity and needs no Codex reader. `--only` can
+filter this set by prefixes that each match a supplied `--agy-id` value.
 Claude and Antigravity tabs beyond the supplied IDs and snapshots remain undiscovered.
 
 The new manifest never changes `snapshots/latest.json` and refuses to overwrite an

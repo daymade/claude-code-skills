@@ -1111,7 +1111,10 @@ def cmd_reconstruct(args):
         if not UUID_RE.fullmatch(sid):
             raise RecoveryError(f"--agy-id requires a full UUID: {sid!r}")
 
-    discover_codex = not agy_ids or any((args.snapshot, args.since, args.only, args.terminal_source,
+    needs_codex_for_only = bool(args.only) and any(
+        not any(sid.startswith(prefix) for sid in agy_ids) for prefix in args.only
+    )
+    discover_codex = not agy_ids or any((args.snapshot, args.since, needs_codex_for_only, args.terminal_source,
                                         args.terminal_originator, args.history_reader, args.codex_home))
     doc, sessions = None, []
     discovery = {"indexed_rows": 0, "rejected": []}

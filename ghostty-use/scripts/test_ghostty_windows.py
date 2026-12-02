@@ -166,15 +166,20 @@ class NativeRestoreTests(unittest.TestCase):
         )
         script = gw._SELECT_TAB_APPLESCRIPT
         self.assertEqual(script.count('tell application "Ghostty"'), 1)
-        guards = ('if (count of windows) is 0 then return "changed"',
-                  'if (id of checkedWindow) is not expectedWindow then return "changed"',
-                  'if (id of selected tab of checkedWindow) is not expectedTab then return "changed"')
-        for guard in guards:
-            self.assertLess(script.index('tell application "Ghostty"'), script.index(guard))
-            self.assertLess(script.index(guard), script.index('select tab t'))
-        self.assertIn('set checkedWindow to front window', script)
-        self.assertIn('set searchWindows to {checkedWindow}', script)
-        self.assertIn('set searchWindows to windows', script)
+        lookup, final_checks = script.split('if targetRef is missing value then return "missing"', 1)
+        self.assertIn('if (count of windows) is 0 then return "changed"', lookup)
+        self.assertIn('set searchWindow to front window', lookup)
+        self.assertIn('if (id of searchWindow) is not expectedWindow then return "changed"', lookup)
+        self.assertIn('set searchWindows to {searchWindow}', lookup)
+        self.assertIn('set searchWindows to windows', lookup)
+        self.assertIn('set targetRef to contents of t', lookup)
+        self.assertNotIn('select tab ', lookup)
+        guards, receipt = final_checks.split('select tab targetRef', 1)
+        self.assertIn('if (id of front window) is not expectedWindow then return "changed"', guards)
+        self.assertIn('if (id of selected tab of front window) is not expectedTab then return "changed"', guards)
+        self.assertNotIn('repeat', guards)
+        self.assertNotIn('tabs of', guards)
+        self.assertTrue(receipt.lstrip().startswith('return "selected"'))
 
     def test_native_select_tab_preserves_unguarded_calls_and_legacy_receipts(self):
         for status, selected in (('selected', True), ('true', True), ('missing', False), ('false', False)):

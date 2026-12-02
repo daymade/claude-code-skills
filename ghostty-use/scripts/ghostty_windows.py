@@ -500,6 +500,8 @@ def apply_recorded_tab_order(windows, order, timeout=15):
     return result
 
 
+# Ghostty's AppleScript dictionary has no single-event compare-and-select.
+# Resolve the target before the final checks to minimize the IPC window.
 _SELECT_TAB_APPLESCRIPT = """
 on run argv
   set targetTab to item 1 of argv
@@ -508,29 +510,37 @@ on run argv
   tell application "Ghostty"
     if expectedWindow is not "" or expectedTab is not "" then
       if (count of windows) is 0 then return "changed"
-      set checkedWindow to front window
-      if expectedWindow is not "" then
-        if (id of checkedWindow) is not expectedWindow then return "changed"
-      end if
-      if expectedTab is not "" then
-        if (id of selected tab of checkedWindow) is not expectedTab then return "changed"
-      end if
     end if
     if expectedWindow is not "" then
-      set searchWindows to {checkedWindow}
+      set searchWindow to front window
+      if (id of searchWindow) is not expectedWindow then return "changed"
+      set searchWindows to {searchWindow}
     else
       set searchWindows to windows
     end if
+    set targetRef to missing value
     repeat with w in searchWindows
       repeat with t in tabs of w
         if id of t is targetTab then
-          select tab t
-          return "selected"
+          set targetRef to contents of t
+          exit repeat
         end if
       end repeat
+      if targetRef is not missing value then exit repeat
     end repeat
+    if targetRef is missing value then return "missing"
+    if expectedWindow is not "" or expectedTab is not "" then
+      if (count of windows) is 0 then return "changed"
+      if expectedWindow is not "" then
+        if (id of front window) is not expectedWindow then return "changed"
+      end if
+      if expectedTab is not "" then
+        if (id of selected tab of front window) is not expectedTab then return "changed"
+      end if
+    end if
+    select tab targetRef
+    return "selected"
   end tell
-  return "missing"
 end run
 """
 
