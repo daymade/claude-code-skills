@@ -7,6 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **lark-cli-router** (v1.0.12 → v1.0.13). Document Sheet cell attachment downloads, relative output paths, and worksheet metadata queries for lark-cli 1.0.96.
 - **macos-watchdog** (`daymade-macos` v1.34.47 → v1.34.48) and **git-safety-net** (`git-safety-net` v1.33.5 → v1.33.6): Document launchd git-hook environment variables, launchd-context failure replay before `kickstart`, temporary publication branch cleanup lifecycle, staged batch landing for production runtime WIP before moving originals to hold, and offsite backup physical-independence/checksum acceptance.
 
 - **skill-creator** (`daymade-skill` v1.84.16 → v1.84.17). Route `<!-- skill-release-review` metadata blocks exclusively through `release_readiness.py review-template` across `release-readiness.md` and `independent-review-protocol.md`, clarify unconsumed release-bookkeeping exclusions in `--rebind-dependency`, and drop derived path-count wording in `release-readiness.md`.
