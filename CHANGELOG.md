@@ -7,6 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **ghostty-use** (v1.20.0 → v1.20.1). Clarify restore permissions, tab-open receipts and retry steps in the recovery SOP.
 - **ghostty-use** (v1.19.0 → v1.20.0). Reconstruct explicit Antigravity sessions with `--agy-id` and `--agy-cmd` using the read-only `conversation_summaries.db`. Set the `initial working directory` when opening native tabs in Ghostty 1.4+, restore selection to the initiating tab after native process-only restores, document insertion to the right of the selected tab, and raise the `capture_window_structure` default timeout to 30 seconds.
 - **ai-quota-calibrator** (v1.2.3 → v1.2.4). Clarify in `references/methodology.md` how to identify when a new Antigravity rolling window opens and what evidence is needed to establish when the prior window unlocked.
 
