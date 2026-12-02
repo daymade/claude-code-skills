@@ -416,6 +416,8 @@ For browser visibility, hidden-page polling (query eligibility, scheduling oppor
 keep adapter requirements and invocation examples in that reference.
 For timed-out screenshots or blank hidden-window captures, follow its
 [background capture diagnosis](frontend-visual-qa/references/browser-driving-and-observation-traps.md#background-screenshot-failure-does-not-establish-a-page-failure).
+For remote packaged Electron apps over SSH or non-English macOS locale checks, follow its
+[remote Electron CDP and macOS locale verification](frontend-visual-qa/references/journey-and-page-contracts.md#remote-electron-cdp-and-macos-locale-verification).
 For changed contribution views or multi-item reads, use that same journey contract
 for source-derived coverage and partial-result recovery; keep the detailed recipe
 with the Skill.
@@ -1023,6 +1025,13 @@ For repository recovery, a divergent local `main`, or convergence under concurre
 [git-safety-net's Outcome contract](git-safety-net/SKILL.md#outcome-contract--keep-the-safety-net-subordinate-to-the-users-job).
 For branch or ref retirement, follow
 [Preservation before retirement](git-safety-net/references/merge_verification.md#preservation-before-retirement).
+For unmerged historical branches or dirty worktrees, require per-item disposition under
+[Mode E](git-safety-net/SKILL.md#mode-e--retire-worktrees-stashes-and-branches-safely)
+instead of packing unresolved work into a catch-all offline backup.
+For live or scheduled runtime WIP, follow
+[staged runtime WIP landing](git-safety-net/references/merge_verification.md#production-runtime-wip--land-in-batches-before-touching-the-runtime-original);
+for offsite backup claims, follow
+[Offsite backup acceptance](git-safety-net/references/recovery_playbook.md#offsite-backup-acceptance).
 For consolidating completed-task evidence, enter
 [task evidence closeout](daymade-macos/macos-cleaner/references/task-evidence-closeout.md).
 For stash export or independent recovery, follow the

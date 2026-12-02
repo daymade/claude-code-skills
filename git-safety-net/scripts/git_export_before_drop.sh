@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
-# git_export_before_drop.sh — export stashes and/or branches to durable backup
-# files BEFORE you drop/delete them, so destruction is always reversible.
+# git_export_before_drop.sh — export stashes and/or branches as a targeted rollback
+# guard or explicit user-requested export BEFORE an authorized drop/delete.
+# Never use this script to pack multiple unreviewed branches or dirty worktrees into
+# a single catch-all offline archive as cleanup; complete Mode E per-item disposition first.
 #
 # Additive only: writes files into the output directory. Never mutates the
 # repository (no drop, no branch -d, no gc) — you run the destructive step
@@ -33,7 +35,8 @@
 #   --stash N       export the stash at index N from the frozen enumeration (repeatable)
 #   --branch REF    include one branch or other named ref in branches.bundle (repeatable)
 #                   This is a full reachable-history export, not an incremental diff.
-#                   Apply the Skill's preservation decision before exporting a merged tip.
+#                   Apply Mode E per-item disposition and the Skill's preservation
+#                   decision before exporting; never dump unreviewed branches here.
 #   --all-refs      create all-refs.bundle from `git bundle create --all`; use before
 #                   a full-ref-topology operation only when every captured ref is explicitly
 #                   authorized. Mutually exclusive with --branch.

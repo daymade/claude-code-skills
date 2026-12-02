@@ -466,6 +466,9 @@ Now the commit survives losing any one of: the working tree, the remote, or the 
 
 ## Offsite backup acceptance
 
+Applies only to an already-authorized backup or rollback export — never use an offsite copy to dump
+unreviewed branches or dirty worktrees as "cleanup" (complete Mode E per-item disposition first).
+
 A second folder, bind mount, or partition on the same physical volume is **not offsite**. Record the
 canonicalized absolute source and destination roots, their device numbers and mount/volume
 identities, and the verification time. Dereference symlinked roots when reading device numbers —
