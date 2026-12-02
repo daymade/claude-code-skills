@@ -232,6 +232,16 @@ reason: prevalence is not provenance.
 
 ### A person absent from every roster: the user-controlled sources come first
 
+**A free-text ledger line is not a registered authority.** The resolve gate
+checks the dictionary, the global people roster, registered context rules, and
+the review queue only — a 台账 row inside a project `context.md` that the
+fixer never loads counts as *not obtained*, and the gate refuses the
+convergence with 「全库查无」 (rc=2) even though the line exists on disk. To
+spend such a line, first register the fact in a consumable form (a roster row
+or a registered context rule, recording the ledger as the authority source),
+then resolve. (2026-12-02: a person-name variant backed only by a `context.md`
+ledger line was refused and correctly kept pending.)
+
 The frequency ban above says the transcript's own majority is not identity
 evidence. It does not say "then guess the nearest homophone". When neither the
 global roster nor the project ledger holds the person, **stop converging and go
