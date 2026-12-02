@@ -226,7 +226,7 @@ It does not prove that every other already-authorized profile of the requesting
 user is denied. Assess another profile only after the ownership/authorization
 check above, and verify its own target result rather than assuming access.
 
-### Download and Sheets pitfalls in lark-cli 1.0.96
+### Download and Sheets pitfalls
 
 - **Sheet cell attachments.** `drive +download` can return HTTP 403 for an
   `attachment.fileToken` from a Feishu/Lark Sheet cell. Use the media download
@@ -238,11 +238,15 @@ check above, and verify its own target result rather than assuming access.
   ```
 
   Use `docs +media-download` where the embedded guide supports the attachment.
-- **Download output paths.** An absolute `--output` path outside the current
-  working directory is rejected with `unsafe output path` (exit code 2).
-  Change into the destination or temporary directory first and pass a relative
-  filename to `--output`.
-- **Sheet metadata.** `sheets +info` is absent in 1.0.96. Use
+- **Download output paths.** `docs +media-download` and `drive +download`
+  allow `--output` paths under the current working directory, the temp root,
+  or `~/files`. The temp root is `/tmp` on Unix and the account's temp directory
+  on Windows. Paths outside those roots are rejected with `unsafe output path`
+  (exit code 2). Use one of those roots, or change into the destination
+  directory and pass a relative filename to `--output` (the built-in denylist
+  still applies). The raw `lark-cli api GET ... --output ...` form can reach
+  the HTTP request with an output path outside these roots.
+- **Sheet metadata.** `sheets +info` is absent (observed in lark-cli 1.0.96). Use
   `sheets +workbook-info` to list worksheets. To query sheet IDs, titles, and
   grid properties through the Sheets v3 API, run the following command.
 

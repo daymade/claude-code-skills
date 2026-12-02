@@ -8,6 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 - **git-safety-net** (`git-safety-net` v1.33.6 → v1.33.7): Align `scripts/git_export_before_drop.sh --help` and `references/recovery_playbook.md` (`Offsite backup acceptance`) with Mode E's per-item disposition boundary against catch-all offline backup closeout.
+- **lark-cli-router** (v1.0.14 → v1.0.15). Correct the download output allowlist and stabilize the Download and Sheets pitfalls anchor.
+
 - **ghostty-use** (v1.20.1 → v1.20.2). Document explicit Antigravity recovery, reconstruction exit codes, and the native tab selection checks during restore.
 - **ai-quota-calibrator** (v1.2.4 → v1.2.5). Link subscription calibration and lockout forensics to the procedure for distinguishing a new Antigravity rolling window from prior-window expiry or unlock.
 
