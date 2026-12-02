@@ -219,3 +219,27 @@ loops or browser/raw-API fallbacks.
 It does not prove that every other already-authorized profile of the requesting
 user is denied. Assess another profile only after the ownership/authorization
 check above, and verify its own target result rather than assuming access.
+
+### Download and Sheets pitfalls in lark-cli 1.0.96
+
+- **Sheet cell attachments.** `drive +download` can return HTTP 403 for an
+  `attachment.fileToken` from a Feishu/Lark Sheet cell. Use the media download
+  endpoint with the same authorized profile and identity.
+
+  ```bash
+  lark-cli api GET "/open-apis/drive/v1/medias/<file_token>/download" \
+    --output "<relative_file>"
+  ```
+
+  Use `docs +media-download` where the embedded guide supports the attachment.
+- **Download output paths.** An absolute `--output` path outside the current
+  working directory is rejected with `unsafe output path` (exit code 2).
+  Change into the destination or temporary directory first and pass a relative
+  filename to `--output`.
+- **Sheet metadata.** `sheets +info` is absent in 1.0.96. Use
+  `sheets +workbook-info` to list worksheets. To query sheet IDs, titles, and
+  grid properties through the Sheets v3 API, run the following command.
+
+  ```bash
+  lark-cli api GET "/open-apis/sheets/v3/spreadsheets/<spreadsheet_token>/sheets/query"
+  ```
