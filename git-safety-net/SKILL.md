@@ -848,10 +848,12 @@ artifact path is absent; the deletion command's receipt is not the postcondition
 Use [the staged-landing reference](references/merge_verification.md#production-runtime-wip--land-in-batches-before-touching-the-runtime-original)
 when a live or scheduled runtime checkout holds WIP that must reach `origin/main` before cleanup.
 The required order is **classify against `origin/main` → copy into an independent task tree →
-review and merge → move runtime originals to hold → restore tracked files to HEAD**. Never move,
-reset, clean, or retire the runtime original before its unique content has landed and been
-verified. If writer quiescence or the project's guarded synchronizer is unavailable, preserve and
-report the gap; do not improvise an in-place transaction.
+review and merge → verify writer quiescence & owning guarded synchronizer → move runtime originals
+to hold → reconcile tracked runtime files to the verified target commit**. Never move, reset,
+clean, or retire the runtime original before its unique content has landed and been verified, and
+never mutate tracked runtime files unless writer quiescence and the project's guarded synchronizer
+are verified available; otherwise preserve and report the gap instead of improvising an in-place
+transaction.
 
 ## Scripts (execute these; they are non-destructive unless noted)
 

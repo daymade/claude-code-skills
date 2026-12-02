@@ -841,22 +841,33 @@ original untouched.
    repository's normal review flow. Merge the exact reviewed SHA. Verify the fresh `origin/main`
    and current consumer contain every payload; a merged PR or preserved patch alone is not landing
    evidence.
-4. **Only after landing, move runtime originals to hold.** Recheck writer quiescence and hashes.
-   When cleanup is separately authorized, move the exact landed runtime paths to a non-overwriting
-   external hold, preserving structure and metadata; verify old-path absence and new-path hashes.
-   If any payload is unresolved, leave it in the runtime tree and continue only independent
-   authorized batches. Moving to hold is retention, not deletion.
-5. **Restore tracked runtime files to `HEAD` through the owning guarded synchronizer.** The project
-   must reconcile branch, real index and working tree as one transaction. `git_align_checkout.sh`
-   can materialize only files already proven reproducible; it does not advance `HEAD`, repair the
-   real index, or authorize cleanup. Never substitute `git reset --hard`, `git clean`, or a broad
-   restore. Independently read back `HEAD`, affected index entries and disk bytes, and prove
-   unrelated WIP and the hold survived.
+4. **Only after landing, verify writer quiescence and the owning guarded synchronizer before touching runtime originals.**
+   Recheck writer quiescence and file hashes against the Step 1 manifest, and confirm the owning
+   guarded synchronizer is present and supports the target transition before mutating the runtime
+   checkout (if unavailable, stop with runtime files untouched and report the gap). When cleanup is
+   separately authorized, preserve the landed runtime payloads in a non-overwriting external hold
+   (preserving structure and metadata) and verify hold hashes against Step 1's manifest: move
+   colliding untracked files to hold and prove old-path absence, while handling tracked modified
+   files according to the guarded synchronizer's contract (copying to hold rather than leaving
+   unmanaged unstaged deletions if the synchronizer rejects missing tracked paths). If any payload
+   is unresolved, leave it in the runtime tree and continue only independent authorized batches.
+   Moving or copying to hold is retention, not deletion.
+5. **Reconcile tracked runtime files to the verified target commit through the owning guarded synchronizer.**
+   State the exact target commit up front: advance branch/`HEAD` to freshly verified `origin/main`
+   when the runtime should move onto the landed commit, or reconcile to the frozen pre-existing
+   `HEAD` only when the checkout is intentionally pinned. The project's synchronizer must reconcile
+   branch/`HEAD`, real index, and working tree as one transaction. `git_align_checkout.sh` can
+   materialize only working-tree files already proven reproducible; it does not advance `HEAD`,
+   repair the real index, or authorize cleanup. Never substitute `git reset --hard`, `git clean`,
+   or a broad restore. Independently read back `HEAD`, affected index entries, and disk bytes, and
+   prove unrelated WIP and the hold survived.
 
 Completion requires every original runtime path to be landed, intentionally superseded, or
 explicitly retained; the runtime original must remain unchanged through the review-and-merge step;
-and hold/restore readbacks must match the frozen manifest. Retain the hold until its separate
-retirement authority and content-level postconditions are satisfied.
+hold copies and surviving unrelated WIP must match Step 1's frozen WIP manifest; and the resulting
+`HEAD`, affected index entries, and reconciled tracked files must match the verified target commit.
+Retain the hold until its separate retirement authority and content-level postconditions are
+satisfied.
 
 ## Independent clone retirement — preserve refs, metadata, and borrowed objects
 
