@@ -20,7 +20,9 @@
 # By default it refreshes remote-tracking refs, then runs merge-base/merge-tree/rev-parse/diff
 # against explicit refs. It never changes working files, commits, branches, stashes, or
 # user-authored refs.
-# Trial merges can write unreferenced objects into the Git object database.
+# Trial merges write new objects only to a temporary object directory. Set TMPDIR
+# outside the worktree, common Git directory, and all object stores. Use --no-fetch and
+# frozen commit IDs for inspection alongside another checkout writer.
 #
 # Usage (run from anywhere inside the repo):
 #   git_verify_branch_merged.sh <branch> [base] [options]   # base defaults to origin/main
@@ -100,11 +102,86 @@ else
   BASE="${POSITIONAL[1]:-origin/main}"
 fi
 
-if ! git rev-parse --show-toplevel >/dev/null 2>&1; then
+canonical_dir() (
+  unset CDPATH
+  case "$1" in
+    /*) cd -P -- "$1" ;;
+    *) cd -P -- "./$1" ;;
+  esac && printf '%s/' "${PWD%/}"
+)
+
+scratch_is_within() {
+  # Compare directory identities to also catch aliases on case-insensitive filesystems.
+  local directory="${SCRATCH_PARENT%/}"
+  while :; do
+    [ "${directory:-/}" -ef "$1" ] && return 0
+    [ -n "$directory" ] || return 1
+    directory="${directory%/*}"
+  done
+}
+
+check_alternate_scratch() {
+  local inventory line alternate
+  if ! inventory="$(unset TMPDIR GIT_COMMON_DIR GIT_WORK_TREE
+    GIT_OBJECT_DIRECTORY="${SOURCE_OBJECTS%/}" \
+      GIT_OPTIONAL_LOCKS=0 GIT_NO_LAZY_FETCH=1 GIT_ALLOW_PROTOCOL='' \
+      git --git-dir="$COMMON_GIT_DIR" --work-tree="$PWD" count-objects -v
+  )"; then
+    echo "ERROR: cannot enumerate alternate object stores for the TMPDIR check." >&2
+    return 2
+  fi
+  # Git parses the environment list and the recursive info/alternates files.
+  # Pipe instead of a here-string so Bash 3.2 never writes a temp file in TMPDIR before the check.
+  printf '%s\n' "$inventory" | while IFS= read -r line; do
+    case "$line" in
+      'alternate: '*) alternate="${line#alternate: }" ;;
+      *) continue ;;
+    esac
+    if [[ "$alternate" == \"*\" ]]; then
+      alternate="${alternate:1:${#alternate}-2}"
+      # Decode Git's C quoting without interpreting any literal percent signs.
+      # shellcheck disable=SC2059
+      printf -v alternate "${alternate//%/%%}"
+    fi
+    if scratch_is_within "$alternate"; then
+      echo "ERROR: TMPDIR must be outside alternate object stores ('$alternate')." >&2
+      exit 2
+    fi
+  done || return 2
+}
+
+# Resolve relative TMPDIR from the caller's directory before moving to the
+# worktree root. Keep the unchecked path out of Git's environment.
+CALLER_DIR="$PWD"
+SCRATCH_CANDIDATE="${TMPDIR:-/tmp}"
+if ! WORKTREE_ROOT="$(unset TMPDIR && git rev-parse --show-toplevel 2>/dev/null)"; then
   echo "ERROR: not inside a Git repository." >&2
   exit 2
 fi
-cd "$(git rev-parse --show-toplevel)"
+if ! WORKTREE_ROOT="$(canonical_dir "$WORKTREE_ROOT")" ||
+   ! SCRATCH_PARENT="$(canonical_dir "$SCRATCH_CANDIDATE")" ||
+   ! cd -- "$WORKTREE_ROOT" ||
+   ! COMMON_GIT_DIR="$(unset TMPDIR && git rev-parse --git-common-dir)" ||
+   ! COMMON_GIT_DIR="$(canonical_dir "$COMMON_GIT_DIR")" ||
+   ! SOURCE_OBJECTS="$(unset TMPDIR && git rev-parse --git-path objects)" ||
+   ! SOURCE_OBJECTS="$(canonical_dir "$SOURCE_OBJECTS")"; then
+  echo "ERROR: cannot resolve trial-merge source or TMPDIR." >&2
+  exit 2
+fi
+for PROTECTED_DIR in "$WORKTREE_ROOT" "$COMMON_GIT_DIR" "$SOURCE_OBJECTS"; do
+  if scratch_is_within "$PROTECTED_DIR"; then
+    echo "ERROR: TMPDIR must be outside the worktree, common Git directory, and object store." >&2
+    exit 2
+  fi
+done
+if [ -n "${GIT_ALTERNATE_OBJECT_DIRECTORIES:-}" ] || [ -r "${SOURCE_OBJECTS}info/alternates" ]; then
+  check_alternate_scratch || exit 2
+  # The verifier runs Git from the root. Also protect relative entries as seen by its caller.
+  if [ -n "${GIT_ALTERNATE_OBJECT_DIRECTORIES:-}" ] && [ ! "$CALLER_DIR" -ef "$WORKTREE_ROOT" ]; then
+    (cd -- "$CALLER_DIR" && check_alternate_scratch) || exit 2
+  fi
+fi
+export TMPDIR="$SCRATCH_PARENT"
 
 # Best-effort refresh so we compare against current remote state (offline → cached refs).
 # --no-fetch skips this outright — no network attempt at all, for a caller that already knows
@@ -112,9 +189,11 @@ cd "$(git rev-parse --show-toplevel)"
 # fetched once for the whole batch and does not want N redundant fetches).
 if [ "$NO_FETCH" = 1 ]; then
   echo "note: --no-fetch — comparing against whatever refs are already cached, no network attempt made." >&2
+  export GIT_NO_LAZY_FETCH=1 GIT_ALLOW_PROTOCOL=
 else
   git fetch --all --prune --quiet 2>/dev/null || echo "note: fetch failed; comparing against cached refs." >&2
 fi
+export GIT_OPTIONAL_LOCKS=0
 
 # Resolve the branch. Prefer the LOCAL branch of that name: it is what `git branch -D` would
 # delete, and it is the superset of any commits not yet pushed to origin/<branch>. Only fall back
@@ -172,109 +251,143 @@ fi
 #     branch changes nothing, the branch adds nothing base lacks (the classic squash/rebase case
 #     where the count says "ahead" but the content is already upstream). This is sound: it is
 #     exactly Git's merge, so a revert/edit the base lacks WOULD change the tree and fail this. ---
-BASE_TREE="$(git rev-parse "$BASE^{tree}")"
-MERGE_OUTPUT=""
-# A real conflict makes merge-tree exit 1. Capture that status inside an `if`: unlike a bare
-# command substitution, this cannot trigger `set -e` and silently terminate before the script
-# prints its conservative NEEDS REVIEW verdict.
-if MERGE_OUTPUT="$(git merge-tree --write-tree "$BASE" "$BRANCH_REF" 2>&1)"; then
-  MT_RC=0
-else
-  MT_RC=$?
-fi
-# First line only, without a pipe: a real conflict can make $MERGE_OUTPUT far larger than the
-# pipe buffer (measured: 869 lines / 248KB on one repository's conflicting-branch pair). Piping
-# it through `head -1` lets `head` close its read end as soon as it has that line, and the
-# `printf` on the write end then gets SIGPIPE on its next write of the remaining buffered output
-# — bash reports that as exit 141. This assignment has no enclosing `if`, so under `set -e` that
-# 141 terminates the script before it can print the conservative NEEDS REVIEW verdict, turning a
-# routine conflict into a silent crash. Parameter expansion never forks a second process, so there
-# is no pipe and nothing to receive SIGPIPE.
-MERGED_TREE="${MERGE_OUTPUT%%$'\n'*}"
-if [ "$MT_RC" -ge 128 ]; then
-  # `git merge-tree --write-tree` needs git >= 2.38. Older git can't prove containment, so stay
-  # safe: fall through to UNMERGED / NEEDS REVIEW rather than guess "merged".
-  echo "  note: 'git merge-tree --write-tree' unavailable (git < 2.38); cannot prove content" >&2
-  echo "        containment — reporting NEEDS REVIEW conservatively. Upgrade git for a MERGED verdict." >&2
-elif [ "$MT_RC" -eq 0 ] && [ "$MERGED_TREE" = "$BASE_TREE" ]; then
-  echo "  ✓ MERGED (content contained) — a trial merge of '$BRANCH_REF' into '$BASE' changes"
-  echo "    nothing: every change the branch carries is already on base. The 'commits ahead'"
-  echo "    count is a squash/rebase artifact. Safe to delete."
-  exit 0
-fi
-
-# --- Step 3: the --merge-commit rung, only reached because Steps 1-2 could not prove MERGED
-#     against the CURRENT base. Trial-merge the branch into the historical merge commit instead
-#     — this is what still says LANDED when a squash landed the branch and base later changed the
-#     same lines, which is exactly the shape Step 2 cannot clear (see the option's doc comment
-#     above). Step 2's own MT_RC/MERGED_TREE (still in scope) tell us WHICH shape Step 2 failed
-#     with — a conflict (base moved the same lines forward again, nothing missing) reads very
-#     differently from a clean merge that would still change base (base dropped the content after
-#     landing it) — so that shape is reported alongside the verdict instead of only "could not
-#     prove this", which collapses the two into one indistinguishable message. ---
-if [ -n "$MERGE_COMMIT" ]; then
-  if [ "$MT_RC" -ge 128 ]; then
-    CURRENT_BASE_SHAPE="unknown (git merge-tree unavailable against current base)"
-  elif [ "$MT_RC" -eq 0 ]; then
-    # Step 2 already returned above when MT_RC=0 and trees matched, so reaching this line means
-    # they did not: a clean merge that still changes base.
-    CB_NFILES="$(git diff --name-only "$BASE_TREE" "$MERGED_TREE" 2>/dev/null | wc -l | tr -d ' ')"
-    CURRENT_BASE_SHAPE="clean-changes:${CB_NFILES}"
-  else
-    CURRENT_BASE_SHAPE="conflict"
+# Keep the scratch lifetime local. The enclosing shell retains its EXIT handler.
+(
+  BASE_TREE="$(git rev-parse "$BASE^{tree}")"
+  if ! TRIAL_OBJECTS="$(mktemp -d "${SCRATCH_PARENT}git-trial-objects.XXXXXXXX")"; then
+    echo "ERROR: cannot prepare an isolated trial-merge object store." >&2
+    exit 2
   fi
+  verdict=0
+  trap '
+    verdict=$?
+    rm -rf -- "$TRIAL_OBJECTS" >&2 ||
+      printf "warning: could not remove trial-merge object directory %s\n" "$TRIAL_OBJECTS" >&2 || :
+    exit "$verdict"
+  ' EXIT
 
-  MC_TREE="$(git rev-parse "${MERGE_COMMIT}^{tree}")"
-  MC_OUTPUT=""
-  if MC_OUTPUT="$(git merge-tree --write-tree "$MERGE_COMMIT" "$BRANCH_REF" 2>&1)"; then
-    MC_RC=0
+  # Git accepts C-quoted paths in the alternates list. Quote the source path so a
+  # literal colon stays in the path, and keep any alternates supplied by the caller.
+  SOURCE_OBJECTS=${SOURCE_OBJECTS%/}
+  SOURCE_OBJECTS=${SOURCE_OBJECTS//\\/\\\\}
+  SOURCE_OBJECTS=${SOURCE_OBJECTS//\"/\\\"}
+  TRIAL_ALTERNATES="\"$SOURCE_OBJECTS\"${GIT_ALTERNATE_OBJECT_DIRECTORIES:+:$GIT_ALTERNATE_OBJECT_DIRECTORIES}"
+  trial_git() {
+    GIT_OBJECT_DIRECTORY="$TRIAL_OBJECTS" \
+    GIT_ALTERNATE_OBJECT_DIRECTORIES="$TRIAL_ALTERNATES" \
+      git --no-optional-locks -c maintenance.auto=false "$@"
+  }
+
+  MERGE_OUTPUT=""
+  # A real conflict makes merge-tree exit 1. Capture that status inside an `if`: unlike a bare
+  # command substitution, this cannot trigger `set -e` and silently terminate before the script
+  # prints its conservative NEEDS REVIEW verdict.
+  if MERGE_OUTPUT="$(trial_git merge-tree --write-tree "$BASE" "$BRANCH_REF" 2>&1)"; then
+    MT_RC=0
   else
-    MC_RC=$?
+    MT_RC=$?
   fi
-  # Same SIGPIPE hazard as $MERGED_TREE above, and the same fix: no pipe, no early-closing reader.
-  MC_MERGED_TREE="${MC_OUTPUT%%$'\n'*}"
-  if [ "$MC_RC" -eq 0 ] && [ "$MC_MERGED_TREE" = "$MC_TREE" ]; then
-    echo "  ✓ LANDED AT MERGE ${MERGE_COMMIT:0:12} — a trial merge of '$BRANCH_REF' into that merge"
-    echo "    commit changes nothing: the branch's content was fully present there. The CURRENT"
-    echo "    base trial merge (Step 2) could not prove this — current-base shape: $CURRENT_BASE_SHAPE."
-    echo "    BOUNDARY: this proves containment AT THAT MERGE COMMIT, not that '$BASE' still"
-    echo "    contains it now."
-    case "$CURRENT_BASE_SHAPE" in
-      clean-changes:*)
-        echo "    The current-base merge was CLEAN but would still change base — that shape, not a"
-        echo "    conflict, is the candidate-regression fingerprint: see"
-        echo "    references/merge_verification.md's 'Landed, then lost' investigation before"
-        echo "    concluding whether this is actually missing now."
-        ;;
-      conflict)
-        echo "    The current-base merge CONFLICTED — base changed the same lines again (e.g. a"
-        echo "    later version bump); that is the routine case this rung exists for, not evidence"
-        echo "    of anything missing."
-        ;;
-    esac
+  # First line only, without a pipe: a real conflict can make $MERGE_OUTPUT far larger than the
+  # pipe buffer (measured: 869 lines / 248KB on one repository's conflicting-branch pair). Piping
+  # it through `head -1` lets `head` close its read end as soon as it has that line, and the
+  # `printf` on the write end then gets SIGPIPE on its next write of the remaining buffered output
+  # — bash reports that as exit 141. This assignment has no enclosing `if`, so under `set -e` that
+  # 141 terminates the script before it can print the conservative NEEDS REVIEW verdict, turning a
+  # routine conflict into a silent crash. Parameter expansion never forks a second process, so there
+  # is no pipe and nothing to receive SIGPIPE.
+  MERGED_TREE="${MERGE_OUTPUT%%$'\n'*}"
+  if [ "$MT_RC" -gt 1 ]; then
+    echo "  note: current-base trial merge failed (exit $MT_RC)." >&2
+    printf '        %s\n' "$MERGE_OUTPUT" >&2
+  elif [ "$MT_RC" -eq 0 ] && [ "$MERGED_TREE" = "$BASE_TREE" ]; then
+    echo "  ✓ MERGED (content contained) — a trial merge of '$BRANCH_REF' into '$BASE' changes"
+    echo "    nothing: every change the branch carries is already on base. The 'commits ahead'"
+    echo "    count is a squash/rebase artifact. Safe to delete."
     exit 0
   fi
-  echo "  (--merge-commit ${MERGE_COMMIT:0:12} also does not prove containment: a trial merge of" >&2
-  echo "   '$BRANCH_REF' into it still changes that commit's tree — falling through to NEEDS REVIEW.)" >&2
-fi
 
-# --- Step 4: cannot prove contained → report for review, listing the branch's own contribution
-#     (three-dot: what the branch changed since it diverged from base). core.quotePath=false so
-#     CJK/Unicode paths display correctly; --no-renames so a rename shows as add+delete; `--`
-#     so a branch named like a path (e.g. `docs`) can never be mistaken for a pathspec. ---
-echo "  ✗ UNMERGED / NEEDS REVIEW — a trial merge of '$BRANCH_REF' into '$BASE' would change base,"
-echo "    so the branch carries content base does not already have. Its contribution to review:"
-echo ""
-CONTRIB="$(git -c core.quotePath=false diff --no-renames --name-status "$BASE...$BRANCH_REF" -- 2>/dev/null || true)"
-if [ -n "$CONTRIB" ]; then
-  printf '%s\n' "$CONTRIB" | sed 's/^/      /'
-else
-  echo "      (no path-level diff on the branch side; the divergence may be a merge/history"
-  echo "       difference — inspect with: git log $BASE..$BRANCH_REF)"
-fi
-echo ""
-echo "    Inspect the full contribution with:  git diff $BASE...$BRANCH_REF"
-echo "    NOTE (per merge_verification.md): this is the SAFE direction — a false UNMERGED costs"
-echo "    only a second look, whereas a false MERGED loses work. If base merely evolved past the"
-echo "    branch, confirm the specific lines are truly redundant before deleting."
-exit 1
+  # --- Step 3: the --merge-commit rung, only reached because Steps 1-2 could not prove MERGED
+  #     against the CURRENT base. Trial-merge the branch into the historical merge commit instead
+  #     — this is what still says LANDED when a squash landed the branch and base later changed the
+  #     same lines, which is exactly the shape Step 2 cannot clear (see the option's doc comment
+  #     above). Step 2's own MT_RC/MERGED_TREE (still in scope) tell us WHICH shape Step 2 failed
+  #     with — a conflict (base moved the same lines forward again, nothing missing) reads very
+  #     differently from a clean merge that would still change base (base dropped the content after
+  #     landing it) — so that shape is reported alongside the verdict instead of only "could not
+  #     prove this", which collapses the two into one indistinguishable message. ---
+  if [ -n "$MERGE_COMMIT" ]; then
+    case "$MT_RC" in
+      0)
+        CB_NFILES="$(trial_git diff --name-only "$BASE_TREE" "$MERGED_TREE" -- | wc -l | tr -d ' ')"
+        CURRENT_BASE_SHAPE="clean-changes:${CB_NFILES}"
+        ;;
+      1) CURRENT_BASE_SHAPE="conflict" ;;
+      *) CURRENT_BASE_SHAPE="probe-error (exit $MT_RC)" ;;
+    esac
+
+    MC_TREE="$(git rev-parse "${MERGE_COMMIT}^{tree}")"
+    MC_OUTPUT=""
+    if MC_OUTPUT="$(trial_git merge-tree --write-tree "$MERGE_COMMIT" "$BRANCH_REF" 2>&1)"; then
+      MC_RC=0
+    else
+      MC_RC=$?
+    fi
+    # Same SIGPIPE hazard as $MERGED_TREE above, and the same fix: no pipe, no early-closing reader.
+    MC_MERGED_TREE="${MC_OUTPUT%%$'\n'*}"
+    if [ "$MC_RC" -eq 0 ] && [ "$MC_MERGED_TREE" = "$MC_TREE" ]; then
+      echo "  ✓ LANDED AT MERGE ${MERGE_COMMIT:0:12} — a trial merge of '$BRANCH_REF' into that merge"
+      echo "    commit changes nothing: the branch's content was fully present there. The CURRENT"
+      echo "    base trial merge (Step 2) could not prove this — current-base shape: $CURRENT_BASE_SHAPE."
+      echo "    BOUNDARY: this proves containment AT THAT MERGE COMMIT, not that '$BASE' still"
+      echo "    contains it now."
+      case "$CURRENT_BASE_SHAPE" in
+        clean-changes:*)
+          echo "    The current-base merge was CLEAN but would still change base — that shape, not a"
+          echo "    conflict, is the candidate-regression fingerprint: see"
+          echo "    references/merge_verification.md's 'Landed, then lost' investigation before"
+          echo "    concluding whether this is actually missing now."
+          ;;
+        conflict)
+          echo "    The current-base merge CONFLICTED — base changed the same lines again (e.g. a"
+          echo "    later version bump); that is the routine case this rung exists for, not evidence"
+          echo "    of anything missing."
+          ;;
+      esac
+      exit 0
+    fi
+    case "$MC_RC" in
+      0) MC_REASON="trial merge would change its tree" ;;
+      1) MC_REASON="trial merge conflicted" ;;
+      *) MC_REASON="trial merge failed (exit $MC_RC)" ;;
+    esac
+    echo "  (--merge-commit ${MERGE_COMMIT:0:12} also does not prove containment: $MC_REASON.)" >&2
+    if [ "$MC_RC" -gt 1 ]; then
+      printf '        %s\n' "$MC_OUTPUT" >&2
+    fi
+  fi
+
+  # --- Step 4: cannot prove contained → report for review, listing the branch's own contribution
+  #     (three-dot: what the branch changed since it diverged from base). core.quotePath=false so
+  #     CJK/Unicode paths display correctly; --no-renames so a rename shows as add+delete; `--`
+  #     so a branch named like a path (e.g. `docs`) can never be mistaken for a pathspec. ---
+  case "$MT_RC" in
+    0) echo "  ✗ UNMERGED / NEEDS REVIEW — a trial merge into '$BASE' would change base." ;;
+    1) echo "  ✗ UNMERGED / NEEDS REVIEW — a trial merge into '$BASE' conflicted." ;;
+    *) echo "  ✗ UNMERGED / NEEDS REVIEW — current-base shape: probe-error (exit $MT_RC)." ;;
+  esac
+  echo "    Branch contribution to review:"
+  echo ""
+  CONTRIB="$(git -c core.quotePath=false diff --no-renames --name-status "$BASE...$BRANCH_REF" -- 2>/dev/null || true)"
+  if [ -n "$CONTRIB" ]; then
+    printf '%s\n' "$CONTRIB" | sed 's/^/      /'
+  else
+    echo "      (no path-level diff on the branch side; the divergence may be a merge/history"
+    echo "       difference — inspect with: git log $BASE..$BRANCH_REF)"
+  fi
+  echo ""
+  echo "    Inspect the full contribution with:  git diff $BASE...$BRANCH_REF"
+  echo "    NOTE (per merge_verification.md): this is the SAFE direction — a false UNMERGED costs"
+  echo "    only a second look, whereas a false MERGED loses work. If base merely evolved past the"
+  echo "    branch, confirm the specific lines are truly redundant before deleting."
+  exit 1
+)

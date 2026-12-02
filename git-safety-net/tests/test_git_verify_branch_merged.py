@@ -15,6 +15,7 @@ a second look. Several cases below therefore pin an UNMERGED verdict that a text
 
 from __future__ import annotations
 
+import os
 import re
 import subprocess
 import tempfile
@@ -38,6 +39,14 @@ def _git_version() -> tuple[int, int]:
 # beats failing a healthy runner: a check that misfires on good input trains people to
 # bypass it.
 HAS_WRITE_TREE = _git_version() >= (2, 38)
+
+
+def isolated_merge_recipe() -> str:
+    reference = (SKILL_DIR / "references" / "merge_verification.md").read_text(
+        encoding="utf-8"
+    )
+    section = reference.split("### Run a trial merge without writing to the repository", 1)[1]
+    return section.split("```bash\n", 1)[1].split("\n```", 1)[0]
 
 
 class VerifyBranchMergedTests(unittest.TestCase):
@@ -95,6 +104,208 @@ class VerifyBranchMergedTests(unittest.TestCase):
         self.write("a.txt", "a\n")
         self.commit("base")
         self.in_repo("push", "-q", "origin", "main")
+
+    @unittest.skipUnless(HAS_WRITE_TREE, "git merge-tree --write-tree needs git >= 2.38")
+    def test_isolated_trial_merge_preserves_source_objects_and_indexes(self) -> None:
+        self.repo = self.repo.rename(self.root / 'repo "source": scratch')
+        original = "top\nfirst\nmiddle-a\nmiddle-b\nmiddle-c\nlast\nbottom\n"
+        self.write("layout.txt", original)
+        self.commit("base")
+        self.in_repo("switch", "-qc", "feature")
+        self.write("layout.txt", original.replace("first", "feature line"))
+        self.commit("feature changes the first line")
+        self.in_repo("switch", "-q", "main")
+        self.write("layout.txt", original.replace("last", "base line"))
+        self.commit("main changes the last line")
+        base = self.in_repo("rev-parse", "main").stdout.strip()
+        branch = self.in_repo("rev-parse", "feature").stdout.strip()
+
+        linked = self.root / "linked"
+        self.in_repo("worktree", "add", "-q", "--detach", str(linked), base)
+        git_dir = self.repo / ".git"
+        objects = git_dir / "objects"
+        alternate = self.root / "alternate:objects"
+        alternate.mkdir()
+        (objects / "info/alternates").write_text(
+            f"{os.path.relpath(alternate, objects)}\n", encoding="utf-8",
+        )
+        linked_index = Path(
+            self.git("-C", str(linked), "rev-parse", "--git-path", "index").stdout.strip()
+        )
+
+        def source_snapshot() -> tuple[dict[Path, bytes], list[tuple[bytes, int]]]:
+            return (
+                {path.relative_to(objects): path.read_bytes()
+                 for path in objects.rglob("*") if path.is_file()},
+                [(index.read_bytes(), index.stat().st_mtime_ns)
+                 for index in (git_dir / "index", linked_index)],
+            )
+
+        before = source_snapshot()
+        self.assertTrue(before[0])
+        control = self.root / "writable-control"
+        self.git("clone", "-q", "--no-local", "--no-checkout", str(self.repo), str(control))
+        expected_tree = self.git(
+            "-C", str(control), "merge-tree", "--write-tree", base, branch
+        ).stdout.strip()
+        self.assertIn(
+            "feature line\nmiddle-a\nmiddle-b\nmiddle-c\nbase line",
+            self.git("-C", str(control), "show", f"{expected_tree}:layout.txt").stdout,
+        )
+        self.assertNotIn(Path(expected_tree[:2], expected_tree[2:]), before[0])
+
+        scratch = self.root / "trial-scratch"
+        scratch.mkdir()
+        env = {**os.environ, "BASE_SHA": base, "BRANCH_SHA": branch, "TMPDIR": str(scratch)}
+        result = subprocess.run(
+            ["bash", "-c", isolated_merge_recipe()],
+            cwd=linked, env=env, capture_output=True, text=True,
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(result.stdout.strip(), expected_tree)
+        self.assertEqual(source_snapshot(), before)
+        self.assertEqual(list(scratch.glob("git-trial-objects.*")), [])
+
+        result = subprocess.run(
+            ["bash", str(SCRIPT), branch, base, "--no-fetch"],
+            cwd=linked, env=env, capture_output=True, text=True,
+        )
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("UNMERGED / NEEDS REVIEW", result.stdout)
+        self.assertNotIn("cannot prove content", result.stderr)
+        self.assertEqual(source_snapshot(), before)
+        self.assertEqual(list(scratch.glob("git-trial-objects.*")), [])
+
+    def test_trial_merge_rejects_scratch_inside_protected_directories(self) -> None:
+        self.write("base.txt", "base\n")
+        self.commit("base")
+        self.in_repo("switch", "-qc", "feature")
+        self.write("feature.txt", "feature\n")
+        self.commit("feature")
+        self.in_repo("switch", "-q", "main")
+        self.write("main.txt", "main\n")
+        self.commit("main diverges")
+        base = self.in_repo("rev-parse", "main").stdout.strip()
+        branch = self.in_repo("rev-parse", "feature").stdout.strip()
+        linked = self.root / "linked"
+        self.in_repo("worktree", "add", "-q", "--detach", str(linked), base)
+        common = self.repo / ".git"
+        objects = common / "objects"
+        alias = self.root / "scratch-alias"
+        alias.symlink_to(objects, target_is_directory=True)
+        external_objects = self.root / "external-objects"
+        external_scratch = external_objects / "scratch"
+        external_scratch.mkdir(parents=True)
+        override_store = {
+            "GIT_OBJECT_DIRECTORY": str(external_objects),
+            "GIT_ALTERNATE_OBJECT_DIRECTORIES": str(objects),
+        }
+        file_alternate = self.root / "file alternate"
+        file_scratch = file_alternate / "scratch"
+        file_scratch.mkdir(parents=True)
+        (objects / "info/alternates").write_text(
+            f"# comment\n{os.path.relpath(file_alternate, objects)}\n", encoding="utf-8",
+        )
+        startup = self.root / "record-mktemp.sh"
+        startup.write_text(
+            "mktemp() { printf 'mktemp invoked\\n' >&2; command mktemp \"$@\"; }\n",
+            encoding="utf-8",
+        )
+
+        commands = (
+            ["bash", str(SCRIPT), branch, base],
+            ["bash", "-c", isolated_merge_recipe()],
+            ["/bin/bash", "-c", isolated_merge_recipe()],
+        )
+        cases = (
+            (objects, objects, {}),
+            (alias, objects, {}),
+            (common, common, {}),
+            (linked, linked, {}),
+            (external_scratch, external_objects, override_store),
+            (external_scratch, external_objects,
+             {"GIT_ALTERNATE_OBJECT_DIRECTORIES": str(external_objects)}),
+            (file_scratch, file_alternate, {}),
+        )
+        for scratch, protected, overrides in cases:
+            for command in commands:
+                with self.subTest(scratch=scratch, bash=command[0], entry=command[1]):
+                    before = set(protected.rglob("*"))
+                    env = {
+                        **os.environ, **overrides, "BASE_SHA": base, "BRANCH_SHA": branch,
+                        "TMPDIR": str(scratch), "BASH_ENV": str(startup),
+                    }
+                    result = subprocess.run(
+                        command, cwd=linked, env=env, capture_output=True, text=True
+                    )
+                    self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+                    self.assertIn("TMPDIR must be outside", result.stderr)
+                    self.assertNotIn("mktemp invoked", result.stderr)
+                    self.assertEqual(set(protected.rglob("*")), before)
+
+    def test_relative_tmpdir_from_subdirectory_rejects_worktree_root(self) -> None:
+        self.write("base.txt", "base\n")
+        self.commit("base")
+        self.in_repo("switch", "-qc", "feature")
+        self.write("feature.txt", "feature\n")
+        self.commit("feature")
+        subdirectory = self.repo / "nested"
+        subdirectory.mkdir()
+        startup = self.root / "record-mktemp.sh"
+        startup.write_text(
+            "mktemp() { printf 'mktemp invoked\\n' >&2; return 42; }\n",
+            encoding="utf-8",
+        )
+        before = set(self.repo.rglob("*"))
+
+        result = subprocess.run(
+            ["bash", str(SCRIPT), "feature", "main", "--no-fetch"],
+            cwd=subdirectory,
+            env={**os.environ, "TMPDIR": "..", "BASH_ENV": str(startup)},
+            capture_output=True, text=True,
+        )
+
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertNotIn("mktemp invoked", result.stderr)
+        self.assertIn("TMPDIR must be outside", result.stderr)
+        self.assertEqual(set(self.repo.rglob("*")), before)
+
+    @unittest.skipUnless(HAS_WRITE_TREE, "git merge-tree --write-tree needs git >= 2.38")
+    def test_cleanup_failure_preserves_verdict_and_bash_env_exit_trap(self) -> None:
+        self.write("base.txt", "base\n")
+        self.commit("base")
+        self.in_repo("switch", "-qc", "feature")
+        self.write("feature.txt", "feature\n")
+        self.commit("feature")
+        self.in_repo("switch", "-qc", "pending")
+        self.write("pending.txt", "pending\n")
+        self.commit("pending")
+        self.in_repo("switch", "-q", "main")
+        self.in_repo("merge", "-q", "--squash", "feature")
+        self.in_repo("commit", "-qm", "squash feature")
+
+        startup = self.root / "caller-startup.sh"
+        startup.write_text(
+            "trap 'printf \"caller EXIT: %s\\n\" \"$?\" >&2' EXIT\n"
+            "rm() { return 42; }\n",
+            encoding="utf-8",
+        )
+        cases = (("feature", 0, "MERGED (content contained)"),
+                 ("pending", 1, "UNMERGED / NEEDS REVIEW"))
+        for branch, expected, verdict in cases:
+            with self.subTest(branch=branch):
+                scratch = self.root / f"scratch-{branch}"
+                scratch.mkdir()
+                env = {**os.environ, "TMPDIR": str(scratch), "BASH_ENV": str(startup)}
+                result = subprocess.run(
+                    ["bash", str(SCRIPT), branch, "main", "--no-fetch"],
+                    cwd=self.repo, env=env, capture_output=True, text=True,
+                )
+                self.assertEqual(result.returncode, expected, result.stdout + result.stderr)
+                self.assertIn(verdict, result.stdout)
+                self.assertIn("warning: could not remove trial-merge object directory", result.stderr)
+                self.assertEqual(result.stderr.count(f"caller EXIT: {expected}\n"), 1)
+                self.assertEqual(len(list(scratch.glob("git-trial-objects.*"))), 1)
 
     # ---- MERGED verdicts -----------------------------------------------------
 

@@ -228,8 +228,10 @@ including the independent clones no in-repo command can see:
 
 ```bash
 scripts/git_find_all_checkouts.sh              # defaults to this repo's parent + grandparent
-DEPTH=6 scripts/git_find_all_checkouts.sh ~    # widen when clones live far from each other
 ```
+
+For deeply nested task trees, use the
+[scoped depth escalation](references/merge_verification.md#1-freeze-the-outcome-and-the-first-ref-snapshot).
 
 It matches sibling checkouts by normalized remote URL (so the SSH and HTTPS forms of one
 repository compare equal), falling back to **any shared commit history** whenever either the current
@@ -365,9 +367,11 @@ This mode is the one direction where a stale base is *unsafe* (rule 1): judged a
 `origin/main`, a branch whose content landed hours ago still reads UNMERGED, and "rescuing" it
 re-applies an older version over whatever was built on top. The script fetches first for exactly
 that reason. Because fetch moves remote-tracking refs, run it only after existing coordination has
-quiesced every checkout writer and transferred exclusive ownership. If that cannot happen, stay
-read-only and report that the merge verdict is unavailable. If the fetch itself fails after
-ownership transfer, the script falls back to cached refs and says so **on stderr only**.
+quiesced every checkout writer and transferred exclusive ownership. During a read-only audit,
+use the [isolated trial merge](references/merge_verification.md#run-a-trial-merge-without-writing-to-the-repository)
+with frozen SHAs. A verdict against cached commits needs fresh authority before retirement.
+If the fetch fails after ownership transfer, the script falls back to cached refs and says so
+**on stderr only**.
 Treat that line as a blocker, not a footnote: rerun once the network is back before acting on the
 verdict. Comparing by hand (`git diff origin/main <branch>`, `git log origin/main..<branch>`) has
 no such safety net at all — the sole writer must refresh authority first, and two-dot vs three-dot
@@ -863,11 +867,11 @@ never tell a user to run bare `git_verify_branch_merged.sh` unless `command -v` 
 
 | Script | Does | Mutates? |
 |---|---|---|
-| `scripts/git_find_all_checkouts.sh [root ...]` | Find every checkout of this repo on the machine — including independent clones invisible to `git worktree list` — and flag uncommitted/untracked/unpushed work, remote-cache age, and borrowed alternates object stores | Nothing (read-only, no fetch) |
+| `scripts/git_find_all_checkouts.sh [root ...]` | Find matching checkouts within the scanned roots and depth, including independent clones, and flag uncommitted/untracked/unpushed work, remote-cache age, and borrowed alternates object stores | Nothing (read-only, no fetch) |
 | `scripts/git_hosted_vs_cached.sh [remote]` | Ask the hosting service directly (`git ls-remote --heads`) and diff it against this checkout's cached `refs/remotes/<remote>/*`: same / different-SHA / hosted-only / cached-only (prune candidate). A failed `ls-remote` exits 3 and never presents the cache as hosted truth | Nothing (read-only, no fetch — the one authoritative query is `ls-remote`, not `fetch`) |
 | `scripts/git_loss_audit.sh [remote]` | Refresh one remote, then report every worktree, local ref/tag, reflog-only commit, stash, and dangler; no exclusions, so the whole evidence surface must be in scope | Remote-tracking refs only |
 | `scripts/git_preserve_danglers.sh [--patch-dir DIR]` | Pin every dangling commit to `refs/dangling-backup/`, optional patches; whole-set only | Adds refs only (never deletes/gc) |
-| `scripts/git_verify_branch_merged.sh <branch> [base] [--no-fetch] [--base REF] [--merge-commit SHA]` | Give a content-level MERGED/UNMERGED verdict for one branch. `--merge-commit` adds a rung that proves containment at a historical merge commit when base later changed the same lines and the CURRENT base can no longer prove it; the verdict also names the current-base shape (conflict = routine, clean-but-changes = regression candidate). `--no-fetch`/`--base` support offline and flag-driven batch use | Remote-tracking refs unless `--no-fetch`; trial merges can write unreferenced Git objects in either mode |
+| `scripts/git_verify_branch_merged.sh <branch> [base] [--no-fetch] [--base REF] [--merge-commit SHA]` | Give a content-level MERGED/UNMERGED verdict for one branch. `--merge-commit` adds a rung that proves containment at a historical merge commit when base later changed the same lines and the CURRENT base can no longer prove it; the verdict also names the current-base shape (conflict = routine, clean-but-changes = regression candidate). `--no-fetch`/`--base` support offline and flag-driven batch use | Refreshes remote-tracking refs unless `--no-fetch`. Trial objects live in a temporary directory. |
 | `scripts/git_classify_refs.sh --base SHA [--pr-map JSON] [--all-namespaces]` | Batch content classification; bind a selected set with `--expected-common-dir PATH --target-manifest TSV` to reject another clone or missing/moved tips and report full OIDs plus coverage. Classification success does not establish convergence. `--pr-map` retains the historical-merge rung. | Trial merges can write unreferenced Git objects; no fetch or changes to refs, index or working files; no ownership or deletion authority |
 | `scripts/git_align_checkout.sh --preview --target SHA` / `--apply --target SHA --source-worktree PATH --backup-manifest FILE` | Preview or materialize a checkout's content up to a target commit without a throwaway snapshot branch and without moving HEAD; `--apply` only overwrites a path once its current content is proven reproducible (target's own history, or a manifest sha256) | `--preview`: nothing. `--apply`: working-tree files only for paths it proves safe — never the real index, never HEAD, never a delete |
 | `scripts/git_export_before_drop.sh [export options]` | Export authorized refs or stashes; follow [the recovery procedure](references/recovery_playbook.md#export-and-recover-selected-stashes) for dependencies, artifacts and restoration | Writes backup files only (never drops/deletes) |
@@ -883,9 +887,9 @@ They use read-only enumeration/configuration commands such as
 `find`, `config`, `symbolic-ref`, `submodule status`, `status`, `cat-file`, `rev-list`, `rev-parse`,
 `fsck`, `for-each-ref`, and `remote get-url`; plus scoped `fetch`, `archive`, `bundle create/verify`,
 metadata hashing/archive, and (preserve only) `update-ref` where each script's table row says so.
-Any helper that fetches, writes backup state,
-adds refs, or creates trial-merge objects runs only after existing coordination transfers exclusive writer ownership. None of
-the helpers authorizes `checkout`, `reset`, `push`, `stash drop`, `branch -d`, or `gc`.
+Any helper that fetches, writes backup state, adds refs, or writes to the repository's object
+store runs only after existing coordination transfers exclusive writer ownership. None of the
+helpers authorizes `checkout`, `reset`, `push`, `stash drop`, `branch -d`, or `gc`.
 
 ## Troubleshooting
 

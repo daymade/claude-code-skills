@@ -41,20 +41,26 @@
 #
 #   With no arguments it searches the parent and grandparent of this repository — where
 #   sibling clones actually accumulate (`~/workspace/js/repo` plus `~/workspace/repo-hotfix`).
-#   Pass explicit roots to widen (`~`) or narrow the sweep. Set DEPTH=<n> to change how deep
-#   each root is scanned (default 4; raise it for deeply nested layouts). Set STALE_AFTER=<s>
-#   to change when a checkout's cached remote refs are called stale (default 3600 seconds).
+#   Pass explicit roots to widen or narrow the sweep. The default DEPTH=4 counts the
+#   checkout's .git entry. Set an integer from 1 to 1000. For nested task trees, run DEPTH=12
+#   with the task root as an explicit argument. Set STALE_AFTER=<s> to change when a
+#   checkout's cached remote refs are called stale (default 3600 seconds).
 #
 # EXIT: 0 when no OTHER checkout holds at-risk work; 1 when any other checkout has
-# uncommitted changes, untracked files, or unpushed commits; 2 if not run inside a Git repo.
+# uncommitted changes, untracked files, or unpushed commits; 2 for invalid depth or no Git repo.
 
 set -uo pipefail
 
-DEPTH="${DEPTH:-4}"
+DEPTH="${DEPTH-4}"
 STALE_AFTER="${STALE_AFTER:-3600}"
 
+if [[ ! "$DEPTH" =~ ^[1-9][0-9]{0,3}$ ]] || (( DEPTH > 1000 )); then
+  printf 'ERROR: DEPTH must be a positive integer from 1 to 1000 (got %q).\n' "$DEPTH" >&2
+  exit 2
+fi
+
 safe_git() {
-  GIT_OPTIONAL_LOCKS=0 git --no-pager \
+  GIT_OPTIONAL_LOCKS=0 git --no-optional-locks --no-pager \
     -c core.fsmonitor=false \
     -c core.untrackedCache=false \
     -c status.submoduleSummary=false \
@@ -186,9 +192,9 @@ for root in "${ROOTS[@]}"; do
   while IFS= read -r gitpath; do
     [ -n "$gitpath" ] && CANDIDATES+=("$gitpath")
   done < <(
-    find "$root" -maxdepth "$DEPTH" -name '.git' \( -type d -o -type f \) \
-      -not -path '*/node_modules/*' -not -path '*/.venv/*' \
-      -not -path '*/vendor/*' -not -path '*/.terraform/*' 2>/dev/null
+    find "$root" -maxdepth "$DEPTH" \
+      \( -type d \( -name node_modules -o -name .venv -o -name vendor -o -name .terraform \) \) -prune -o \
+      -name '.git' \( -type d -o -type f \) -print -prune 2>/dev/null
   )
 done
 
@@ -198,7 +204,8 @@ FOUND_SELF=0
 STALE_SEEN=0
 SEEN=""
 
-for gitpath in "${CANDIDATES[@]}"; do
+# Bash 3.2 treats an empty array as unset when nounset is enabled.
+for gitpath in ${CANDIDATES[@]+"${CANDIDATES[@]}"}; do
   checkout_raw="$(dirname "$gitpath")"
   checkout="$(canonical_dir "$checkout_raw")" || continue
 
@@ -339,7 +346,7 @@ fi
 if [ "$FOUND" -eq 0 ]; then
   echo "No matching checkout was found under the requested search roots."
 elif [ "$FOUND" -eq 1 ] && [ "$FOUND_SELF" -eq 1 ]; then
-  echo "Only this checkout exists — no hidden clone is holding work."
+  echo "Only the current checkout matched within the requested roots and depth."
 elif [ "$FOUND_SELF" -eq 0 ]; then
   echo "Note: the current repository was outside the requested search roots."
 fi
