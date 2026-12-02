@@ -1910,7 +1910,11 @@ class CompactCommandTest(unittest.TestCase):
         self.assertIn("Ghostty 1.4 or later", setup)
         self.assertIn("macos-applescript = true", setup)
         self.assertIn("**Automation** permission", setup)
-        self.assertIn("**Accessibility** permission", setup)
+        self.assertIn("(restore_mechanics.md#the-working-protocol)", setup)
+        restore = reference.with_name("restore_mechanics.md").read_text()
+        protocol = restore.split("## The working protocol\n", 1)[1].split("\n## ", 1)[0]
+        legacy = protocol.split("For the legacy keystroke route", 1)[1].split("\n2. ", 1)[0]
+        self.assertIn("Accessibility", legacy)
         command = setup.split("```bash\n", 1)[1].split("\n```", 1)[0]
         arguments = command.split(" compact ", 1)[1].split()
         self.assertEqual(arguments, ["--all-claude", "--dry-run", "--json"])
