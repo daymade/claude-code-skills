@@ -10,6 +10,14 @@ for each check. Resolve a missing app scope at the app layer. If the user
 already has the required scopes, proceed to target verification without asking
 for another login for the workflow.
 
+For an approved `--domain all` login, read the app-enabled user scopes with
+`lark-cli auth scopes --profile "<profile>" --json` and compare them with the
+installed CLI's all-domain scope set. Pass unenabled peripheral scopes as a
+comma-separated `--exclude` list to keep the intersection. Resolve missing
+required app scopes at the app layer. If the CLI does not expose the full
+preset, derive exclusions from the exact missing scopes reported by error
+`20027` in CLI output or on the browser consent page.
+
 ## Start and deliver the link
 
 Use the device-flow helper only after the current embedded `lark-shared`
@@ -50,6 +58,36 @@ When the CLI provides no lifetime selector, the provider sets credential expiry.
 The deadline on the authorization link is the time to complete consent. Read the actual credential and
 refresh evidence after completion.
 
+When verified renewability is required, run `lark-cli --version` before
+starting consent and confirm support for the `refresh_token_issued` completion
+field, introduced in v1.0.99. Confirm the app's
+refresh-token setting is enabled and published. If either prerequisite is
+unconfirmed, stop before issuing the consent link and report the gap.
+
+For an approved permanent full-domain grant, pass `--domain all` to the helper
+`start` or the official split-flow start. `lark-cli` v1.0.96 adds `offline_access`
+automatically in device flow. Add `--scope "offline_access"` when the installed
+CLI requires an explicit renewal scope. Never narrow an approved all-domain
+grant to a single domain or substitute a non-renewable grant for a requested
+renewable one. Read back issuance after consent using the installed CLI's
+available evidence.
+
+Error `20027` (`当前应用权限不足`) during `--domain all` can appear in CLI
+output or on the browser consent page after startup succeeds. Copy the exact
+missing scope identifiers from either surface. Resolve required scopes at the
+app layer. For unused peripheral scopes, merge the exact identifiers into the
+existing `--exclude "<missing_scope_1>,<missing_scope_2>"` list and report them
+with the grant readback.
+
+Before starting with updated exclusions, confirm the previous flow for that
+profile has finished, expired or been cleanly cleared. For the helper, verify
+`worker_active: false` and that the prior code is no longer pending. Run a new
+`start` with the same profile and updated exclusions. Helper `retry` preserves
+the previous selectors. If the helper only reports
+`device_authorization_start_failed`, first confirm no flow is active for that
+profile, then use the protected split-flow start with the same selectors to
+inspect the underlying CLI error.
+
 Resolve `<router-dir>` to this installed Skill directory. Run once with the
 already-authorized scope/domain selectors and excludes:
 
@@ -63,6 +101,35 @@ Use repeatable `--domain` and `--exclude`, or `--recommend`, only when those exa
 selections are already authorized. `--authorization-confirmed` records the
 caller's authorization check; it does not obtain consent or permit extra scopes.
 Never omit the selector and fall back to the CLI's all-domain default.
+
+For an official split-flow start, capture raw stdout and stderr privately before
+showing the link. Use the router's machine-readable environment flags. This
+approved all-domain example uses `jq` and a new private directory outside the
+repository on a POSIX host. Substitute the approved selectors for other grants
+and add any authorized `--scope` and `--exclude` values before starting.
+
+```bash
+command -v jq >/dev/null || exit 1
+umask 077
+flow_dir="<new-private-flow-dir>"
+mkdir -m 700 "$flow_dir" || exit 1
+lark-cli auth login --profile "<profile>" --domain all --no-wait --json \
+  >"$flow_dir/start.json" 2>"$flow_dir/start.err" &&
+  jq -es '
+    select(length == 1) | .[0]
+    | select((.device_code | type == "string" and length > 0)
+      and (.verification_url | type) == "string" and (.verification_url | length) > 0
+      and (.expires_in | type) == "number" and .expires_in > 0)
+    | {verification_url, expires_in}
+      + (if (.user_code | type) == "string" and (.user_code | length) > 0
+         then {user_code} else {} end)
+  ' "$flow_dir/start.json" 2>/dev/null
+```
+
+Keep the private capture bound to its profile for later polling and remove it
+when the flow ends. On failure, surface only the error code and exact missing
+scope identifiers. Keep raw output and the polling `device_code` out of tool
+output, chat and logs.
 
 `start` issues `--no-wait --json`, privately stores the code, starts a session-owned
 background polling worker and returns the original `verification_url`, `deadline`,
@@ -83,8 +150,23 @@ the account being authorized comes from the operator's verified profile, not
 from inferring an account from the proposed document recipient. Keep authorization
 for the business action separate from the OAuth step; do not reopen an
 already-approved plan.
-Tell the user to authorize before the displayed deadline; no reply is needed for
-the worker to save credentials. Do not run another blocking poll in the foreground.
+
+On the user's local desktop, also open each current `verification_url` in the
+default browser with `open "<verification_url>"` on macOS or
+`xdg-open "<verification_url>"` on Linux. Keep the plain-text URL in chat for
+each tab. Label it with its display `user_code` and verified profile/account,
+for example `ABCD-1234` → `work-primary` and `WXYZ-5678` → `work-secondary`.
+Use the short code from that start response or its own verification page.
+If the helper cannot expose the code and the installed CLI returns it in the
+split-flow start response, select that route before issuing a code. Bind each
+code to its own URL and profile before delivery. If a display code is
+unavailable, deliver one profile's link at a time and state that gap. Keep the
+polling `device_code` private.
+
+Tell the user to authorize before the displayed deadline. For the helper flow,
+no reply is needed for the worker to save credentials. For the official split
+flow, ask the user to confirm consent so you can complete the flow in a later
+turn. Do not run another blocking poll in the foreground.
 Starting the identical active flow returns its existing link; a different active
 selection for that profile is a conflict, not permission to invalidate its code.
 When reusing an existing active flow (`worker_active: true`), report `remaining_seconds`
@@ -104,7 +186,8 @@ python3 "<router-dir>/scripts/lark_device_flow.py" continue \
 State defaults to `~/.local/state/lark-cli-router/device-flows/`; an explicit
 `--state-dir` must remain outside the update-owned Skill bundle. The directory is
 private, and state/lock files use mode 0600. Retain the flow ID with the task;
-do not paste state contents, device codes or credentials into chat or logs.
+do not paste state contents, polling `device_code` values or credentials into
+chat or logs.
 
 `status` exposes deadline, PID and outcome without raw CLI output or tokens. An
 inherited lock covers both the worker and its polling child. If the worker is
@@ -141,9 +224,17 @@ actual grant before deciding whether another consent attempt is needed. Once the
 verified profile has the required scopes, resume the workflow. Continue with
 the remaining scopes only while the full grant is an explicit deliverable.
 Base any additional approved batch on that profile's actual grant readback.
-`refresh_token_issued: false` warns that another login may be needed later.
-A missing flag stays `unknown`: `offline_access`,
-access-token expiry and refresh-expiry timestamps do not prove issuance.
+After consent, run `lark-cli auth status --profile "<profile>" --json --verify`
+to confirm the bound identity and granted scopes.
+
+When the CLI completion output or helper `status` reports
+`refresh_token_issued`, require `true` to verify issuance. If it reports
+`false`, warn that access will require a new login after the access token
+expires. If the field is absent, as in v1.0.96, or the helper reports `unknown`,
+record issuance as `unknown` and keep renewability unverified. Continue an
+ordinary workflow once its identity and required scopes are verified. Browser
+completion, `offline_access`, and token expiry timestamps alone do not prove
+issuance.
 
 Every helper result leaves `business_read` required. Return to the selected
 version-matched domain guide and perform its narrowest authorized target read
