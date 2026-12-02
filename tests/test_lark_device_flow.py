@@ -136,16 +136,24 @@ class DeviceFlowTests(unittest.TestCase):
         initial = self.start()
         self.assertLess(time.monotonic() - before, 1.5)
         self.assertEqual(initial["verification_url"], "https://example.invalid/authorize?user_code=SYNTHETIC")
+        self.assertIsInstance(initial["remaining_seconds"], int)
+        self.assertGreater(initial["remaining_seconds"], 0)
+        self.assertLessEqual(initial["remaining_seconds"], 20)
         self.assertTrue(initial["worker_active"])
         self.assertFalse((self.root / "saved").exists())
         self.wait_for(lambda: (self.root / "polling").exists())
-        self.assertTrue(self.status()["worker_active"])
+        live = self.status()
+        self.assertTrue(live["worker_active"])
+        self.assertIsInstance(live["remaining_seconds"], int)
+        self.assertGreaterEqual(live["remaining_seconds"], 0)
+        self.assertLessEqual(live["remaining_seconds"], 20)
         for path in self.state.iterdir():
             self.assertEqual(path.stat().st_mode & 0o777, 0o600)
         self.assertEqual(self.state.stat().st_mode & 0o777, 0o700)
         self.approve()
         final = self.terminal()
         self.assertEqual(final["outcome"], "auth_verified")
+        self.assertNotIn("remaining_seconds", final)
         self.assertTrue(final["credentials_saved"])
         self.assertTrue(final["identity_verified"])
         self.assertEqual(final["business_read"], "required_in_selected_domain_guide")
@@ -164,6 +172,7 @@ class DeviceFlowTests(unittest.TestCase):
                 self.assertEqual(final["outcome"], mode)
                 self.assertFalse(final["identity_verified"])
                 self.assertNotIn("verification_url", final)
+                self.assertNotIn("remaining_seconds", final)
 
     def test_wrong_identity_stops_actions_and_retry(self):
         self.config["wrong"] = True
@@ -209,6 +218,9 @@ class DeviceFlowTests(unittest.TestCase):
         self.assertEqual(first["worker_pid"], second["worker_pid"])
         self.assertEqual(len([c for c in self.calls() if "--no-wait" in c]), 1)
         self.assertEqual(first["deadline"], second["deadline"])
+        self.assertIsInstance(second["remaining_seconds"], int)
+        self.assertGreaterEqual(second["remaining_seconds"], 0)
+        self.assertLessEqual(second["remaining_seconds"], first["remaining_seconds"])
 
     def test_worker_lost_child_still_finishes_then_continuation_verifies(self):
         first = self.start()
@@ -251,12 +263,40 @@ class DeviceFlowTests(unittest.TestCase):
         self.write_config()
         self.start()
         self.terminal()
-        self.command("retry", "--flow-id", self.flow, "--owner", "resumed-session",
-                     "--authorization-confirmed")
+        retried = self.command("retry", "--flow-id", self.flow, "--owner", "resumed-session",
+                               "--authorization-confirmed")
+        self.assertEqual(retried["verification_url"], "https://example.invalid/authorize?user_code=SYNTHETIC")
+        self.assertIsInstance(retried["remaining_seconds"], int)
         self.terminal()
         requests = [c for c in self.calls() if "--no-wait" in c]
         self.assertEqual(len(requests), 2)
         self.assertEqual(requests[0], requests[1])
+
+    def test_retry_while_worker_active_fails_visibly_without_new_code(self):
+        self.start()
+        self.wait_for(lambda: (self.root / "polling").exists())
+        rejected = self.command("retry", "--flow-id", self.flow, "--owner", "resumed-session",
+                                "--authorization-confirmed", okay=False)
+        self.assertEqual(rejected["error"], "previous_worker_still_active")
+        self.assertEqual(len([c for c in self.calls() if "--no-wait" in c]), 1)
+        # Simulate deadline passed while the previous worker still holds its lock.
+        state_file = self.state / (self.flow + ".json")
+        state = json.loads(state_file.read_text())
+        state["deadline"] = time.time() - 5
+        state_file.write_text(json.dumps(state))
+        rejected_past_deadline = self.command("retry", "--flow-id", self.flow, "--owner", "resumed-session",
+                                              "--authorization-confirmed", okay=False)
+        self.assertEqual(rejected_past_deadline["error"], "previous_worker_still_active")
+        self.assertEqual(len([c for c in self.calls() if "--no-wait" in c]), 1)
+        self.config["mode"] = "expired"
+        self.write_config()
+        self.approve()
+        self.terminal()
+        retried = self.command("retry", "--flow-id", self.flow, "--owner", "resumed-session",
+                               "--authorization-confirmed")
+        self.assertEqual(retried["verification_url"], "https://example.invalid/authorize?user_code=SYNTHETIC")
+        self.assertGreater(retried["remaining_seconds"], 0)
+        self.assertEqual(len([c for c in self.calls() if "--no-wait" in c]), 2)
 
     def test_needs_refresh_does_not_start_login(self):
         self.config["status"] = "needs_refresh"

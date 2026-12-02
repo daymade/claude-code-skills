@@ -7,6 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **lark-cli-router** (`lark-cli-router` v1.0.13 → v1.0.14): Deliver OAuth `verification_url` verbatim in a standalone plain-text fenced code block without default QR codes across both helper and split-flow paths in `references/auth-recovery.md`, emit `remaining_seconds` on active pending flows and fail visibly (`previous_worker_still_active`) if `retry` is invoked before the prior worker releases its lock in `scripts/lark_device_flow.py` (with regression tests in `tests/test_lark_device_flow.py`), and distinguish managed-wrapper sandbox/runtime timeouts from write-gate or OAuth scope errors in `SKILL.md`.
 - **lark-cli-router** (v1.0.12 → v1.0.13). Document Sheet cell attachment downloads, relative output paths, and worksheet metadata queries for lark-cli 1.0.96.
 - **macos-watchdog** (`daymade-macos` v1.34.47 → v1.34.48) and **git-safety-net** (`git-safety-net` v1.33.5 → v1.33.6): Document launchd git-hook environment variables, launchd-context failure replay before `kickstart`, temporary publication branch cleanup lifecycle, staged batch landing for production runtime WIP before moving originals to hold, and offsite backup physical-independence/checksum acceptance.
 
