@@ -263,8 +263,8 @@ zero additional repository dependencies beyond the packaging-policy owner that t
 distribution already binds. The reviewer must check its completeness. When actual additional
 dependencies exist, repeat
 `--rebind-dependency` for each one in the
-[rebind scope](#rebind-an-unchanged-distribution-after-main-integration) (never
-`CHANGELOG.md` or unrelated catalog entries) instead of using
+[rebind scope](#rebind-an-unchanged-distribution-after-main-integration) (omitting
+unconsumed release bookkeeping) instead of using
 the zero-extra declaration. Supply `--reviewer` to replace the reviewer placeholder, or
 omit `--output` to print the draft. Fill in the verbatim prompt, reviewer findings and
 limits, and record author checks in their own section. Replace `pending` with the review's
