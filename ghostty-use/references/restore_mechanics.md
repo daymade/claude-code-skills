@@ -47,7 +47,9 @@ script checks process presence, not Kimi availability or readable history.
    verifying that the selection still belongs to the restore.
 3. The helper checks live IDs in short batches before opening more tabs. For
    native creation it also checks that the ID is running on the returned TTY.
-   `--reconcile-seconds` bounds each check, including the final full-set check.
+   `--reconcile-seconds` sets the polling budget for each checkpoint and the
+   final full-set check. An in-flight process inventory has its own deadline
+   and can finish after that polling budget expires.
    A tab receipt or legacy `SENT (unverified)` is evidence of the delivery step.
    If a batch remains incomplete, inspect its reported tab ID, TTY and processes
    before retrying. A created tab may contain a Shell or a startup error. Keep
