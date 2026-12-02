@@ -46,7 +46,7 @@ an actual version-counter collision or changed source requires reconciliation
 and a binding for the resulting exact candidate. Review only the changed delta
 and reuse unaffected evidence.
 
-When assigning parallel work for a public Skill release, cover the three paths
+When assigning parallel work for a public Skill release, cover the paths
 typically required by the repository's version-progression checker in the
 workers' `owned_paths`: the Skill directory, `.claude-plugin/marketplace.json`,
 and root `CHANGELOG.md` when the checker requires a changelog entry.
@@ -244,17 +244,10 @@ or review-evidence change.
 
 Keep the review in the private knowledge repository's permitted directory. Preserve
 the reviewer prompt verbatim, findings/dispositions and limits required by
-[independent review](independent-review-protocol.md). Add exactly one JSON comment
-block with each delimiter on its own line. A single-line comment yields
-`0 parseable block(s)`.
-
-```text
-<!-- skill-release-review
-{"schema":1,"candidate":"<full 40-hex reviewed commit>","skill_paths":["<repository-relative Skill root>"],"result":"passed"}
--->
-```
-
-Generate a draft for the selected candidate and review base:
+[independent review](independent-review-protocol.md). Add exactly one multiline
+`<!-- skill-release-review` JSON comment block with each delimiter on its own line;
+a single-line comment yields `0 parseable block(s)`. Generate the canonical block
+and draft for the selected candidate and review base with `review-template`:
 
 ```bash
 python3 <skill-creator-path>/scripts/release_readiness.py review-template \
@@ -270,7 +263,8 @@ zero additional repository dependencies beyond the packaging-policy owner that t
 distribution already binds. The reviewer must check its completeness. When actual additional
 dependencies exist, repeat
 `--rebind-dependency` for each one in the
-[rebind scope](#rebind-an-unchanged-distribution-after-main-integration) instead of using
+[rebind scope](#rebind-an-unchanged-distribution-after-main-integration) (never
+`CHANGELOG.md` or unrelated catalog entries) instead of using
 the zero-extra declaration. Supply `--reviewer` to replace the reviewer placeholder, or
 omit `--output` to print the draft. Fill in the verbatim prompt, reviewer findings and
 limits, and record author checks in their own section. Replace `pending` with the review's
