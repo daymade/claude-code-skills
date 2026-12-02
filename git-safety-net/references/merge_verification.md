@@ -30,9 +30,7 @@ runs these checks in order:
 2. **Content-contained** — do a trial 3-way merge of the branch *into* the base, without checkout, and
    ask whether it changes anything. If merging the branch produces the base's exact tree, the
    branch adds nothing the base lacks — which is precisely the squash/rebase case where the count
-   says "ahead" but the content is already upstream. Run the
-   [isolated trial merge](#run-a-trial-merge-without-writing-to-the-repository) and, after exit
-   `0`, compare the first output line with `git rev-parse "${BASE_SHA}^{tree}"`.
+   says "ahead" but the content is already upstream.
 
 This is **sound**, not a heuristic, because it *is* Git's merge: a revert, an edit, or a new file
 the base lacks would change the merged tree and fail the equality — so it can never be silently
@@ -54,6 +52,9 @@ base's parallel work is the point. It is the wrong form for "what does the base 
 [Pick the diff FORM](#pick-the-diff-form-from-the-question-youre-asking-two-dot-vs-three-dot).
 
 ### Run a trial merge without writing to the repository
+
+Reserve this recipe for inspecting a trial result tree before scratch cleanup. For a routine
+verdict on frozen commits, use the [bundled helper](#per-branch-verdict-procedure).
 
 Plain `git merge-tree --write-tree` can create trees and blobs in the live `.git/objects`,
 even when the merge conflicts. Use an empty temporary object directory for a read-only audit
@@ -142,30 +143,56 @@ protected scratch parent before creating it and preserves the merge status throu
   SOURCE_OBJECTS=${SOURCE_OBJECTS%/}
   SOURCE_OBJECTS=${SOURCE_OBJECTS//\\/\\\\}
   SOURCE_OBJECTS=${SOURCE_OBJECTS//\"/\\\"}
-  GIT_OBJECT_DIRECTORY="$TMP_OBJ" \
-  GIT_ALTERNATE_OBJECT_DIRECTORIES="\"$SOURCE_OBJECTS\"${GIT_ALTERNATE_OBJECT_DIRECTORIES:+:$GIT_ALTERNATE_OBJECT_DIRECTORIES}" \
-  GIT_OPTIONAL_LOCKS=0 GIT_NO_LAZY_FETCH=1 GIT_ALLOW_PROTOCOL='' \
-    git --no-optional-locks merge-tree --write-tree "$BASE_SHA" "$BRANCH_SHA"
+  TRIAL_ALTERNATES="\"$SOURCE_OBJECTS\"${GIT_ALTERNATE_OBJECT_DIRECTORIES:+:$GIT_ALTERNATE_OBJECT_DIRECTORIES}"
+  trial_git() {
+    GIT_OBJECT_DIRECTORY="$TMP_OBJ" GIT_ALTERNATE_OBJECT_DIRECTORIES="$TRIAL_ALTERNATES" \
+    GIT_OPTIONAL_LOCKS=0 GIT_NO_LAZY_FETCH=1 GIT_ALLOW_PROTOCOL='' \
+      git --no-optional-locks -c maintenance.auto=false "$@"
+  }
+  BASE_TREE=$(trial_git rev-parse --verify "${BASE_SHA}^{tree}") || exit 2
+  if MERGE_OUTPUT=$(trial_git merge-tree --write-tree "$BASE_SHA" "$BRANCH_SHA"); then
+    printf '%s\n' "$MERGE_OUTPUT"
+    RESULT_TREE="${MERGE_OUTPUT%%$'\n'*}"
+    if [ "$RESULT_TREE" != "$BASE_TREE" ]; then
+      CHANGED_PATHS=$(trial_git diff --no-renames --name-status "$BASE_TREE" "$RESULT_TREE" --) || exit 2
+      printf '%s\n' 'Base-to-result changed paths:'
+      printf '%s\n' "$CHANGED_PATHS"
+    fi
+  else
+    merge_status=$?
+    printf '%s\n' "$MERGE_OUTPUT"
+    exit "$merge_status"
+  fi
 )
 ```
 
-The recipe returns the Git status after a trial merge. Git exit `1` means a conflict and exit
-codes above `1` mean a failed probe. The scratch-path check exits `2` before any trial runs.
-Read newly generated objects inside the isolated environment before cleanup. Use trusted
-repository configuration because custom merge drivers can have their own side effects.
-An isolated verdict applies to the supplied commits. If objects become unavailable, recheck the
-snapshot before retrying. For the bundled single-branch helper, pass `--no-fetch` with the two
-frozen IDs to use the same isolation without refreshing refs.
+Git exit `1` means a conflict. Exit codes above `1` mean a failed probe or inspection.
+For a clean changed tree, the recipe captures base-to-result paths before deleting the temporary
+objects. Add any other tree reads inside the isolated
+environment before cleanup. Use trusted repository configuration because custom merge drivers
+can have their own side effects. If objects become unavailable, recheck the snapshot before retrying.
 
 ## Per-branch verdict procedure
 
-For each branch, the script returns one of these outcomes:
+For routine comparisons of frozen commits, set `SKILL_DIR` to the loaded bundle's absolute
+path and run the helper from the target checkout. It isolates trial objects and skips the
+remote-tracking refresh:
+
+```bash
+"$SKILL_DIR"/scripts/git_verify_branch_merged.sh --no-fetch "$BRANCH_SHA" --base "$BASE_SHA"
+```
+
+Read the verdict alongside the exit code:
 
 - **MERGED (ancestor)** — in the base's history. Content containment is proven; deletion still
   requires an authorized Mode E target — authority per the authority definition in the SKILL
   Outcome contract — plus current ref equality and the preservation gate.
 - **MERGED (content contained)** — a trial merge into the base changes nothing; the "commits
   ahead" count is a squash/rebase artifact. This proves content containment, not deletion authority.
+- **LANDED AT MERGE** — with `--merge-commit`, exit `0` proves containment at the historical
+  merge commit. The verdict reports the current-base shape. Follow
+  [the historical rung](#the-historical-merge-commit-rung--proving-containment-when-base-moved-past-a-landed-change)
+  to obtain the merge commit and interpret the result.
 - **UNMERGED / NEEDS REVIEW** — exit `1`. The current-base trial merge would change the base,
   conflicted (Git exit `1`), or returned `probe-error (exit N)` (Git exit above `1`). Review the
   listed contribution before deleting. A failed probe leaves current-base containment unknown.
@@ -1297,9 +1324,12 @@ before this sequence:
    `git -C <worktree-path> branch --show-current`. An empty branch means detached HEAD, not "no
    work". Confirm the recorded HEAD resolves as a commit; when a branch is present, require that
    branch to resolve to the same SHA. Step 6 selects the carrier for this exact identity.
-5. **Prove containment against a fresh base:** fetch the maintained repository, then run
-   `scripts/git_verify_branch_merged.sh <recorded-head> <base>`. An
-   ancestor/content-contained verdict proves the committed state is on the base; NEEDS REVIEW
+5. **Prove containment against a fresh base:** after the authorized fetch in the maintained
+   repository, pin the fetched base as a full commit ID in `BASE_SHA` and use the full commit
+   ID from step 4 as `RECORDED_HEAD`. Run
+   `"$SKILL_DIR"/scripts/git_verify_branch_merged.sh --no-fetch "$RECORDED_HEAD" --base "$BASE_SHA"`
+   from the maintained checkout. An ancestor/content-contained verdict proves the committed
+   state is on the base. NEEDS REVIEW
    requires manual supersession triage or preserving the commit under a branch/ref.
    Finish preliminary ownership, scheduler and occupancy checks and any metadata-changing
    preparation before step 6 freezes its checkpoint. Do not fetch,
@@ -1597,49 +1627,42 @@ existing explicit-path workflow and re-establish empty status before returning h
 
 ## Adversarial multi-agent verification (for a whole repo of branches)
 
-A single reviewer scanning a dozen branches reliably misses one real gap (it happened in the
-session this skill was distilled from: a solo pass mis-judged a genuine 2-line fix as "already
-merged" by matching the wrong call site; a fan-out of independent agents caught it). For a
-high-stakes "is *everything* merged?" verdict, fan out:
-
-Before fan-out, the coordinated sole writer produces trial-merge classifications against the
-frozen snapshot. Supply that report and its exact input OIDs to the read-only reviewers;
-reviewers can independently check those OIDs under the rules below.
+Use this procedure for a high-stakes repository-wide containment verdict when delegation is
+authorized. Apply the [reviewer preflight](#rules-for-the-verification-agents) before dispatch.
 
 1. **Partition** the branches across N agents (e.g. large feature-adding branches, small fix
    branches, local-only-history branches, plus one agent that independently reviews the supplied
    scoped loss inventory and re-derives the "should this old branch be merged?" verdict from content).
-2. **Frame each agent adversarially**: "Default to the assumption that these branches still have
-   unmerged unique content, and try to *prove* it. Judge by content using the supplied trial-merge
-   report and immutable objects,
-   never by commit count. Report per branch: MERGED / **UNMERGED / NEEDS REVIEW (with the file(s)
-   the trial merge would change)**."
-3. **Lock them read-only** (see rules below) so concurrent agents don't corrupt each other's tree.
-   The sole writer refreshes authority first and hands them frozen SHAs and trial-merge evidence;
-   reviewers run any independent trial merge with a temporary object store and no fetch.
-4. **Counter-review every finding yourself.** An agent's "UNMERGED" is a *hypothesis*: re-run the
+2. **Frame each agent adversarially.** Ask reviewers to look for unique content using the supplied
+   trial-merge report and immutable objects. Include the structured verdict requirements below.
+3. **Counter-review every finding yourself.** An agent's "UNMERGED" is a *hypothesis*: re-run the
    trial merge as the sole writer, or inspect the specific immutable files before believing it
    (agents produce false positives too). An agent's "all merged" is only as good as its method — spot-check that it judged by
    content, not counts.
-5. **Converge**: everything merged across all agents = strong confirmation; any single
-   content-backed UNMERGED finding = a real gap to land.
+4. **Converge.** Land confirmed missing work and resolve open findings before declaring full
+   containment.
 
 This is inline orchestration (the skill spawns the agents), so `git-safety-net` must run inline —
 a subagent cannot spawn subagents.
 
 ## Rules for the verification agents
 
-Put these in every agent's prompt — they are what make parallel verification safe and correct:
+**Preflight:** Have the coordinated sole writer refresh authority once, freeze the exact input
+OIDs, and run the batch classifier, which writes to the shared object store. Give every read-only
+reviewer those immutable OIDs, the classification report, and the following rules:
 
 - **Read-only, always.** Use only `merge-base`, `diff`, `log`, `show`, `cat-file`, `rev-list`,
-  `rev-parse`, `ls-tree`, `for-each-ref`, `branch -r --contains`, and
+  `rev-parse`, `ls-tree`, `for-each-ref`, `branch -r --contains`,
+  `git count-objects -v` for the isolated trial-merge recipe's alternate-store inventory, and
   [`merge-tree --write-tree` with isolated objects and no fetch](#run-a-trial-merge-without-writing-to-the-repository).
   **Never** `fetch`, `checkout`, `switch`, `reset`, `rebase`, `commit`, `push`, `update-ref`, or `gc`.
-  The sole writer refreshes once before fan-out, supplies immutable SHAs, and runs the batch
-  classifier, which writes to the shared object store.
 - **Explicit frozen SHAs first.** Use the supplied immutable object IDs for conclusions. Named refs
   (`origin/main`, `origin/<branch>`) may be displayed for attribution but are not merge authority.
 - **Judge by content via the supplied trial-merge evidence, not by counts** — restate the
   check and its evidence source in the prompt.
-- **Return structured per-branch verdicts with the file(s) the trial merge would change for any
-  UNMERGED**, not prose.
+- **Return a structured verdict per branch.** Record the current-base result and any historical
+  verdict. For a clean changed tree, include actual base-to-result changed paths from the isolated
+  store before scratch cleanup. For a conflict or `probe-error`, report that shape (and the exit
+  code for a probe error) and include the three-dot branch contribution (`git diff --no-renames
+  --name-status <base>...<branch> --`), labeled as branch contribution rather than base-to-result
+  paths; if the three-dot diff fails, report it explicitly as unavailable.

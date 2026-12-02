@@ -3,11 +3,8 @@
 #
 # Commit counts lie: after a squash-merge, `main..branch` shows all the branch's original commits
 # as "unmerged" even though every line is on main. This judges by CONTENT using Git's own merge
-# machinery, so you can safely decide whether a branch is deletable or still holds unmerged work.
-#
-# It is SAFETY-BIASED: it only says "safe to delete" when it can PROVE the branch is contained in
-# the base. Anything it cannot prove contained is reported UNMERGED / NEEDS REVIEW — because a
-# false "merged" loses work, while a false "unmerged" only costs a second look.
+# machinery. Follow the authorization and preservation gate in
+# references/merge_verification.md ("Preservation before retirement") before retiring a branch.
 #
 # Method (sound, not heuristic):
 #   1. If the branch is an ancestor of base  -> MERGED (already in history).
@@ -27,9 +24,8 @@
 # Usage (run from anywhere inside the repo):
 #   git_verify_branch_merged.sh <branch> [base] [options]   # base defaults to origin/main
 #
-# <branch> resolves to your LOCAL branch of that name if it exists (that is what you would delete,
-# and it is the superset of any unpushed work), else a bare ref, else origin/<branch>. This
-# positional form is unchanged from every earlier version of this script.
+# <branch> prefers a local branch of that name, then the supplied ref or commit ID, then
+# origin/<branch>.
 #
 # Options (may appear anywhere on the command line, mixed with the positionals):
 #   --no-fetch            skip the remote-tracking refresh entirely (fully offline; no network
@@ -61,14 +57,23 @@
 #                          split ("landed once" vs "still there now") and its own investigation
 #                          procedure for the case where they disagree.
 #
-# Exit code: 0 = MERGED (safe to delete), 1 = UNMERGED / needs review, 2 = usage/repo error
-# (includes: unresolvable branch/base, base-is-the-target, and a --merge-commit that is not an
-# ancestor of base — all refused rather than guessed at).
+# Exit codes:
+#   0 = containment proven against the supplied base (MERGED) or historical merge commit
+#       (LANDED AT MERGE). Read the verdict to identify which one.
+#   1 = UNMERGED / NEEDS REVIEW.
+#   2 = usage or repository error, including missing option operands, extra positional
+#       arguments, unresolved targets, and a --merge-commit outside the base's ancestry.
 set -euo pipefail
 
 usage() {
   echo "usage: git_verify_branch_merged.sh <branch> [base] [--no-fetch] [--base REF] [--merge-commit SHA]" >&2
   echo "       (base defaults to origin/main; see the script header for option semantics)" >&2
+}
+
+usage_error() {
+  printf 'ERROR: %s\n' "$1" >&2
+  usage
+  exit 2
 }
 
 NO_FETCH=0
@@ -78,18 +83,28 @@ POSITIONAL=()
 while [ $# -gt 0 ]; do
   case "$1" in
     --no-fetch)     NO_FETCH=1; shift ;;
-    --base)         BASE_FLAG="${2:?--base needs a ref or sha}"; shift 2 ;;
-    --merge-commit) MERGE_COMMIT="${2:?--merge-commit needs a sha}"; shift 2 ;;
+    --base)
+      case "${2-}" in ''|-*) usage_error "--base needs a ref or SHA." ;; esac
+      BASE_FLAG="$2"
+      shift 2
+      ;;
+    --merge-commit)
+      case "${2-}" in ''|-*) usage_error "--merge-commit needs a SHA." ;; esac
+      MERGE_COMMIT="$2"
+      shift 2
+      ;;
     -h|--help)      grep '^#' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     --)             shift; while [ $# -gt 0 ]; do POSITIONAL+=("$1"); shift; done ;;
-    -*)             echo "ERROR: unknown option: $1" >&2; usage; exit 2 ;;
+    -*)             usage_error "unknown option: $1" ;;
     *)              POSITIONAL+=("$1"); shift ;;
   esac
 done
 
-if [ "${#POSITIONAL[@]}" -lt 1 ]; then
-  usage
-  exit 2
+if [ -z "${POSITIONAL[0]:-}" ]; then
+  usage_error "missing branch argument."
+fi
+if [ "${#POSITIONAL[@]}" -gt 2 ]; then
+  usage_error "unexpected extra positional argument: '${POSITIONAL[2]}'."
 fi
 BRANCH_ARG="${POSITIONAL[0]}"
 if [ -n "$BASE_FLAG" ]; then
@@ -185,10 +200,9 @@ export TMPDIR="$SCRATCH_PARENT"
 
 # Best-effort refresh so we compare against current remote state (offline → cached refs).
 # --no-fetch skips this outright — no network attempt at all, for a caller that already knows
-# it is offline or is deliberately judging against a frozen cache (e.g. a batch classifier that
-# fetched once for the whole batch and does not want N redundant fetches).
+# it is offline or has already pinned the inputs after a single authorized fetch.
 if [ "$NO_FETCH" = 1 ]; then
-  echo "note: --no-fetch — comparing against whatever refs are already cached, no network attempt made." >&2
+  echo "note: --no-fetch — using local refs and objects; no network attempt made." >&2
   export GIT_NO_LAZY_FETCH=1 GIT_ALLOW_PROTOCOL=
 else
   git fetch --all --prune --quiet 2>/dev/null || echo "note: fetch failed; comparing against cached refs." >&2
@@ -241,9 +255,15 @@ if [ "$BRANCH_REF" = "refs/heads/$BRANCH_ARG" ] && git rev-parse --verify --quie
 fi
 echo ""
 
+retirement_gate() {
+  echo "    Before retiring this branch, follow 'Preservation before retirement' in"
+  echo "    references/merge_verification.md for authorization, ref freshness, and preservation."
+}
+
 # --- Step 1: ancestor? (fully merged into base's history, no rewrite) ---
 if git merge-base --is-ancestor "$BRANCH_REF" "$BASE"; then
-  echo "  ✓ MERGED (ancestor) — '$BRANCH_REF' is in '$BASE' history. Safe to delete."
+  echo "  ✓ MERGED (ancestor) — '$BRANCH_REF' is in '$BASE' history."
+  retirement_gate
   exit 0
 fi
 
@@ -287,22 +307,17 @@ fi
   else
     MT_RC=$?
   fi
-  # First line only, without a pipe: a real conflict can make $MERGE_OUTPUT far larger than the
-  # pipe buffer (measured: 869 lines / 248KB on one repository's conflicting-branch pair). Piping
-  # it through `head -1` lets `head` close its read end as soon as it has that line, and the
-  # `printf` on the write end then gets SIGPIPE on its next write of the remaining buffered output
-  # — bash reports that as exit 141. This assignment has no enclosing `if`, so under `set -e` that
-  # 141 terminates the script before it can print the conservative NEEDS REVIEW verdict, turning a
-  # routine conflict into a silent crash. Parameter expansion never forks a second process, so there
-  # is no pipe and nothing to receive SIGPIPE.
+  # Extract the first line without a pipe. For large conflict output, `head` can close the
+  # pipe early and give the writer SIGPIPE. With pipefail and errexit, exit 141 would
+  # stop the script before the NEEDS REVIEW verdict.
   MERGED_TREE="${MERGE_OUTPUT%%$'\n'*}"
   if [ "$MT_RC" -gt 1 ]; then
     echo "  note: current-base trial merge failed (exit $MT_RC)." >&2
     printf '        %s\n' "$MERGE_OUTPUT" >&2
   elif [ "$MT_RC" -eq 0 ] && [ "$MERGED_TREE" = "$BASE_TREE" ]; then
     echo "  ✓ MERGED (content contained) — a trial merge of '$BRANCH_REF' into '$BASE' changes"
-    echo "    nothing: every change the branch carries is already on base. The 'commits ahead'"
-    echo "    count is a squash/rebase artifact. Safe to delete."
+    echo "    no paths: the result tree equals the base tree."
+    retirement_gate
     exit 0
   fi
 
@@ -353,6 +368,7 @@ fi
           echo "    of anything missing."
           ;;
       esac
+      retirement_gate
       exit 0
     fi
     case "$MC_RC" in

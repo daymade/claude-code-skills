@@ -199,6 +199,8 @@ class VerifyBranchMergedOptionsTests(unittest.TestCase):
         normalized = re.sub(r"\s+", " ", with_mc.stdout)
         self.assertIn("BOUNDARY", normalized)
         self.assertIn("still contains it now", normalized)
+        self.assertIn("Preservation before retirement", normalized)
+        self.assertNotIn("Safe to delete", normalized)
         # P2a shape: the current-base failure here is a CONFLICT (base moved the same file
         # forward again), which is the routine case, not a loss — the script must say so
         # explicitly rather than leaving the reader to guess from the raw verdict alone.
@@ -366,6 +368,30 @@ class VerifyBranchMergedOptionsTests(unittest.TestCase):
         self.assertNotIn("--no-fetch", result.stderr)
 
     # ---- --base ------------------------------------------------------------------
+
+    def test_options_without_operands_are_usage_errors(self) -> None:
+        for bash in ("bash", "/bin/bash"):
+            for option in ("--base", "--merge-commit"):
+                for trailing in ((), ("",), ("--no-fetch",)):
+                    with self.subTest(bash=bash, option=option, trailing=trailing):
+                        result = self.run_script("feat", option, *trailing, bash=bash)
+                        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+                        self.assertIn(f"ERROR: {option} needs a", result.stderr)
+                        self.assertIn("usage:", result.stderr)
+
+    def test_extra_positional_argument_is_a_usage_error(self) -> None:
+        for bash in ("bash", "/bin/bash"):
+            with self.subTest(bash=bash):
+                result = self.run_script("feat", "main", "extra", bash=bash)
+                self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+                self.assertIn("ERROR: unexpected extra positional argument: 'extra'", result.stderr)
+
+    def test_missing_branch_is_a_usage_error(self) -> None:
+        for bash in ("bash", "/bin/bash"):
+            with self.subTest(bash=bash):
+                result = self.run_script("--no-fetch", bash=bash)
+                self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+                self.assertIn("ERROR: missing branch argument", result.stderr)
 
     def test_base_flag_behaves_like_the_positional_argument(self) -> None:
         self.seed_base()

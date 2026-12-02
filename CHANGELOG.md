@@ -7,6 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **git-safety-net** (v1.33.9 → v1.33.10). Return exit 2 for missing verifier option operands and extra positional arguments. Clarify current and historical containment, the retirement gate, and the checkout scanner's scope and cached-ref limits. Use one authorized fetch before frozen-commit retirement checks and capture base-to-result paths for clean changed trial merges.
 - **lark-cli-router** (v1.0.15 → v1.0.16). Harden `references/auth-recovery.md` with pre-consent renewability capability checks (`v1.0.99` `refresh_token_issued` vs `v1.0.96` `unknown`), private split-flow `device_code` validation and redaction, local desktop browser auto-open with per-tab `user_code` account labels, and CLI/consent-page `20027` peripheral scope `--exclude` recovery.
 - **daymade-audio** (`transcript-fixer`, v1.65.16 → v1.65.17). Add occurrence-evidence rules and wholly synthetic controls in `references/native_review_packets.md` for preserving embedded playback of direct archives without reverting human-confirmed verdicts, keeping plausible literal nouns pending without audio, and requiring primary-record corroboration for unfamiliar system spellings.
 
@@ -1223,7 +1224,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **tibo-reset-codex** (v1.23.2): Use the vendor's direct file entry for login-browser reads in restricted macOS research; retain source-coverage unknowns and existing account authorization. Change type: bounded execution guidance.
 - **frontend-visual-qa** (v1.21.7): Separate freshness from performance evidence; compare the same visible endpoint under evidenced resource/cache conditions and retain failed attempts. Change type: bounded evidence interpretation.
 - **macos-permissions** (`daymade-macos` v1.23.4): Correlate preflight, requester, service and database grants with the actual operation before choosing a permission repair. Change type: bounded diagnostic correction.
-- **github-ops** (v1.14.12): Continue authorized Confirm access recovery through the normal credential route while retaining physical-challenge and account-selection handoffs. Change type: bounded authentication recovery clarification.
 - **terraform-skill** (v1.5.10): Classify authorized linked releases, preserve dedicated routes through later ordinary publication, and retain environment/backend boundaries. Change type: bounded release decision clarification.
 - **frontend-visual-qa** (v1.21.3 → v1.21.4): Add view/request-bound capture checks and concurrent-deployment recovery; preserve existing audit profiles and authority. Change type: bounded verification-method clarification.
 

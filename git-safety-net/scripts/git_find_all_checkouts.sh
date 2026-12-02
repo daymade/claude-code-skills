@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# git_find_all_checkouts.sh — enumerate EVERY checkout of this repository on this machine,
-# including the ones `git worktree list` is structurally blind to.
+# git_find_all_checkouts.sh — find matching checkouts within the requested or default
+# roots and depth, including independent clones that `git worktree list` cannot see.
 #
 # WHY THIS EXISTS (the blind spot that makes every other audit incomplete):
 #   `git worktree list` only knows LINKED worktrees — checkouts made with `git worktree add`,
@@ -15,26 +15,18 @@
 #   Untracked files are the worst case: no bundle, no `git archive`, and no `format-patch`
 #   can reach a file git was never told about, so the only copy is the one on disk.
 #
-#   Real incident: a session stopped mid-flight and left 440 lines of a working feature as
-#   untracked files in a sibling clone. The repository's own audit was clean, every branch
-#   was pushed, and the work was still one `rm -rf` away from being gone for good.
-#
 # THE SECOND AXIS — FRESHNESS:
-#   `unpushed` below is measured against the checkout's repository-wide `origin/*` refs,
-#   which are a CACHED SNAPSHOT from its last fetch, not the remote. Linked worktrees share
-#   those refs, but each checkout can write its own private FETCH_HEAD receipt. Report the
-#   newest receipt across the common Git dir and all linked-worktree admin dirs; reading only
-#   either side makes a fresh shared ref cache look stale when fetch ran from the other side.
-#
-#   Read the number in the right direction. For "what would be lost" a stale cache is safe:
-#   it can only over-report unpushed work, never hide it. For "is this already upstream?" it
-#   fails the other way — work the remote already has reads as unique, and re-shipping it can
-#   revert whatever was built on top of it in the meantime. Fetch before that second question.
+#   `unpushed` counts commits reachable from HEAD but absent from all cached remote-tracking
+#   refs. Linked worktrees share those refs. The newest FETCH_HEAD mtime across the common
+#   Git directory and its linked-worktree admin directories indicates fetch age.
+#   A stale cache can undercount after a remote rewind or deletion and overcount after a
+#   remote advance. Verify fresh remote authority before clearing any retirement target.
 #
 # NON-DESTRUCTIVE: runs only `find` plus read-only Git queries. Repository-provided
 # fsmonitor commands are disabled and optional index refreshes are suppressed before
 # inspecting discovered checkouts. It never fetches, writes refs, stages, or touches a
 # file. Safe to run in a dirty tree and alongside other agents.
+# Status counts exclude submodules. Inspect initialized submodules separately if in scope.
 #
 # USAGE:
 #   scripts/git_find_all_checkouts.sh [search-root ...]
@@ -46,8 +38,10 @@
 #   with the task root as an explicit argument. Set STALE_AFTER=<s> to change when a
 #   checkout's cached remote refs are called stale (default 3600 seconds).
 #
-# EXIT: 0 when no OTHER checkout holds at-risk work; 1 when any other checkout has
-# uncommitted changes, untracked files, or unpushed commits; 2 for invalid depth or no Git repo.
+# EXIT: 0 when no at-risk match was reported in the attempted scope. 1 when another matching
+# checkout was marked at risk because of changes, untracked files, commits absent from cached
+# remote-tracking refs, or unknown status or reachability. 2 for invalid depth or unusable
+# source repository.
 
 set -uo pipefail
 
@@ -179,8 +173,9 @@ else
   ROOTS=("$(dirname "$SELF_ROOT")" "$(dirname "$(dirname "$SELF_ROOT")")")
 fi
 
-echo "Searching for every checkout of: ${IDENTITY}"
+echo "Searching for matching checkouts of: ${IDENTITY}"
 echo "Search roots (depth ${DEPTH}): ${ROOTS[*]}"
+echo "Status counts exclude submodules."
 echo
 
 # Collect candidate .git entries. A .git DIRECTORY is a full repository (clone); a .git FILE
@@ -258,21 +253,18 @@ for gitpath in ${CANDIDATES[@]+"${CANDIDATES[@]}"}; do
     modified='unknown'
     untracked='unknown'
   fi
-  # Upstream configuration is not a preservation boundary. A detached or
-  # no-upstream HEAD is safe when every commit is already reachable from some
-  # locally known remote-tracking ref.
+  # Measure HEAD against all cached remote-tracking refs, including for detached
+  # HEADs and branches without an upstream.
   unpushed="$(safe_git -C "$checkout" rev-list --count HEAD --not --remotes 2>/dev/null | head -1)"
   [ -n "$branch" ] || branch='?'
   [ -n "$head_sha" ] || head_sha='?'
   [ -n "$unpushed" ] || unpushed='unknown'
 
-  # Staleness is reported, never escalated to AT RISK: a cached ref can only over-report
-  # unpushed work, so flagging it as danger would cry wolf on healthy checkouts and teach
-  # people to ignore the marker that does mean something.
+  # Fetch age is advisory. Even a recent receipt does not establish hosted reachability.
   if fetch_age="$(fetch_age_seconds "$checkout")"; then
     freshness="last fetched $(human_age "$fetch_age")"
     if [ "$fetch_age" -gt "$STALE_AFTER" ]; then
-      freshness="${freshness}   <-- STALE, fetch before judging 'already merged'"
+      freshness="${freshness}   <-- STALE"
       STALE_SEEN=$((STALE_SEEN + 1))
     fi
   else
@@ -300,7 +292,7 @@ for gitpath in ${CANDIDATES[@]+"${CANDIDATES[@]}"}; do
   echo "    branch:    ${branch} @ ${head_sha}"
   echo "    modified:  ${modified}   untracked: ${untracked}   unpushed: ${unpushed} (vs cached refs)"
   echo "    remote:    ${freshness}"
-  if [ "${untracked:-0}" -gt 0 ] && [ "$checkout" != "$SELF_ROOT" ]; then
+  if [ "$checkout" != "$SELF_ROOT" ] && [ "$untracked" != 'unknown' ] && [ "$untracked" -gt 0 ]; then
     echo "    NOTE: untracked files are unreachable by bundle/archive/format-patch."
     echo "          Copy them out directly — that disk copy is the only copy."
   fi
@@ -313,41 +305,29 @@ done
 echo "------------------------------------------------------------"
 echo "Checkouts found: ${FOUND}    At-risk (excluding this one): ${AT_RISK}"
 
-if [ "$STALE_SEEN" -gt 0 ]; then
-  cat <<'FRESHNESS'
-
-FRESHNESS: some checkout above has not fetched recently, so its `unpushed` count was measured
-against a cached snapshot of the remote. That direction is safe for "what would be lost" — a
-stale cache over-reports unpushed work, it cannot hide it. It is NOT safe for the opposite
-question. Before concluding a branch is unmerged, or that local work still needs shipping:
-
-  git fetch --all --prune
-
-Skipping that has a specific failure shape: work the remote already has reads as unique, so it
-gets re-shipped — and if the remote improved it in the meantime, the "restore" reverts those
-improvements while looking like a rescue.
-FRESHNESS
+if [ "$FOUND" -gt 0 ]; then
+  printf '\n%s\n%s\n%s\n' \
+    'FRESHNESS: all unpushed counts use cached remote-tracking refs. A stale cache can miss commits' \
+    'after a remote rewind or deletion and overcount after a remote advance. Verify fresh remote' \
+    'authority before clearing a retirement target or deciding what to ship.'
+  if [ "$STALE_SEEN" -gt 0 ]; then
+    echo "Some matches have old or missing fetch receipts."
+  fi
 fi
 
 if [ "$AT_RISK" -gt 0 ]; then
-  cat <<'GUIDANCE'
-
-Each AT-RISK checkout may hold work that is not proven preserved elsewhere. Before deleting it:
-  1. Untracked files      -> copy them out of the tree (nothing in git can reach them).
-  2. Uncommitted changes  -> `git -C <checkout> diff > <backup>/uncommitted.diff`.
-  3. Unpushed commits     -> `git -C <checkout> bundle create <backup>/history.bundle HEAD --not --remotes`
-                             (verify it: `git bundle verify <backup>/history.bundle`).
-Then judge each item by CONTENT against the surviving repository — a branch name, a commit
-message, or "it looks old" is not evidence that the work already landed.
-GUIDANCE
+  printf '\n%s\n%s\n' \
+    "Resolve any unknown inspection results and account for each match's work before retirement." \
+    'Follow "Preservation before retirement" in references/merge_verification.md for authorized targets.'
   exit 1
 fi
 
+echo "No at-risk match was reported in the attempted scope."
 if [ "$FOUND" -eq 0 ]; then
-  echo "No matching checkout was found under the requested search roots."
+  echo "No matching checkout was found within the attempted roots and depth."
 elif [ "$FOUND" -eq 1 ] && [ "$FOUND_SELF" -eq 1 ]; then
   echo "Only the current checkout matched within the requested roots and depth."
 elif [ "$FOUND_SELF" -eq 0 ]; then
-  echo "Note: the current repository was outside the requested search roots."
+  echo "Note: the current checkout was not found within the attempted roots and depth."
 fi
 exit 0

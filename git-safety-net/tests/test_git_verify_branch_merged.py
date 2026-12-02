@@ -162,7 +162,10 @@ class VerifyBranchMergedTests(unittest.TestCase):
             cwd=linked, env=env, capture_output=True, text=True,
         )
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertEqual(result.stdout.strip(), expected_tree)
+        self.assertEqual(
+            result.stdout.splitlines(),
+            [expected_tree, "Base-to-result changed paths:", "M\tlayout.txt"],
+        )
         self.assertEqual(source_snapshot(), before)
         self.assertEqual(list(scratch.glob("git-trial-objects.*")), [])
 
@@ -315,6 +318,8 @@ class VerifyBranchMergedTests(unittest.TestCase):
         result = self.run_script("feat", "origin/main")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("MERGED (ancestor)", result.stdout)
+        self.assertIn("Preservation before retirement", result.stdout)
+        self.assertNotIn("Safe to delete", result.stdout)
 
     @unittest.skipUnless(HAS_WRITE_TREE, "git merge-tree --write-tree needs git >= 2.38")
     def test_squash_merged_branch_is_content_contained(self) -> None:
@@ -335,6 +340,8 @@ class VerifyBranchMergedTests(unittest.TestCase):
         result = self.run_script("feat", "origin/main")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("MERGED (content contained)", result.stdout)
+        self.assertIn("Preservation before retirement", result.stdout)
+        self.assertNotIn("Safe to delete", result.stdout)
 
     # ---- UNMERGED verdicts (the safety-biased direction) ---------------------
 
