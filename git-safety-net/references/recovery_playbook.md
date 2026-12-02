@@ -464,6 +464,35 @@ git format-patch -1 <sha> --stdout > <name>.patch                # 3) patch file
 
 Now the commit survives losing any one of: the working tree, the remote, or the whole repo.
 
+## Offsite backup acceptance
+
+A second folder, bind mount, or partition on the same physical volume is **not offsite**. Record the
+absolute source and destination roots, their device numbers and mount/volume identities, and the
+verification time. On macOS use `stat -f '%d'`; on Linux use `stat -c '%d'`. Require different
+device numbers and different physical volumes. Separate partitions on the same physical disk do
+not pass even when their device numbers differ; use mount/disk provenance to establish that. If
+physical independence cannot be read, label the copy local and keep the offsite requirement unmet.
+
+After the authorized copy, require all of the following:
+
+1. **Checksum dry run:** run `rsync -a --delete --dry-run --checksum --itemize-changes
+   --out-format='%i %n%L' "$SOURCE/" "$TARGET/"`. Require exit 0 **and zero content-bearing
+   transfer or deletion lines**. Any `>f...`, `*deleting`, missing or extra payload blocks
+   acceptance; repair the copy and rerun. Metadata-only differences may be recorded, but they do
+   not prove content equality.
+2. **Counts:** record regular-file and symlink counts on both sides with a NUL-safe counter and
+   explain every exclusion. Equal counts alone are not integrity proof; they make the comparison
+   non-vacuous and catch an empty or partial target.
+3. **Key artifact double read:** independently reopen each critical bundle and manifest at both
+   source and destination and compare SHA-256 values; also hash the manifest itself. Do not reuse a
+   copy log or an earlier in-memory hash as the destination readback.
+4. **Format/restore checks:** run `git bundle verify` on every copied bundle and parse each
+   manifest, checking its entry count and recorded paths. Keep the source until the target's
+   recoverability or actual consumer has been verified.
+
+Report the device identities, dry-run result, counts and hashes. Same-device evidence can support a
+local backup claim only; it cannot pass an offsite claim.
+
 ## Widen the safety window (config)
 
 The default reflog window is generous but finite. For repos where recovery matters, extend it:

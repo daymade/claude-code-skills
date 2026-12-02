@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **macos-watchdog** (`daymade-macos` v1.34.47 → v1.34.48) and **git-safety-net** (`git-safety-net` v1.33.5 → v1.33.6): Document launchd git-hook environment variables, launchd-context failure replay before `kickstart`, temporary publication branch cleanup lifecycle, staged batch landing for production runtime WIP before moving originals to hold, and offsite backup physical-independence/checksum acceptance.
+
 - **ghostty-use** (v1.18.0 → v1.19.0). Open sessions with native Ghostty startup input, check each batch before opening more tabs, and restore order and titles when the selected sessions share one window.
 - **claude-code-hooks** (`daymade-claude-code` v5.3.29 → v5.3.30). Validate output-shape exemptions across the complete runtime pipeline and remove unprovable exemptions in favor of a safe structured probe.
 - **git-safety-net** (`git-safety-net` v1.33.4 → v1.33.5). Distinguish `git branch -d`'s current upstream/HEAD check from containment against a fresh maintained base, and use a proven full-SHA compare-and-delete path without bypassing branch-deletion authority.

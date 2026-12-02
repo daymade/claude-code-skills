@@ -816,6 +816,48 @@ actual byte check establishes whether the object is available and intact.
 Document which payloads were checked. Investigate unexplained differences
 before retiring a recovery ref.
 
+## Production runtime WIP — land in batches before touching the runtime original
+
+Use this sequence when a live service or scheduled job's checkout contains WIP and the authorized
+outcome requires its unique content on `origin/main` before runtime cleanup. A runtime path is a
+writer even when no process holds a file between runs. Reuse the project's existing coordination to
+quiesce it and transfer exclusive ownership before any shared-checkout mutation. Without that
+ownership, continue read-only classification and work in an independent tree; leave the runtime
+original untouched.
+
+1. **Classify against `origin/main`.** Freeze the runtime path, branch, full `HEAD`, tracked,
+   untracked and ignored inventories, scheduler identity, and an exact path/type/hash manifest.
+   Refresh the base only inside the authorized writer window; an offline cached base must be labeled
+   provisional. Classify each path as an already-landed projection, unique WIP, stale older copy,
+   or unresolved. Use current-base content and the supersession ladder, not filenames, age, or a
+   dirty-status label. Ignored runtime output is not disposable merely because Git omits it.
+2. **Copy into an independent task tree; do not move the runtime original.** Create the task tree
+   from the frozen base and copy only the authorized unique payload, preserving relative paths,
+   regular-file modes, symlink targets and other supported entry types. Verify source and copy
+   against the manifest. Keep the runtime service and its files in place. Do not use stash,
+   checkout, reset, clean, or a shared-index commit as transport.
+3. **Review and merge the smallest complete behavior.** In the task tree, inspect the exact diff,
+   run the affected tests and normal hooks, stage only the owned paths, and publish through the
+   repository's normal review flow. Merge the exact reviewed SHA. Verify the fresh `origin/main`
+   and current consumer contain every payload; a merged PR or preserved patch alone is not landing
+   evidence.
+4. **Only after landing, move runtime originals to hold.** Recheck writer quiescence and hashes.
+   When cleanup is separately authorized, move the exact landed runtime paths to a non-overwriting
+   external hold, preserving structure and metadata; verify old-path absence and new-path hashes.
+   If any payload is unresolved, leave it in the runtime tree and continue only independent
+   authorized batches. Moving to hold is retention, not deletion.
+5. **Restore tracked runtime files to `HEAD` through the owning guarded synchronizer.** The project
+   must reconcile branch, real index and working tree as one transaction. `git_align_checkout.sh`
+   can materialize only files already proven reproducible; it does not advance `HEAD`, repair the
+   real index, or authorize cleanup. Never substitute `git reset --hard`, `git clean`, or a broad
+   restore. Independently read back `HEAD`, affected index entries and disk bytes, and prove
+   unrelated WIP and the hold survived.
+
+Completion requires every original runtime path to be landed, intentionally superseded, or
+explicitly retained; the runtime original must remain unchanged through the review-and-merge step;
+and hold/restore readbacks must match the frozen manifest. Retain the hold until its separate
+retirement authority and content-level postconditions are satisfied.
+
 ## Independent clone retirement — preserve refs, metadata, and borrowed objects
 
 An independent clone is not a linked worktree. Git has no registry connecting it to the checkout

@@ -346,7 +346,9 @@ git bundle verify <backup>/history.bundle                             # prove it
 
 Write a one-paragraph `README` beside them saying which single checkout/branch it guards, why the
 export was required, and what follow-up retires it. Never leave an undocumented multi-branch dump
-behind as "cleanup."
+behind as "cleanup." When the backup must be offsite, follow
+[Offsite backup acceptance](references/recovery_playbook.md#offsite-backup-acceptance); a second
+directory on the same volume is only another local copy.
 
 ## Mode C — Verify everything is merged (without being fooled by counts)
 
@@ -840,6 +842,16 @@ authorize deleting the external backup. Keep any artifact that remains the only 
 contains an unresolved payload, mixes cleared and unresolved payloads, or was not created or
 explicitly adopted by this task. After an authorized retirement, independently prove every exact
 artifact path is absent; the deletion command's receipt is not the postcondition.
+
+### Production runtime WIP — land in batches before touching the runtime original
+
+Use [the staged-landing reference](references/merge_verification.md#production-runtime-wip--land-in-batches-before-touching-the-runtime-original)
+when a live or scheduled runtime checkout holds WIP that must reach `origin/main` before cleanup.
+The required order is **classify against `origin/main` → copy into an independent task tree →
+review and merge → move runtime originals to hold → restore tracked files to HEAD**. Never move,
+reset, clean, or retire the runtime original before its unique content has landed and been
+verified. If writer quiescence or the project's guarded synchronizer is unavailable, preserve and
+report the gap; do not improvise an in-place transaction.
 
 ## Scripts (execute these; they are non-destructive unless noted)
 
