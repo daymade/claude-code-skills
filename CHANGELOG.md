@@ -7,6 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **git-safety-net** (`git-safety-net` v1.33.7 → v1.33.8): Isolate trial `git merge-tree --write-tree` into a scratch `GIT_OBJECT_DIRECTORY` while rejecting `TMPDIR` inside the worktree, common Git directory, primary object store, or any alternate object store (preserving verdicts and caller `EXIT` traps, and distinguishing probe errors from conflicts); validate `DEPTH` (`1..1000`), fix stock Bash 3.2 empty-scan handling, and pass `--no-optional-locks` in `git_find_all_checkouts.sh`; document `DEPTH=12` deep-tree escalation, checkout-retirement hazards, and `--no-optional-locks` read-only audit hygiene.
 - **git-safety-net** (`git-safety-net` v1.33.6 → v1.33.7): Align `scripts/git_export_before_drop.sh --help` and `references/recovery_playbook.md` (`Offsite backup acceptance`) with Mode E's per-item disposition boundary against catch-all offline backup closeout.
 - **ghostty-use** (v1.20.1 → v1.20.2). Document explicit Antigravity recovery, reconstruction exit codes, and the native tab selection checks during restore.
 - **ai-quota-calibrator** (v1.2.4 → v1.2.5). Link subscription calibration and lockout forensics to the procedure for distinguishing a new Antigravity rolling window from prior-window expiry or unlock.

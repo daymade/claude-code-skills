@@ -14,6 +14,7 @@ edit to the SAME file) rather than asserting the option's existence in the abstr
 
 from __future__ import annotations
 
+import os
 import re
 import subprocess
 import tempfile
@@ -71,9 +72,13 @@ class VerifyBranchMergedOptionsTests(unittest.TestCase):
         self.in_repo("add", "-A")
         self.in_repo("commit", "-q", "-m", message)
 
-    def run_script(self, *args: str) -> subprocess.CompletedProcess:
+    def run_script(
+        self, *args: str, bash: str = "bash", cwd: Path | None = None,
+        env: dict[str, str] | None = None,
+    ) -> subprocess.CompletedProcess:
         return subprocess.run(
-            ["bash", str(SCRIPT), *args], cwd=str(self.repo), capture_output=True, text=True
+            [bash, str(SCRIPT), *args], cwd=cwd or self.repo, env=env,
+            capture_output=True, text=True,
         )
 
     def seed_base(self) -> None:
@@ -92,6 +97,74 @@ class VerifyBranchMergedOptionsTests(unittest.TestCase):
         self.in_repo("commit", "-q", "-m", "squash of feat")
         self.in_repo("push", "-q", "origin", "main")
         return self.in_repo("rev-parse", "HEAD").stdout.strip()
+
+    def assert_alternate_scratch_rejected(
+        self, alternate: Path, scratch: Path, *, cwd: Path | None = None,
+        alternates: str = "",
+    ) -> None:
+        startup = self.root / "record-mktemp.sh"
+        startup.write_text(
+            "mktemp() { printf 'mktemp invoked\\n' >&2; return 42; }\n",
+            encoding="utf-8",
+        )
+        before = {path: path.stat().st_mtime_ns for path in (alternate, *alternate.rglob("*"))}
+        env = {**os.environ, "TMPDIR": str(scratch), "BASH_ENV": str(startup),
+               "GIT_ALTERNATE_OBJECT_DIRECTORIES": alternates}
+        for bash in ("/bin/bash", "bash"):
+            with self.subTest(bash=bash, scratch=scratch):
+                result = self.run_script("feat", "main", "--no-fetch", bash=bash, cwd=cwd, env=env)
+                self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+                self.assertIn("TMPDIR must be outside alternate object stores", result.stderr)
+                self.assertNotIn("mktemp invoked", result.stderr)
+                self.assertEqual(
+                    {path: path.stat().st_mtime_ns for path in (alternate, *alternate.rglob("*"))},
+                    before,
+                )
+
+    def test_trial_merge_rejects_scratch_in_caller_alternate_store(self) -> None:
+        self.seed_base()
+        self.squash_feat_into_main()
+        unused = self.root / "other-objects"
+        unused.mkdir()
+        alternate = self.root / 'alternate:%"\\objects'
+        scratch = alternate / "scratch"
+        scratch.mkdir(parents=True)
+        alias = self.root / "scratch-alias"
+        alias.symlink_to(scratch, target_is_directory=True)
+        path = str(alternate).replace("\\", "\\\\").replace('"', '\\"')
+        alternates = f'{unused}:"{path}"'
+
+        self.assert_alternate_scratch_rejected(alternate, alternate, alternates=alternates)
+        self.assert_alternate_scratch_rejected(alternate, alias, alternates=alternates)
+
+    def test_trial_merge_rejects_relative_caller_alternate_from_subdirectory(self) -> None:
+        self.seed_base()
+        self.squash_feat_into_main()
+        caller = self.repo / "subdirectory"
+        caller.mkdir()
+        caller_alternate = self.root / "caller-objects"
+        root_alternate = self.root / "root-objects"
+        caller_alternate.mkdir()
+        root_alternate.mkdir()
+
+        self.assert_alternate_scratch_rejected(
+            caller_alternate, caller_alternate, cwd=caller, alternates="../../caller-objects",
+        )
+        self.assert_alternate_scratch_rejected(
+            root_alternate, root_alternate, cwd=caller, alternates="../root-objects",
+        )
+
+    def test_trial_merge_rejects_scratch_in_repository_alternate_store(self) -> None:
+        self.seed_base()
+        self.squash_feat_into_main()
+        alternate = self.root / "alternate objects"
+        scratch = alternate / "scratch"
+        scratch.mkdir(parents=True)
+        (self.repo / ".git/objects/info/alternates").write_text(
+            "# comment\n\n../../../alternate objects", encoding="utf-8",
+        )
+
+        self.assert_alternate_scratch_rejected(alternate, scratch)
 
     # ---- --merge-commit: the case Step 2 cannot clear ------------------------
 
@@ -134,6 +207,46 @@ class VerifyBranchMergedOptionsTests(unittest.TestCase):
         self.assertNotIn("candidate-regression fingerprint", normalized)
 
     @unittest.skipUnless(HAS_WRITE_TREE, "git merge-tree --write-tree needs git >= 2.38")
+    def test_probe_errors_report_actual_exit_without_calling_it_a_conflict(self) -> None:
+        self.seed_base()
+        squash_sha = self.squash_feat_into_main()
+        self.write("f.txt", "feature\nmore\n")
+        self.commit("main edits f.txt further")
+        startup = self.root / "fail-merge-tree.sh"
+        startup.write_text(
+            'git() {\n'
+            '  if [ "${4:-}" = merge-tree ] && [ "$6" != "$ALLOW_TRIAL_BASE" ]; then\n'
+            '    printf "fixture probe failed\\n" >&2\n'
+            '    return "$TRIAL_EXIT"\n'
+            '  fi\n'
+            '  command git "$@"\n'
+            '}\n', encoding="utf-8",
+        )
+
+        for status in (2, 128):
+            env = {**os.environ, "BASH_ENV": str(startup), "TRIAL_EXIT": str(status),
+                   "ALLOW_TRIAL_BASE": ""}
+            with self.subTest(probe_exit=status):
+                result = self.run_script(
+                    "feat", "main", "--no-fetch", "--merge-commit", squash_sha, env=env,
+                )
+                self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                self.assertIn("UNMERGED / NEEDS REVIEW", result.stdout)
+                self.assertIn(f"probe-error (exit {status})", result.stdout)
+                self.assertIn(f"trial merge failed (exit {status})", result.stderr)
+                self.assertIn("fixture probe failed", result.stderr)
+                self.assertNotIn("conflict", result.stdout + result.stderr)
+
+                historical = self.run_script(
+                    "feat", "main", "--no-fetch", "--merge-commit", squash_sha,
+                    env={**env, "ALLOW_TRIAL_BASE": squash_sha},
+                )
+                self.assertEqual(historical.returncode, 0, historical.stdout + historical.stderr)
+                self.assertIn("LANDED AT MERGE", historical.stdout)
+                self.assertIn(f"current-base shape: probe-error (exit {status})", historical.stdout)
+                self.assertNotIn("conflict", historical.stdout + historical.stderr)
+
+    @unittest.skipUnless(HAS_WRITE_TREE, "git merge-tree --write-tree needs git >= 2.38")
     def test_unrelated_base_edit_after_squash_needs_no_merge_commit_rung(self) -> None:
         """P1: base changing a DIFFERENT file after the squash does not touch the lines the
         trial merge cares about — Step 2 alone still proves containment, and the
@@ -172,6 +285,8 @@ class VerifyBranchMergedOptionsTests(unittest.TestCase):
         self.in_repo("branch", "lossbase", squash_sha)
         self.in_repo("switch", "-q", "lossbase")
         self.write("manifest.txt", "version=1.0.0\nline-a\n")
+        # The current trial produces a novel tree, so its diff needs the scratch objects.
+        self.write("parallel.txt", "independent base change\n")
         self.commit("stale whole-file write-back")
 
         result = self.run_script("feat2", "lossbase", "--merge-commit", squash_sha)
