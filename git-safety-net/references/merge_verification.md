@@ -1663,4 +1663,6 @@ reviewer those immutable OIDs, the classification report, and the following rule
 - **Return a structured verdict per branch.** Record the current-base result and any historical
   verdict. For a clean changed tree, include actual base-to-result changed paths from the isolated
   store before scratch cleanup. For a conflict or `probe-error`, report that shape (and the exit
-  code for a probe error). Label any three-dot diff as branch contribution.
+  code for a probe error) and include the three-dot branch contribution (`git diff --no-renames
+  --name-status <base>...<branch> --`), labeled as branch contribution rather than base-to-result
+  paths; if the three-dot diff fails, report it explicitly as unavailable.

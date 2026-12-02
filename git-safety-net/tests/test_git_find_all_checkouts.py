@@ -75,13 +75,20 @@ class CheckoutDiscoveryTests(unittest.TestCase):
         )
 
     def run_scanner(
-        self, search_root: Path | str, depth: int | str | None = 3, *, bash: str | None = None
+        self,
+        search_root: Path | str,
+        depth: int | str | None = 3,
+        *,
+        bash: str | None = None,
+        extra_env: dict[str, str] | None = None,
     ) -> subprocess.CompletedProcess[str]:
         env = {**os.environ, "STALE_AFTER": "3600"}
         if depth is None:
             env.pop("DEPTH", None)
         else:
             env["DEPTH"] = str(depth)
+        if extra_env:
+            env.update(extra_env)
         return subprocess.run(
             [*([bash] if bash else []), str(SCRIPT), str(search_root)],
             cwd=self.current,
@@ -177,6 +184,31 @@ class CheckoutDiscoveryTests(unittest.TestCase):
         self.assertIn("Status counts exclude submodules.", completed.stdout)
         self.assertIn("after a remote rewind or deletion", completed.stdout)
         self.assertIn("authority before clearing a retirement target", completed.stdout)
+
+    def test_matched_checkout_prints_warnings_with_unavailable_tmpdir_on_stock_bash(self) -> None:
+        missing_tmpdir = str(self.root / "missing-tmpdir-for-heredoc")
+        self.git("-C", str(self.candidate), "switch", "--detach", "origin/main")
+
+        for bash in ("/bin/bash", "bash"):
+            with self.subTest(case="clean", bash=bash):
+                clean = self.run_scanner(
+                    self.checkouts, bash=bash, extra_env={"TMPDIR": missing_tmpdir}
+                )
+                self.assertEqual(clean.returncode, 0, clean.stdout + clean.stderr)
+                self.assertNotIn("here document", clean.stderr)
+                self.assertIn("after a remote rewind or deletion", clean.stdout)
+                self.assertIn("authority before clearing a retirement target", clean.stdout)
+
+        (self.candidate / "untracked.txt").write_text("pending\n", encoding="utf-8")
+        for bash in ("/bin/bash", "bash"):
+            with self.subTest(case="at-risk", bash=bash):
+                risky = self.run_scanner(
+                    self.checkouts, bash=bash, extra_env={"TMPDIR": missing_tmpdir}
+                )
+                self.assertEqual(risky.returncode, 1, risky.stdout + risky.stderr)
+                self.assertNotIn("here document", risky.stderr)
+                self.assertIn("after a remote rewind or deletion", risky.stdout)
+                self.assertIn("Preservation before retirement", risky.stdout)
 
     def test_status_failure_marks_the_matching_checkout_at_risk(self) -> None:
         (self.candidate / ".git" / "index").write_bytes(b"invalid fixture index")

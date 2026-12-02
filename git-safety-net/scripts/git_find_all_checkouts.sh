@@ -306,23 +306,19 @@ echo "------------------------------------------------------------"
 echo "Checkouts found: ${FOUND}    At-risk (excluding this one): ${AT_RISK}"
 
 if [ "$FOUND" -gt 0 ]; then
-  cat <<'FRESHNESS'
-
-FRESHNESS: all unpushed counts use cached remote-tracking refs. A stale cache can miss commits
-after a remote rewind or deletion and overcount after a remote advance. Verify fresh remote
-authority before clearing a retirement target or deciding what to ship.
-FRESHNESS
+  printf '\n%s\n%s\n%s\n' \
+    'FRESHNESS: all unpushed counts use cached remote-tracking refs. A stale cache can miss commits' \
+    'after a remote rewind or deletion and overcount after a remote advance. Verify fresh remote' \
+    'authority before clearing a retirement target or deciding what to ship.'
   if [ "$STALE_SEEN" -gt 0 ]; then
     echo "Some matches have old or missing fetch receipts."
   fi
 fi
 
 if [ "$AT_RISK" -gt 0 ]; then
-  cat <<'GUIDANCE'
-
-Resolve any unknown inspection results and account for each match's work before retirement.
-Follow "Preservation before retirement" in references/merge_verification.md for authorized targets.
-GUIDANCE
+  printf '\n%s\n%s\n' \
+    "Resolve any unknown inspection results and account for each match's work before retirement." \
+    'Follow "Preservation before retirement" in references/merge_verification.md for authorized targets.'
   exit 1
 fi
 
