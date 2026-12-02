@@ -164,7 +164,7 @@ hours may shift by 1 hour.
 
 When `top_sessions` is populated for Antigravity, `analyze_antigravity_turn_forensics()`
 reads local `transcript.jsonl` files **strictly for those session IDs** (never
-scanning the full transcript directory) to separate three real cost drivers:
+scanning the full transcript directory) to separate the main cost drivers:
 
 1. **Primary session normal burn**: cache-read and reasoning spend of the top
    session, along with its average (`avg_context_k`) and peak (`peak_context_k`)
