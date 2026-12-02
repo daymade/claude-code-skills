@@ -88,12 +88,19 @@ checks even if the target version is already running.
    standalone CLI selected.
 
    1. Download `install.sh` from the exact official release and verify it
-      against its published release asset SHA-256. Use the same release's
-      `codex-package_SHA256SUMS` to verify the matching platform package
-      archive. In the ordinary login shell, run
+      against its published release asset SHA-256. Choose the archive owner
+      before downloading the platform package. For a local-only installation,
+      check that the installer verifies the archive against the release's
+      `codex-package_SHA256SUMS` and let it fetch the package once.
+      If the managed fleet has a verified archive cache and a staging procedure,
+      load it before local installation. Reuse the same archive for the standalone
+      release and the fleet. Check the exact installer's completeness predicate
+      and its support for adopting a complete staged release. In the ordinary
+      login shell, run
       `CODEX_NON_INTERACTIVE=1 sh ./install.sh --release <exact-version>`.
-      Re-resolve `codex` and verify its version, binary signature and
-      required package companions before proceeding.
+      When staging a release, verify that the installer adopted it without
+      fetching the archive again. Re-resolve `codex` and verify its version,
+      binary signature and required package companions.
    2. From that verified CLI, run
       `codex app-server daemon update --from-cli --yes` after the package
       layout and work-preservation checks above. The command copies and
@@ -260,8 +267,15 @@ kill other sessions, or change account/home to make the operation pass.
 Run the chosen command once through the bound entry and context. Persist
 stdout, stderr and terminal exit status outside the backend being replaced.
 When the caller itself uses that backend, use a task-owned detached process
-with a durable result file so its receipt survives disconnection. Preserve
-the authorized execution context; detachment does not transfer permissions.
+whose receipt survives disconnection. On POSIX, launch the receipt-writing
+worker through Python `subprocess.Popen` with `start_new_session=True`,
+`stdin=subprocess.DEVNULL` and stdout/stderr directed to a task-owned file.
+Preserve the authorized shell, arguments, environment and working directory.
+Have the worker record its PID and start time before invoking the lifecycle command,
+then record the exit status and version readback. Confirm the worker's start
+receipt before treating dispatch as started. Keep the previous package and
+recovery command reachable from the same receipt directory. Authorization for
+the lifecycle command is required before launching the worker.
 On timeout, disconnect or missing result, reconcile this same operation,
 selection and process before retrying. Do not launch a second update to find
 out whether the first one succeeded.
