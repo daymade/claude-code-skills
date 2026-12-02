@@ -1243,12 +1243,16 @@ def _restore_recorded_layout(plan, live_sessions, initiating_tab_id=None, last_p
     result = {'order_match': False, 'titles_matched': 0,
               'titles_total': len(plan['titles']), 'extra_sessions': 0,
               'selection': 'not-requested', 'errors': []}
+    selected = set(plan['order'])
+    counts = Counter(row['sid'] for row in live_sessions if row['sid'] in selected)
+    if any(count > 1 for count in counts.values()):
+        result['errors'].append('a selected session has more than one live process')
+        return result
     tree = capture_window_structure(timeout=15)
     if not tree.get('captured'):
         result['errors'].append('current window capture: ' + tree.get('reason', 'unknown'))
         return result
     tree = join_windows_to_sessions(tree, live_sessions)
-    selected = {sid for sid in plan['order']}
     current = recorded_single_window_layout(tree, selected)
     if current is None or set(current['order']) != selected:
         result['errors'].append('current selected sessions are missing or not in one window with one terminal per tab')
@@ -1393,7 +1397,7 @@ def cmd_restore(args):
     print("Process presence only; readable conversation history and task continuation are not verified.")
     layout_failed = False
     if layout_plan and not still_missing and not halted:
-        current_live = list_sessions(scope='all-cli')
+        current_live = list_sessions(scope='all-cli', preserve_duplicates=True)
         layout = _restore_recorded_layout(
             layout_plan, current_live, initiating_tab_id,
             last_started_sid)
@@ -1413,8 +1417,11 @@ def cmd_restore(args):
         retry = [sys.executable, str(Path(__file__).resolve()), "restore"]
         if args.snapshot:
             retry += ["--snapshot", args.snapshot]
-        retry += ["--only"] + [s["sid"] for s in still_missing]
-        print("retry only missing: " + shlex.join(retry))
+        retry += ["--only"] + [s["sid"] for s in (sel if layout_plan else still_missing)]
+        if layout_plan:
+            print("retry original layout selection (already-live IDs are skipped): " + shlex.join(retry))
+        else:
+            print("retry only missing: " + shlex.join(retry))
     return 0 if not still_missing and not layout_failed and not halted else 1
 
 

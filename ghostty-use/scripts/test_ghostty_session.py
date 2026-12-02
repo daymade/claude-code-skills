@@ -15,6 +15,7 @@ import argparse
 import copy
 import errno
 import io
+import shlex
 import sqlite3
 import subprocess
 from pathlib import Path
@@ -535,6 +536,47 @@ class RecoveryWorkflowTest(unittest.TestCase):
                 redirect_stdout(io.StringIO()):
             self.assertEqual(gs.cmd_restore(self.args(snapshot=path)), 1)
         paste.assert_not_called()
+
+    def test_partial_layout_retry_keeps_full_selection_and_skips_live_launches(self):
+        first, second = entry(S_CODEX), dict(entry(S_HEALTHY), tty='ttys002')
+        rows = [first, second]
+        snapshot = self.layout_snapshot(rows, {S_CODEX: 'First', S_HEALTHY: 'Second'})
+        output = io.StringIO()
+        with mock.patch.object(gs, 'list_sessions', side_effect=[[first], [first]]), \
+                mock.patch('ghostty_windows.front_tab_id', return_value='starting-tab'), \
+                mock.patch.object(gs, '_paste_tab', return_value=False), redirect_stdout(output):
+            self.assertEqual(gs.cmd_restore(self.args(snapshot=snapshot)), 1)
+        prefix = 'retry original layout selection (already-live IDs are skipped): '
+        retry_line = next(line[len(prefix):] for line in output.getvalue().splitlines()
+                          if line.startswith(prefix))
+        retry = shlex.split(retry_line)
+        self.assertEqual(retry[retry.index('--snapshot') + 1], snapshot)
+        self.assertEqual(retry[retry.index('--only') + 1:], [S_CODEX, S_HEALTHY])
+
+        verified = {'order_match': True, 'titles_matched': 2, 'titles_total': 2,
+                    'extra_sessions': 0, 'selection': 'returned', 'errors': []}
+        with mock.patch.object(gs, 'list_sessions', side_effect=[[first], rows, rows]), \
+                mock.patch('ghostty_windows.front_tab_id', return_value='starting-tab'), \
+                mock.patch.object(gs, '_paste_tab', return_value=True) as paste, \
+                mock.patch.object(gs, '_restore_recorded_layout', return_value=verified) as layout:
+            self.assertEqual(gs.main(retry[2:]), 0)
+        paste.assert_called_once_with(gs.restore_cmd(second))
+        self.assertEqual(layout.call_args.args[0],
+                         {'order': [S_CODEX, S_HEALTHY], 'titles': {S_CODEX: 'First', S_HEALTHY: 'Second'}})
+
+    def test_current_duplicate_id_cannot_reach_layout_writes(self):
+        snapshot = self.layout_snapshot([entry()])
+        duplicate = dict(entry(), tty='ttys099')
+        live = [entry(), duplicate]
+        output = io.StringIO()
+        with mock.patch.object(gs, 'list_sessions', side_effect=[[entry()], [entry()], live]) as read, \
+                mock.patch.object(gs, '_paste_tab') as paste, \
+                mock.patch('ghostty_windows.capture_window_structure') as capture, redirect_stdout(output):
+            self.assertEqual(gs.cmd_restore(self.args(snapshot=snapshot)), 1)
+        self.assertEqual(read.call_args.kwargs, {'scope': 'all-cli', 'preserve_duplicates': True})
+        paste.assert_not_called()
+        capture.assert_not_called()
+        self.assertIn('a selected session has more than one live process', output.getvalue())
 
     def test_reversed_live_tabs_converge_without_reopening(self):
         first, second = entry(S_CODEX), dict(entry(S_HEALTHY), tty='ttys002')

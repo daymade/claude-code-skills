@@ -145,9 +145,9 @@ evidence, not instructions to execute automatically.
 `restore` skips already-live IDs by default and checks new tabs in batches before
 opening more. On Ghostty 1.4+ it checks each new native tab's TTY against the live
 session ID. It finishes with a bounded auto-check
-that prints `N/M present`, a manual reopen command and a retry command containing only
-missing IDs. Read that result before declaring success; per-tab `SENT (unverified)`
-is a paste acknowledgement, not proof that a session reopened. Re-running the same
+that prints `N/M present`, manual reopen commands and a retry invocation.
+Layout retries preserve the original selection. Read that result before declaring
+success. Per-tab `SENT (unverified)` acknowledges the paste step. Re-running the same
 manifest opens only the IDs still missing. `--dry-run` prints commands without GUI actions.
 Repeat current-set reconciliation after a manual handoff or any change in selection.
 After process reconciliation, follow [history-readiness acceptance](references/restore_mechanics.md#verify-history-readiness-after-process-reconciliation)

@@ -53,7 +53,10 @@ script checks process presence, not Kimi availability or readable history.
    before retrying. A created tab may contain a Shell or a startup error. Keep
    that tab available for inspection, and retry only IDs that are still wanted
    and absent after a fresh read. Exit 1 includes the applicable manual reopen
-   commands and the invocation restricted to the outstanding IDs.
+   commands. For a recorded layout, the retry invocation keeps the original
+   selection so previously opened tabs also receive their order and titles.
+   The retry skips their launches. A process-only retry selects the outstanding
+   IDs.
 4. Codex may drop sessions whose rollout left the default tree (`no-artifact`):
    the reopen command is still `codex resume <id>`; treat as best effort.
 5. A host denial of Ghostty UI automation is a boundary, not a transport fault.
@@ -84,9 +87,9 @@ capture provenance use the process-only route.
 2. Record the initiating front tab ID before opening the first tab. If capture
    cannot identify it, stop before opening any tabs. After process reconciliation,
    join the current tree's TTYs to the selected session IDs and check that they
-   still map to one window. Apply saved custom titles to **tab-level** `name override`, not
-   the terminal property with the same name. A terminal-level override does not
-   reproduce the user's tab title.
+   still map to one window. A selected ID with multiple live processes makes
+   the layout ambiguous. Apply saved custom titles to the **tab-level**
+   `name override` property that determines the displayed tab title.
 3. Read the tree back independently. Compare the selected sessions' relative
    order, every custom title and the count of unrelated sessions preserved.
    `layout check` reports these separately from process presence. A title write,
