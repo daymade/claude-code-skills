@@ -61,9 +61,14 @@ caller's authorization check; it does not obtain consent or permit extra scopes.
 Never omit the selector and fall back to the CLI's all-domain default.
 
 `start` issues `--no-wait --json`, privately stores the code, starts a session-owned
-background polling worker and returns the original `verification_url`, deadline,
-flow ID and PID immediately. Show that URL unchanged in the same turn's final
-message and return control. Follow the loaded guide's QR display requirement too.
+background polling worker and returns the original `verification_url`, `deadline`,
+`remaining_seconds`, flow ID and PID immediately. Show `verification_url` unchanged
+inside a standalone plain-text fenced code block (` ```text `) in the same turn's
+final message and return control, so the user can copy it directly without Markdown
+hyperlink or link-card rendering that may fail to open or copy cleanly in chat UIs.
+Override the embedded `lark-shared` default QR display: omit QR codes by default
+and generate one (`lark-cli auth qrcode <url> --ascii` or `--output`) only when the
+user explicitly asks for a QR code.
 In that message, name the account and organization observed for the bound profile,
 the exact missing permission or authorized login purpose, and the deadline with
 timezone. If a display name or organization has not been verified, identify the
@@ -77,6 +82,10 @@ Tell the user to authorize before the displayed deadline; no reply is needed for
 the worker to save credentials. Do not run another blocking poll in the foreground.
 Starting the identical active flow returns its existing link; a different active
 selection for that profile is a conflict, not permission to invalidate its code.
+When reusing an existing active flow (`worker_active: true`), report `remaining_seconds`
+alongside the deadline with timezone rather than terminating the existing worker;
+if little time remains (for example under 5 minutes), explicitly tell the user that
+a fresh link can be issued with `retry` right after expiry if they miss the window.
 
 ## Observe or continue
 

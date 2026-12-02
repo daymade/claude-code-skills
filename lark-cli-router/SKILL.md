@@ -81,6 +81,12 @@ machine-readable JSON is needed, also set
 `LARKSUITE_CLI_NO_UPDATE_NOTIFIER=1` and
 `LARKSUITE_CLI_NO_SKILLS_NOTIFIER=1` so notices do not pollute the result.
 
+If a managed `lark-cli` wrapper fails before reaching the API due to a local
+sandbox or runtime timeout (for example a local `git` or source-probe timeout
+inside a restricted sandbox), treat it as a runtime/sandbox boundary error rather
+than a document write-gate refusal or missing OAuth scope, and re-run through the
+authorized runtime environment.
+
 Before the first target-resource read, follow [source account binding](references/source-account-binding.md).
 Reuse the source's authorized profile binding or match its URL tenant against
 the user's existing account registry; the active organization alone does not
