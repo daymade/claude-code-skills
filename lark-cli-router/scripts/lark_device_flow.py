@@ -356,7 +356,10 @@ def main(argv=None):
                 if not args.owner:
                     raise FlowError("continuation_requires_session_owner")
                 fd = activity_lock(path)
-                if fd is not None:
+                if fd is None:
+                    if args.action == "retry":
+                        raise FlowError("previous_worker_still_active")
+                else:
                     try:
                         if args.action == "retry":
                             if not args.authorization_confirmed:
