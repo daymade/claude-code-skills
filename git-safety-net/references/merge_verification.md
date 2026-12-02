@@ -1188,7 +1188,18 @@ the worktree itself has no uncommitted files, and a detached worktree HEAD is ab
    When preparation used the helper, run `verify-recovery --out <evidence-directory>` as well.
    Separately prove the kept checkout's recorded HEAD and index/worktree state are unchanged.
 9. **Retire its branch separately:** prefer `git branch -d <branch>`. Worktree-removal authority
-   does not authorize branch deletion. If Git refuses after a
+   does not authorize branch deletion. `git branch -d` judges containment against the branch's
+   configured upstream, or the current `HEAD` when no upstream is configured; it does not
+   necessarily test the freshly fetched maintained base. A shared checkout left on another branch
+   can therefore refuse a branch whose content is already on `origin/main`. Do not answer that
+   refusal with `-D`. Instead, after obtaining branch-deletion authority, fetch and resolve the
+   maintained base to a full SHA, prove containment against that exact base (an ancestor check is
+   sufficient; otherwise use the existing content-level trial merge and require that merging the
+   branch adds no tree delta to the base), and immediately re-read the target branch. If it still
+   equals the frozen full SHA and no worktree holds it, delete with compare-and-delete:
+   `git update-ref -d refs/heads/<branch> <full-sha>`. A moved ref, failed proof or missing deletion
+   authority stops the operation. This is a baseline-corrected alternative to the refusal, not a
+   force-delete shortcut. If Git refuses after a
    proven squash/supersession case, require the [Supersession triage](#supersession-triage--is-this-leftover-a-live-wip-or-a-superseded-draft-mode-es-method) content proof, the
    [Preservation before retirement](#preservation-before-retirement) decision (creating a targeted
    export only when exact pre-squash identity is explicitly needed), and explicit deletion authority

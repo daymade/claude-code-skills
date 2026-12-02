@@ -3673,3 +3673,36 @@ action, and a nonblocking fault must not be reported as a healthy no-match.
   `agy -p` process and read its transcript to verify the reminder, that the
   continuation stops after one attempt, and that the command reaches a terminal
   response. If model quota prevents a response, report the live check as blocked.
+
+## 76. An output-shape whitelist is only as safe as the complete runtime pipeline
+
+- **Failure:** a guard exempts a command because its regex appears to emit only
+  names, while the executable pipeline can still emit source values. In the
+  2026-12-02 sensitive-config repair, `rg -o '^[A-Z_0-9]+(?==)' -P .env` looked
+  name-only, but `RIPGREP_CONFIG_PATH` could inject `--json` and make the first
+  stage print a complete `NAME=value` line. Adding `--no-config` only to that
+  stage was still insufficient: a second `rg` in the pipeline inherited its own
+  injected `--regexp` and file operands, bypassed stdin, and read the source
+  directly. A `.env*` basename also did not prove a regular file—an
+  `.env`-named directory was searched recursively. These are runtime properties
+  of the whole command, not properties of the visible regex.
+- **Fix:** define the protected output first: no raw source value may appear on
+  stdout **or stderr** under any accepted shape. Prefer a structured,
+  condition-only probe that reads keys or explicitly selected fields and has a
+  fixed result/error schema; keep raw readers and fragile name-extraction
+  pipelines blocked. If a pipeline exemption is unavoidable, validate every
+  stage with the actual executables, implicit configuration, operand types and
+  both output streams. Include environment-injected options, downstream stages,
+  directory recursion, multiline values and diagnostics that can echo a regex
+  from a protected pattern file. When that proof is unavailable or a new stage
+  changes the shape, remove the exemption rather than adding another narrow
+  bypass. A blocked legitimate query must name the safe alternative.
+- **Bidirectional calibration:** use synthetic canaries only. The healthy control
+  must return the expected names and no value. Dangerous controls must cover
+  injected configuration in the first and a later pipeline stage, a directory
+  operand, a value containing newlines, and stderr from a malformed protected
+  pattern. Require the canary value to be absent from both streams and the raw
+  command to be refused; separately exercise the safe probe's success and error
+  paths. A green regex unit test or a clean `--no-config` invocation on one stage
+  does not establish pipeline safety. See also #35 for pipeline status and #63
+  for testing the actual allowed/degraded paths.

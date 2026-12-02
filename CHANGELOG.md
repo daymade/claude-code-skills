@@ -8,6 +8,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 - **ghostty-use** (v1.18.0 → v1.19.0). Open sessions with native Ghostty startup input, check each batch before opening more tabs, and restore order and titles when the selected sessions share one window.
+- **claude-code-hooks** (`daymade-claude-code` v5.3.29 → v5.3.30). Validate output-shape exemptions across the complete runtime pipeline and remove unprovable exemptions in favor of a safe structured probe.
+- **git-safety-net** (`git-safety-net` v1.33.4 → v1.33.5). Distinguish `git branch -d`'s current upstream/HEAD check from containment against a fresh maintained base, and use a proven full-SHA compare-and-delete path without bypassing branch-deletion authority.
+- **agent-message** (`agent-message` v2.0.1 → v2.0.2). Stop repeated preparation after a provably unsent native request and keep a clean checkout distinct from a write-window acknowledgement.
 
 - **skill-creator** (`daymade-skill` v1.84.15 → v1.84.16). Keep project-specific evaluation prompts and answer keys in separate private state and select them explicitly for replay.
 
