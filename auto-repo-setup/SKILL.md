@@ -153,6 +153,8 @@ that use the repository. The routine is:
    usable scoped tools that preserve unrelated shared HEAD, index, and WIP, use
    [Authorized shared-checkout delivery](references/git_safety.md#authorized-shared-checkout-delivery).
    Dirty or divergent state alone is not a reason to leave that delivery waiting.
+   Follow that procedure to classify dirty or stale-branch state and complete a
+   lossless sync when the checks pass.
 4. Otherwise, use repository-declared safe sync tools when applicable; without
    such a tool, on the target branch with a clean working tree and behind-only
    histories, run git pull --ff-only. Before reporting synchronized, independently

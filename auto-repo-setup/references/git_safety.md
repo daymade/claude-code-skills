@@ -108,6 +108,19 @@ The existing visibility, protection, conflict, and public-push gates still apply
    alone does not restart the wait. Continue independently when the declared route
    preserves the other writer's work. Explicit objections to touching the affected
    target, overlapping edits, locks, or an unavailable safe route pause that part.
+   Before treating dirty or stale-branch state as a reason to stop an authorized
+   sync, compare affected staged (index) and unstaged (working-tree) bytes, modes,
+   and types read-only against the freshly fetched intended upstream (for example,
+   `origin/main`). Compare symlinks by link target. Treat unmatched or ambiguous
+   changes, including filter or LFS mismatches, as genuine unmerged WIP. Use
+   same-path historical blob matches as evidence of byte identity. Require separate
+   evidence of supersession and preserve deliberate local reverts as WIP.
+   Probe text mergeability with `git merge-file -p` on snapshots and capture
+   stdout in memory. Require exit `0` for each text merge and treat every nonzero
+   exit as unresolved. Recheck the inputs before any reset or working-tree write.
+   Before resetting or modifying working-tree files to switch to or update the
+   target branch, confirm with `git worktree list --porcelain` that no other
+   worktree holds that branch.
 3. Commit only the owned task changes through the declared workflow. If a tool
    returns a notice or nonzero result, read its documented stage contract and
    independently inspect whether it created the commit or completed landing before
@@ -122,6 +135,18 @@ The existing visibility, protection, conflict, and public-push gates still apply
    the declared safe route, preserving unrelated staged and unstaged work.
    Compare the task's exact paths in the published commit, current HEAD, index and
    actual consuming files; a successful write receipt alone does not prove delivery.
+   Keep automatic stash/pop disabled. When read-only probes confirm zero conflicts
+   and the declared route can preserve genuine WIP, complete the sync in one pass.
+   Create and verify an ephemeral rollback backup before mutating. Sync, restore
+   genuine WIP, and independently read back the landed content and WIP. Verify
+   untouched WIP byte for byte with its staged and unstaged state intact. For
+   cleanly merged WIP, verify the upstream update and each local staged and
+   unstaged delta survived. On failure, retain the backup and any transaction
+   journal, inspect current HEAD, index, and working-tree state, and follow the
+   declared synchronizer's recovery contract to preserve newer work. Before
+   reporting completion, remove only the authorized task-owned backup once
+   independent readback verifies successful sync or recovery across every affected
+   layer, including colliding untracked or ignored files.
 6. Retire only this task's temporary resources under the existing recovery rules
    (use git-safety-net for branch/worktree retirement) once containment is proven.
    Before final delivery, compare the original authorized outcome with the artifact
