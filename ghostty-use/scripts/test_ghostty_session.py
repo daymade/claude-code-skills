@@ -15,6 +15,7 @@ import argparse
 import copy
 import errno
 import io
+import shlex
 import sqlite3
 import subprocess
 from pathlib import Path
@@ -367,6 +368,9 @@ class RecoveryWorkflowTest(unittest.TestCase):
                                          HISTORY_READER=None, CODEX_HOME_OVERRIDE=None)
         self.patch.start()
         self.addCleanup(self.patch.stop)
+        legacy = mock.patch('ghostty_windows.supports_native_restore', return_value=False)
+        self.supports_native_restore = legacy.start()
+        self.addCleanup(legacy.stop)
 
     def snapshot(self, sessions):
         path = Path(self.home) / "old.json"
@@ -408,6 +412,52 @@ class RecoveryWorkflowTest(unittest.TestCase):
         self.assertNotIn(S_CODEX, text.split("retry only missing:")[-1])
         self.assertLess(text.index("keyboard and mouse"), text.index("SENT"))
 
+    def test_native_batch_pauses_before_fifth_tab_when_tty_does_not_match(self):
+        self.supports_native_restore.return_value = True
+        rows = [entry(f'abcd0000-0000-7000-8000-{i:012d}') for i in range(6)]
+        receipts = [('window', f'tab-{i}', f'/dev/ttys{i:03d}') for i in range(4)]
+        live = [dict(row, tty=f'ttys{i:03d}') for i, row in enumerate(rows[:4])]
+        live[1]['tty'] = 'ttys099'
+        output = io.StringIO()
+        with mock.patch.object(gs, 'list_sessions', side_effect=[[], live, live]), \
+                mock.patch('ghostty_windows.open_restore_tab', side_effect=receipts) as open_tab, \
+                mock.patch.object(gs, '_paste_tab') as paste, redirect_stdout(output):
+            self.assertEqual(gs.cmd_restore(self.args(snapshot=self.snapshot(rows))), 1)
+        self.assertEqual(open_tab.call_count, 4)
+        self.assertEqual(open_tab.call_args.kwargs, {'window_id': 'window', 'selected_tab_id': 'tab-2'})
+        paste.assert_not_called()
+        log = output.getvalue()
+        self.assertIn('batch check: 3/4 present', log)
+        self.assertIn('auto-check: 3/6 present', log)
+        self.assertIn(rows[4]['sid'], log.split('retry only missing:')[-1])
+
+    def test_native_batch_continues_with_verified_bindings(self):
+        self.supports_native_restore.return_value = True
+        rows = [dict(entry(f'abcd0000-0000-7000-8000-{i:012d}'), tty=f'ttys{i:03d}')
+                for i in range(5)]
+        receipts = [('window', f'tab-{i}', f'/dev/{row["tty"]}') for i, row in enumerate(rows)]
+        output = io.StringIO()
+        with mock.patch.object(gs, 'list_sessions', side_effect=[[], rows[:4], rows]), \
+                mock.patch('ghostty_windows.open_restore_tab', side_effect=receipts) as open_tab, \
+                redirect_stdout(output):
+            self.assertEqual(gs.cmd_restore(self.args(snapshot=self.snapshot(rows))), 0)
+        self.assertEqual(open_tab.call_count, 5)
+        self.assertIn('batch check: 4/4 present', output.getvalue())
+        self.assertIn('auto-check: 5/5 present', output.getvalue())
+
+    def test_uncertain_native_open_stops_without_replaying_by_keyboard(self):
+        self.supports_native_restore.return_value = True
+        rows = [entry(S_CODEX), entry(S_HEALTHY)]
+        output = io.StringIO()
+        with mock.patch.object(gs, 'list_sessions', return_value=[]), \
+                mock.patch('ghostty_windows.open_restore_tab',
+                           side_effect=ValueError('Restore window or tab selection changed')) as open_tab, \
+                mock.patch.object(gs, '_paste_tab') as paste, redirect_stdout(output):
+            self.assertEqual(gs.cmd_restore(self.args(snapshot=self.snapshot(rows))), 1)
+        open_tab.assert_called_once()
+        paste.assert_not_called()
+        self.assertIn('NATIVE OPEN UNCONFIRMED', output.getvalue())
+
     def test_ambiguous_or_mixed_unknown_prefix_has_no_gui_effect(self):
         first = entry("aaaa0000-0000-7000-8000-000000000001")
         second = entry("aaaa0000-0000-7000-8000-000000000002")
@@ -431,8 +481,7 @@ class RecoveryWorkflowTest(unittest.TestCase):
     def test_initial_tab_capture_failure_stops_before_paste(self):
         path = self.layout_snapshot([entry()], {S_CODEX: 'Synthetic group'})
         with mock.patch.object(gs, 'list_sessions', return_value=[]), \
-                mock.patch('ghostty_windows.capture_window_structure',
-                           return_value={'captured': False, 'reason': 'synthetic denied'}), \
+                mock.patch('ghostty_windows.front_tab_id', return_value=None), \
                 mock.patch.object(gs, '_paste_tab') as paste:
             with self.assertRaisesRegex(gs.RecoveryError, 'no sessions were opened'):
                 gs.cmd_restore(self.args(snapshot=path))
@@ -441,14 +490,14 @@ class RecoveryWorkflowTest(unittest.TestCase):
     def test_pending_layout_restore_returns_to_initiating_tab(self):
         target, other = entry(S_CODEX), dict(entry(S_HEALTHY), tty='ttys099')
         path = self.layout_snapshot([target], {S_CODEX: 'Synthetic group'})
-        initiating = layout_tree([other], selected_sid=S_HEALTHY)
         pending = layout_tree([other, target], selected_sid=S_CODEX)
         returned = layout_tree([other, target], {S_CODEX: 'Synthetic group'}, selected_sid=S_HEALTHY)
         with mock.patch.object(gs, 'list_sessions', side_effect=[[other], [other, target]]), \
                 mock.patch.object(gs, 'reconcile', return_value=[]), \
                 mock.patch.object(gs, '_paste_tab', return_value=True) as paste, \
-                mock.patch('ghostty_windows.capture_window_structure',
-                           side_effect=[initiating, pending, layout_tree([other, target], selected_sid=S_CODEX), returned]), \
+                mock.patch('ghostty_windows.front_tab_id',
+                           side_effect=['tab-' + S_HEALTHY[:8], 'tab-' + S_CODEX[:8]]), \
+                mock.patch('ghostty_windows.capture_window_structure', side_effect=[pending, returned]), \
                 mock.patch('ghostty_windows.apply_tab_title_overrides',
                            return_value={'applied': 1, 'missing': [], 'ambiguous': [], 'error': None}), \
                 mock.patch('ghostty_windows.select_tab', return_value={'selected': True, 'reason': None}) as select, \
@@ -463,6 +512,9 @@ class RecoveryWorkflowTest(unittest.TestCase):
         recorded = [rows[1], rows[2], rows[0]]
         path = self.layout_snapshot(recorded, {S_HEALTHY: 'Synthetic group'})
         doc = json.loads(Path(path).read_text())
+        doc['windows']['windows'].append({'id': 'ordinary-window', 'tabs': [
+            {'index': 1, 'tab_id': 'ordinary-tab', 'terminals': [{'session': None}]}]})
+        Path(path).write_text(json.dumps(doc))
         ordered, plan = gs._restore_layout_plan(doc, rows)
         self.assertEqual([row['sid'] for row in ordered], [S_HEALTHY, S_DEAD, S_CODEX])
         self.assertEqual(plan['titles'], {S_HEALTHY: 'Synthetic group'})
@@ -484,6 +536,47 @@ class RecoveryWorkflowTest(unittest.TestCase):
                 redirect_stdout(io.StringIO()):
             self.assertEqual(gs.cmd_restore(self.args(snapshot=path)), 1)
         paste.assert_not_called()
+
+    def test_partial_layout_retry_keeps_full_selection_and_skips_live_launches(self):
+        first, second = entry(S_CODEX), dict(entry(S_HEALTHY), tty='ttys002')
+        rows = [first, second]
+        snapshot = self.layout_snapshot(rows, {S_CODEX: 'First', S_HEALTHY: 'Second'})
+        output = io.StringIO()
+        with mock.patch.object(gs, 'list_sessions', side_effect=[[first], [first]]), \
+                mock.patch('ghostty_windows.front_tab_id', return_value='starting-tab'), \
+                mock.patch.object(gs, '_paste_tab', return_value=False), redirect_stdout(output):
+            self.assertEqual(gs.cmd_restore(self.args(snapshot=snapshot)), 1)
+        prefix = 'retry original layout selection (already-live IDs are skipped): '
+        retry_line = next(line[len(prefix):] for line in output.getvalue().splitlines()
+                          if line.startswith(prefix))
+        retry = shlex.split(retry_line)
+        self.assertEqual(retry[retry.index('--snapshot') + 1], snapshot)
+        self.assertEqual(retry[retry.index('--only') + 1:], [S_CODEX, S_HEALTHY])
+
+        verified = {'order_match': True, 'titles_matched': 2, 'titles_total': 2,
+                    'extra_sessions': 0, 'selection': 'returned', 'errors': []}
+        with mock.patch.object(gs, 'list_sessions', side_effect=[[first], rows, rows]), \
+                mock.patch('ghostty_windows.front_tab_id', return_value='starting-tab'), \
+                mock.patch.object(gs, '_paste_tab', return_value=True) as paste, \
+                mock.patch.object(gs, '_restore_recorded_layout', return_value=verified) as layout:
+            self.assertEqual(gs.main(retry[2:]), 0)
+        paste.assert_called_once_with(gs.restore_cmd(second))
+        self.assertEqual(layout.call_args.args[0],
+                         {'order': [S_CODEX, S_HEALTHY], 'titles': {S_CODEX: 'First', S_HEALTHY: 'Second'}})
+
+    def test_current_duplicate_id_cannot_reach_layout_writes(self):
+        snapshot = self.layout_snapshot([entry()])
+        duplicate = dict(entry(), tty='ttys099')
+        live = [entry(), duplicate]
+        output = io.StringIO()
+        with mock.patch.object(gs, 'list_sessions', side_effect=[[entry()], [entry()], live]) as read, \
+                mock.patch.object(gs, '_paste_tab') as paste, \
+                mock.patch('ghostty_windows.capture_window_structure') as capture, redirect_stdout(output):
+            self.assertEqual(gs.cmd_restore(self.args(snapshot=snapshot)), 1)
+        self.assertEqual(read.call_args.kwargs, {'scope': 'all-cli', 'preserve_duplicates': True})
+        paste.assert_not_called()
+        capture.assert_not_called()
+        self.assertIn('a selected session has more than one live process', output.getvalue())
 
     def test_reversed_live_tabs_converge_without_reopening(self):
         first, second = entry(S_CODEX), dict(entry(S_HEALTHY), tty='ttys002')
@@ -512,10 +605,10 @@ class RecoveryWorkflowTest(unittest.TestCase):
                                    dict(entry(S_DEAD), tty='ttys003'))
         live = [first, initiating, last]
         before = layout_tree(live, selected_sid=S_DEAD)
-        still_pending = layout_tree(live, selected_sid=S_DEAD)
         after = layout_tree(live, {S_CODEX: 'Synthetic group'}, selected_sid=S_HEALTHY)
         plan = {'order': [S_CODEX, S_DEAD], 'titles': {S_CODEX: 'Synthetic group'}}
-        with mock.patch('ghostty_windows.capture_window_structure', side_effect=[before, still_pending, after]), \
+        with mock.patch('ghostty_windows.capture_window_structure', side_effect=[before, after]), \
+                mock.patch('ghostty_windows.front_tab_id', return_value='tab-' + S_DEAD[:8]), \
                 mock.patch('ghostty_windows.apply_tab_title_overrides',
                            return_value={'applied': 1, 'missing': [], 'ambiguous': [], 'error': None}) as apply, \
                 mock.patch('ghostty_windows.select_tab', return_value={'selected': True, 'reason': None}) as select:
@@ -548,8 +641,8 @@ class RecoveryWorkflowTest(unittest.TestCase):
         before = layout_tree(live, selected_sid=S_DEAD)
         externally_changed = layout_tree(live, selected_sid=S_HEALTHY)
         plan = {'order': [S_CODEX, S_DEAD], 'titles': {}}
-        with mock.patch('ghostty_windows.capture_window_structure',
-                        side_effect=[before, externally_changed, layout_tree(live, selected_sid=S_HEALTHY)]), \
+        with mock.patch('ghostty_windows.capture_window_structure', side_effect=[before, externally_changed]), \
+                mock.patch('ghostty_windows.front_tab_id', return_value='tab-' + S_HEALTHY[:8]), \
                 mock.patch('ghostty_windows.select_tab') as select:
             result = gs._restore_recorded_layout(plan, live, 'tab-' + S_CODEX[:8], S_DEAD)
         self.assertEqual(result['selection'], 'left-unchanged-after-external-selection')
@@ -562,8 +655,8 @@ class RecoveryWorkflowTest(unittest.TestCase):
         before = layout_tree(live, selected_sid=S_DEAD)
         plan = {'order': [S_CODEX, S_DEAD], 'titles': {}}
         with mock.patch('ghostty_windows.capture_window_structure',
-                        side_effect=[before, {'captured': False, 'reason': 'synthetic denied'},
-                                     layout_tree(live, selected_sid=S_DEAD)]), \
+                        side_effect=[before, layout_tree(live, selected_sid=S_DEAD)]), \
+                mock.patch('ghostty_windows.front_tab_id', return_value=None), \
                 mock.patch('ghostty_windows.select_tab') as select:
             result = gs._restore_recorded_layout(plan, live, 'tab-' + S_CODEX[:8], S_DEAD)
         self.assertEqual(result['selection'], 'failed: current selection capture unavailable')
@@ -582,9 +675,9 @@ class RecoveryWorkflowTest(unittest.TestCase):
         for name, selection, final_selected in cases:
             with self.subTest(name=name):
                 before = layout_tree(live, selected_sid=S_DEAD)
-                still_pending = layout_tree(live, selected_sid=S_DEAD)
                 after = layout_tree(live, selected_sid=final_selected)
-                with mock.patch('ghostty_windows.capture_window_structure', side_effect=[before, still_pending, after]), \
+                with mock.patch('ghostty_windows.capture_window_structure', side_effect=[before, after]), \
+                        mock.patch('ghostty_windows.front_tab_id', return_value='tab-' + S_DEAD[:8]), \
                         mock.patch('ghostty_windows.select_tab', return_value=selection):
                     result = gs._restore_recorded_layout(
                         plan, live, 'tab-' + S_HEALTHY[:8], S_DEAD)
