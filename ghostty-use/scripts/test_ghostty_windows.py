@@ -138,7 +138,8 @@ class LayoutProjectionTests(unittest.TestCase):
     def test_restore_layout_accepts_only_unambiguous_single_window_tabs(self):
         block = joined_layout()
         self.assertEqual(gw.recorded_single_window_layout(block),
-                         {'order': ['s1', 's2'], 'titles': {'s1': 'Override A'}})
+                         {'order': ['s1', 's2'], 'titles': {'s1': 'Override A'},
+                          'window': block['windows'][0]})
         split = copy.deepcopy(block)
         split['windows'][0]['tabs'][0]['terminals'].append(
             copy.deepcopy(split['windows'][0]['tabs'][1]['terminals'][0]))
@@ -149,6 +150,34 @@ class LayoutProjectionTests(unittest.TestCase):
         malformed = copy.deepcopy(block)
         malformed['windows'][0]['tabs'][0]['title_override'] = 42
         self.assertIsNone(gw.recorded_single_window_layout(malformed))
+
+    def test_layout_uses_the_selected_window_and_refuses_split_targets(self):
+        block = joined_layout()
+        other_tab = copy.deepcopy(block['windows'][0]['tabs'].pop())
+        block['windows'].append({'id': 'other-window', 'tabs': [other_tab]})
+        self.assertEqual(gw.recorded_single_window_layout(block, {'s1'})['order'], ['s1'])
+        self.assertEqual(gw.recorded_single_window_layout(block, {'s2'})['order'], ['s2'])
+        self.assertIsNone(gw.recorded_single_window_layout(block, {'s1', 's2'}))
+        other_tab['terminals'].append({'session': None})
+        self.assertIsNone(gw.recorded_single_window_layout(block, {'s2'}))
+
+    def test_reordering_only_moves_selected_tabs_across_bystanders(self):
+        block = joined_layout()
+        first, second = block['windows'][0]['tabs']
+        second['index'] = 3
+        bystander = {'tab_id': 'plain-shell', 'index': 2, 'terminals': [{'session': None}]}
+        block['windows'][0]['tabs'] = [first, bystander, second]
+        block['windows'].append({'id': 'other-window', 'tabs': [
+            {'tab_id': 'other-shell', 'index': 1, 'terminals': [{'session': None}]}]})
+        with mock.patch.object(gw.subprocess, 'run',
+                               return_value=subprocess.CompletedProcess([], 0, stdout='', stderr='')) as run:
+            result = gw.apply_recorded_tab_order(block, ['s2', 's1'])
+        self.assertEqual(result, {'applied': 2, 'missing': [], 'error': None})
+        script = run.call_args.args[0][-1]
+        self.assertIn('move_tab:-2', script)
+        self.assertIn('move_tab:1', script)
+        self.assertNotIn('plain-shell', script)
+        self.assertNotIn('other-shell', script)
 
     def test_title_writer_targets_tab_override_by_joined_sid(self):
         block = joined_layout()

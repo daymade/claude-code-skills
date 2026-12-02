@@ -1207,11 +1207,13 @@ def _profile_env_prefix(s, mapping=None):
     return prefix + " " if prefix else ""
 
 
-def reconcile(sessions, timeout=10):
+def reconcile(sessions, timeout=10, *, expected_ttys=None):
     deadline = time.monotonic() + timeout
+    expected_ttys = expected_ttys or {}
     while True:
-        now = {s["sid"] for s in list_sessions(scope='all-cli')}
-        missing = [s for s in sessions if s["sid"] not in now]
+        now = {s["sid"]: os.path.basename(s.get("tty") or "") for s in list_sessions(scope='all-cli')}
+        missing = [s for s in sessions if s["sid"] not in now
+                   or now[s["sid"]] != expected_ttys.get(s["sid"], now[s["sid"]])]
         if not missing or time.monotonic() >= deadline:
             return missing
         time.sleep(min(0.5, max(0, deadline - time.monotonic())))
@@ -1222,33 +1224,21 @@ def _restore_layout_plan(doc, sessions):
     if doc.get('window_tab_mapping') != 'known':
         return sessions, None
     from ghostty_windows import recorded_single_window_layout
-    recorded = recorded_single_window_layout(doc.get('windows'))
+    selected = {s['sid'] for s in sessions}
+    recorded = recorded_single_window_layout(doc.get('windows'), selected)
     if recorded is None:
         return sessions, None
     positions = {sid: index for index, sid in enumerate(recorded['order'])}
     original = {sid: index for index, sid in enumerate(s['sid'] for s in sessions)}
     ordered = sorted(sessions, key=lambda s: (positions.get(s['sid'], len(positions)),
                                               original[s['sid']]))
-    selected = {s['sid'] for s in ordered}
-    return ordered, {'order': [s['sid'] for s in ordered],
-                     'titles': {sid: title for sid, title in recorded['titles'].items()
-                                if sid in selected}}
-
-
-def _selected_tab_id():
-    from ghostty_windows import capture_window_structure
-    tree = capture_window_structure(timeout=10)
-    if not tree.get('captured'):
-        return None
-    selected = [tab['tab_id'] for window in tree.get('windows', [])
-                for tab in window.get('tabs', []) if tab.get('selected')]
-    return selected[0] if len(selected) == 1 else None
+    return ordered, {'order': [s['sid'] for s in ordered], 'titles': recorded['titles']}
 
 
 def _restore_recorded_layout(plan, live_sessions, initiating_tab_id=None, last_pending_sid=None):
     """Reapply and independently verify tab layout after process reconciliation."""
     from ghostty_windows import (apply_recorded_tab_order, apply_tab_title_overrides,
-                                 capture_window_structure, join_windows_to_sessions,
+                                 capture_window_structure, front_tab_id, join_windows_to_sessions,
                                  recorded_single_window_layout, select_tab)
     result = {'order_match': False, 'titles_matched': 0,
               'titles_total': len(plan['titles']), 'extra_sessions': 0,
@@ -1258,10 +1248,11 @@ def _restore_recorded_layout(plan, live_sessions, initiating_tab_id=None, last_p
         result['errors'].append('current window capture: ' + tree.get('reason', 'unknown'))
         return result
     tree = join_windows_to_sessions(tree, live_sessions)
-    if recorded_single_window_layout(tree) is None:
-        result['errors'].append('current layout is not one window with one terminal per mapped session')
-        return result
     selected = {sid for sid in plan['order']}
+    current = recorded_single_window_layout(tree, selected)
+    if current is None or set(current['order']) != selected:
+        result['errors'].append('current selected sessions are missing or not in one window with one terminal per tab')
+        return result
     ordered = apply_recorded_tab_order(tree, plan['order'])
     if ordered['error']:
         result['errors'].append(ordered['error'])
@@ -1273,13 +1264,13 @@ def _restore_recorded_layout(plan, live_sessions, initiating_tab_id=None, last_p
     if applied['missing']:
         result['errors'].append('title targets missing: ' + ','.join(sid[:13] for sid in applied['missing']))
     if last_pending_sid and initiating_tab_id:
-        selected_tabs = [tab for window in tree['windows'] for tab in window['tabs']
-                         if tab.get('selected')]
+        front = tree['windows'][0]
+        selected_tabs = [tab for tab in front['tabs'] if tab.get('selected')]
         selected_sids = [(term.get('session') or {}).get('sid')
                          for tab in selected_tabs for term in tab['terminals']]
         if selected_sids == [last_pending_sid]:
             expected_tab_id = selected_tabs[0]['tab_id']
-            current_tab_id = _selected_tab_id()
+            current_tab_id = front_tab_id()
             if current_tab_id is None:
                 result['selection'] = 'failed: current selection capture unavailable'
                 result['errors'].append(result['selection'])
@@ -1297,22 +1288,22 @@ def _restore_recorded_layout(plan, live_sessions, initiating_tab_id=None, last_p
         result['errors'].append('layout readback: ' + readback.get('reason', 'unknown'))
         return result
     readback = join_windows_to_sessions(readback, live_sessions)
-    actual = recorded_single_window_layout(readback)
+    actual = recorded_single_window_layout(readback, selected)
     if actual is None:
         result['errors'].append('readback layout is unsupported')
         return result
-    actual_selected_order = [sid for sid in actual['order'] if sid in selected]
-    result['order_match'] = actual_selected_order == plan['order']
+    result['order_match'] = actual['order'] == plan['order']
     if not result['order_match']:
         result['errors'].append('recorded relative tab order does not match readback')
     result['titles_matched'] = sum(actual['titles'].get(sid) == title
                                    for sid, title in plan['titles'].items())
     if result['titles_matched'] != result['titles_total']:
         result['errors'].append('tab title overrides differ from readback')
-    result['extra_sessions'] = sum(sid not in selected for sid in actual['order'])
+    extra = {(term.get('session') or {}).get('sid') for window in readback['windows']
+             for tab in window['tabs'] for term in tab['terminals']}
+    result['extra_sessions'] = len(extra - selected - {None})
     if result['selection'] == 'returned':
-        selected_ids = [tab['tab_id'] for window in readback['windows'] for tab in window['tabs']
-                        if tab.get('selected')]
+        selected_ids = [tab['tab_id'] for tab in readback['windows'][0]['tabs'] if tab.get('selected')]
         if selected_ids != [initiating_tab_id]:
             result['selection'] = 'failed: selection readback differs'
             result['errors'].append('initiating tab selection readback differs')
@@ -1320,6 +1311,8 @@ def _restore_recorded_layout(plan, live_sessions, initiating_tab_id=None, last_p
 
 
 def cmd_restore(args):
+    from ghostty_windows import front_tab_id, open_restore_tab, supports_native_restore
+
     doc = load_snapshot(args.snapshot)
     sel = requested_sessions(doc, args)
     report_scope(doc)
@@ -1346,25 +1339,64 @@ def cmd_restore(args):
         for s in pending:
             print(f"WOULD SEND {s['sid']} -> {commands[s['sid']]}")
         return 0
+    native = False
     if pending:
+        try:
+            native = supports_native_restore()
+        except (OSError, subprocess.SubprocessError, ValueError) as error:
+            raise RecoveryError(f"cannot choose a Ghostty restore transport: {error}") from error
         print("History readiness: unverified by this script. Use the authorized Kimi observation "
               "channel after process reconciliation; unavailable observation remains unverified.")
-        print("Keep keyboard and mouse untouched until paste and reconciliation finish.", flush=True)
-    initiating_tab_id = _selected_tab_id() if pending and layout_plan else None
+        print("Keep keyboard and mouse untouched until tab creation and reconciliation finish.", flush=True)
+    initiating_tab_id = front_tab_id() if pending and layout_plan else None
     if pending and layout_plan and not initiating_tab_id:
         raise RecoveryError("cannot capture one initiating tab before restore; no sessions were opened")
+    window_id, tab_id = "", ""
+    bindings, batch = {}, []
+    halted = False
+    batch_wait_exhausted = False
+    last_started_sid = None
+    batch_size = 4
     for i, s in enumerate(pending, 1):
-        ok = _paste_tab(commands[s["sid"]])
-        print(f"  [{i}/{len(pending)}] {'SENT (unverified)' if ok else 'SEND FAILED'}: {s['sid'][:13]}")
-    still_missing = reconcile(sel, args.reconcile_seconds)
+        sid = s["sid"]
+        if native:
+            try:
+                window_id, tab_id, tty = open_restore_tab(
+                    commands[sid], window_id=window_id,
+                    selected_tab_id=tab_id or initiating_tab_id or "",
+                )
+            except (OSError, subprocess.SubprocessError, ValueError) as error:
+                print(f"  [{i}/{len(pending)}] NATIVE OPEN UNCONFIRMED: {sid[:13]}: {error}")
+                halted = True
+                break
+            bindings[sid] = os.path.basename(tty)
+            print(f"  [{i}/{len(pending)}] TAB OPENED (session unverified): {sid[:13]} {tty} tab={tab_id}")
+        else:
+            ok = _paste_tab(commands[sid])
+            print(f"  [{i}/{len(pending)}] {'SENT (unverified)' if ok else 'SEND FAILED'}: {sid[:13]}")
+            if not ok:
+                halted = True
+                break
+        last_started_sid = sid
+        batch.append(s)
+        if len(batch) == batch_size and i < len(pending):
+            unconfirmed = reconcile(batch, args.reconcile_seconds, expected_ttys=bindings)
+            print(f"  batch check: {len(batch) - len(unconfirmed)}/{len(batch)} present")
+            if unconfirmed:
+                print("  Paused before opening more tabs. Inspect the pending IDs and tab bindings before retrying.")
+                batch_wait_exhausted = True
+                break
+            batch.clear()
+    wait = 0 if batch_wait_exhausted else args.reconcile_seconds
+    still_missing = reconcile(sel, wait, expected_ttys=bindings)
     print(f"\nauto-check: {len(sel) - len(still_missing)}/{len(sel)} present")
     print("Process presence only; readable conversation history and task continuation are not verified.")
     layout_failed = False
-    if layout_plan:
+    if layout_plan and not still_missing and not halted:
         current_live = list_sessions(scope='all-cli')
         layout = _restore_recorded_layout(
             layout_plan, current_live, initiating_tab_id,
-            pending[-1]['sid'] if pending else None)
+            last_started_sid)
         print(f"layout check: relative order match={layout['order_match']}; "
               f"titles={layout['titles_matched']}/{layout['titles_total']}; "
               f"other live sessions preserved={layout['extra_sessions']}; selection={layout['selection']}")
@@ -1383,7 +1415,7 @@ def cmd_restore(args):
             retry += ["--snapshot", args.snapshot]
         retry += ["--only"] + [s["sid"] for s in still_missing]
         print("retry only missing: " + shlex.join(retry))
-    return 0 if not still_missing and not layout_failed else 1
+    return 0 if not still_missing and not layout_failed and not halted else 1
 
 
 def _paste_tab(cmd, *, layout="tabs"):

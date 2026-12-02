@@ -28,8 +28,8 @@ use an existing script only when it supports the task and is already authorized.
 Never use either channel to bypass a host denial.
 
 Snapshot, reconstruction, dry-run and reconciliation can proceed without taking
-the desktop. Actual restore uses global keyboard/clipboard input and is foreground
-work even when launched as a background shell job. Apply the current user's
+the desktop. Restore opens tabs and changes their selection. Older versions use
+global keyboard and clipboard input. Apply the current user's
 foreground authorization. When it already covers this app and action, notify and
 proceed without requesting another handoff or requiring a lease or idle proof.
 Coordinate observed competing use. On human takeover, actual agent competition or
@@ -142,7 +142,9 @@ are plain-shell tabs kept with `session: null`; `sessions_without_tab` are
 headless or already-closed sessions. An empty observation
 refuses to replace the previous backup. Non-AI commands and unresolved argv are
 evidence, not instructions to execute automatically.
-`restore` skips already-live IDs by default. It finishes with a bounded auto-check
+`restore` skips already-live IDs by default and checks new tabs in batches before
+opening more. On Ghostty 1.4+ it checks each new native tab's TTY against the live
+session ID. It finishes with a bounded auto-check
 that prints `N/M present`, a manual reopen command and a retry command containing only
 missing IDs. Read that result before declaring success; per-tab `SENT (unverified)`
 is a paste acknowledgement, not proof that a session reopened. Re-running the same
@@ -247,32 +249,31 @@ or unavailable evidence. Dry-run output is JSON for inspection.
 
 ## Restore mechanics and limits
 
-- Reopen = activate Ghostty → Cmd+T → clipboard-paste the reopen command → Return, one
-  tab per missing session, followed by mandatory auto-reconciliation. Keystroke paste is
-  timing-sensitive: an interruption between Cmd+T and the paste leaves an empty tab
-  whose command was silently lost. The auto-check exists to make
-  that visible; never skip it, and never declare success from paste return codes alone.
-- Before any paste, tell the user to leave keyboard and mouse untouched through
+- Follow the [working protocol](references/restore_mechanics.md#the-working-protocol).
+  Ghostty 1.4+ opens each tab with the reopen command as native startup input.
+  The older System Events path uses Cmd+T, paste and Return.
+- Before creating any tab, tell the user to leave keyboard and mouse untouched through
   reconciliation. The script repeats this notice before its first GUI action.
-- Settle user-controlled external preconditions before the first paste. An in-flight
+- Settle user-controlled external preconditions before opening the first tab. An in-flight
   ChatGPT account switch is the common one: a reopened tab binds to whichever account
   is logged in when `codex resume` launches, so opening before the switch finishes
   means closing and restoring those tabs again. If switching accounts is the goal,
   use [the switch SOP](references/codex-account-switch.md) instead.
-- Requires **Accessibility permission** for `osascript` keystrokes (System Events).
+- The native route requires Ghostty **Automation permission**. The legacy route
+  requires **Accessibility permission** for `osascript` keystrokes (System Events).
   If the current host denies Ghostty UI automation, do not switch channels to
   bypass it: prepare the selected manifest and exact user-run restore command,
   then reconcile after permitted execution. Reboot recovery uses read-only
   `check --snapshot <manifest> --strict`; account switching uses
   [the mode-bound switch check](references/codex-account-switch.md#restore-and-resume-an-interrupted-batch).
-- With a captured single-window, one-terminal-per-session `windows` block, restore
-  orders missing sessions by recorded relative tab order, moves existing selected
+- With captured layout and selected sessions mapped to one window and one terminal
+  per tab, restore orders missing sessions by recorded relative tab order, moves existing selected
   tabs through native `move_tab` actions and reapplies tab-level `name override`
   values through the current TTY/session join. It preserves unrelated live tabs
   and independently reads back order and titles. It returns to the initiating tab
   only while selection still shows the last restored session; an external selection
   is left untouched. If one initiating tab cannot be captured before a pending
-  restore, it stops before the first paste. Unsupported or unknown layouts retain
+  restore, it stops before opening the first tab. Unsupported or unknown layouts retain
   session-list order and skip layout writes. Follow
   [recorded tab layout restoration](references/restore_mechanics.md#restore-recorded-tab-order-and-titles).
 - The batch restore opens missing sessions as tabs in the active window; it does

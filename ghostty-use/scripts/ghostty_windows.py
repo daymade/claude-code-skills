@@ -9,9 +9,85 @@ never breaks on hosts without Ghostty AppleScript support.
 
 import math
 import os
+import re
 import subprocess
 
 OSASCRIPT = "osascript"
+
+_RESTORE_TAB_APPLESCRIPT = """
+on run argv
+  set restoreLine to item 1 of argv
+  set expectedWindow to item 2 of argv
+  set expectedTab to item 3 of argv
+  tell application "Ghostty"
+    set cfg to {initial input:(restoreLine & linefeed)}
+    if (count of windows) is 0 then
+      if expectedWindow is not "" or expectedTab is not "" then error "Restore window was closed"
+      set w to new window with configuration cfg
+      set t to selected tab of w
+    else
+      set w to front window
+      if expectedWindow is not "" and (id of w) is not expectedWindow then error "Restore window or tab selection changed"
+      if expectedTab is not "" and (id of selected tab of w) is not expectedTab then error "Restore window or tab selection changed"
+      set t to new tab in w with configuration cfg
+    end if
+    set surfaceTTY to ""
+    repeat 20 times
+      try
+        set surfaceTTY to tty of focused terminal of t
+        if surfaceTTY starts with "/dev/" then exit repeat
+      end try
+      delay 0.05
+    end repeat
+    return (id of w) & linefeed & (id of t) & linefeed & surfaceTTY
+  end tell
+end run
+"""
+
+
+def supports_native_restore(timeout=8):
+    """Check the running app version before using the Ghostty 1.4 scripting API."""
+    result = subprocess.run([OSASCRIPT, "-e", 'tell application "Ghostty" to get version'],
+                            capture_output=True, text=True, timeout=timeout)
+    if result.returncode:
+        raise ValueError(_applescript_error(result, "Ghostty version unavailable"))
+    version = re.match(r"^(\d+)\.(\d+)(?:[.\s-]|$)", result.stdout.strip())
+    if version is None:
+        raise ValueError("Ghostty returned an unrecognized version")
+    return tuple(map(int, version.groups())) >= (1, 4)
+
+
+def open_restore_tab(command, *, window_id="", selected_tab_id="", timeout=12):
+    """Open a native tab with startup input, returning the exact tab and TTY."""
+    result = subprocess.run(
+        [OSASCRIPT, "-e", _RESTORE_TAB_APPLESCRIPT, "--", command, window_id, selected_tab_id],
+        capture_output=True, text=True, timeout=timeout,
+    )
+    if result.returncode:
+        raise ValueError(_applescript_error(result, "native tab creation failed"))
+    fields = result.stdout.strip().splitlines()
+    if (len(fields) != 3 or not all(fields[:2]) or not fields[2].startswith("/dev/")
+            or (window_id and fields[0] != window_id)):
+        raise ValueError("native tab creation returned no usable tab/TTY binding")
+    return tuple(fields)
+
+
+def front_tab_id(timeout=8):
+    """Read only the current front tab, without enumerating other windows."""
+    script = """
+if application "Ghostty" is not running then return ""
+tell application "Ghostty"
+  if (count of windows) is 0 then return ""
+  return id of selected tab of front window
+end tell
+"""
+    try:
+        result = subprocess.run([OSASCRIPT, "-e", script], capture_output=True,
+                                text=True, timeout=timeout)
+    except (OSError, subprocess.SubprocessError, UnicodeDecodeError):
+        return None
+    selected = result.stdout.strip()
+    return selected if result.returncode == 0 and selected else None
 
 _WINDOW_STRUCTURE_APPLESCRIPT = """
 on run
@@ -258,30 +334,34 @@ def canonical_layout(windows):
     return rows
 
 
-def recorded_single_window_layout(windows):
-    """Return restorable order/titles for one tab per session, else None."""
+def recorded_single_window_layout(windows, selected=None):
+    """Project selected sessions onto a single window with one terminal per tab."""
     if not isinstance(windows, dict) or not windows.get("captured"):
         return None
     try:
-        if len(windows["windows"]) != 1:
-            return None
         order, titles = [], {}
-        for tab in sorted(windows["windows"][0]["tabs"], key=lambda row: row["index"]):
-            terminals = tab["terminals"]
-            sids = [(term.get("session") or {}).get("sid") for term in terminals]
-            sids = [sid for sid in sids if isinstance(sid, str) and sid]
-            if not sids:
-                continue
-            if len(terminals) != 1 or len(sids) != 1 or sids[0] in order:
-                return None
-            sid = sids[0]
-            order.append(sid)
-            title = tab.get("title_override") or ""
-            if not isinstance(title, str):
-                return None
-            if title:
-                titles[sid] = title
-        return {"order": order, "titles": titles}
+        target_window = None
+        for window in windows["windows"]:
+            for tab in sorted(window["tabs"], key=lambda row: row["index"]):
+                terminals = tab["terminals"]
+                sids = [(term.get("session") or {}).get("sid") for term in terminals]
+                targets = [sid for sid in sids if isinstance(sid, str) and sid
+                           and (selected is None or sid in selected)]
+                if not targets:
+                    continue
+                if target_window is not None and target_window is not window:
+                    return None
+                if len(terminals) != 1 or len(targets) != 1 or targets[0] in order:
+                    return None
+                target_window = window
+                sid = targets[0]
+                order.append(sid)
+                title = tab.get("title_override") or ""
+                if not isinstance(title, str):
+                    return None
+                if title:
+                    titles[sid] = title
+        return {"order": order, "titles": titles, "window": target_window} if order else None
     except (KeyError, TypeError, AttributeError):
         return None
 
@@ -337,21 +417,22 @@ def apply_recorded_tab_order(windows, order, timeout=15):
     """Move selected existing tabs into recorded order without moving other tabs."""
     result = {"applied": 0, "missing": [], "error": None}
     try:
-        if len(windows.get("windows", [])) != 1:
-            result["error"] = "current order restore requires one window"
-            return result
-        tabs = sorted(windows["windows"][0]["tabs"], key=lambda row: row["index"])
         if len(set(order)) != len(order):
             result["error"] = "recorded order contains duplicate session IDs"
             return result
         selected = set(order)
+        layout = recorded_single_window_layout(windows, selected)
+        if layout is None:
+            result["error"] = "current order targets are missing or span an unsupported layout"
+            result["missing"] = [sid for sid in order if not any(
+                (term.get("session") or {}).get("sid") == sid
+                for window in windows["windows"] for tab in window["tabs"] for term in tab["terminals"])]
+            return result
+        tabs = sorted(layout["window"]["tabs"], key=lambda row: row["index"])
         by_sid, sid_rows = {}, []
         for tab in tabs:
             sids = [(term.get("session") or {}).get("sid") for term in tab.get("terminals", [])]
-            sids = [sid for sid in sids if isinstance(sid, str) and sid]
-            if len(sids) > 1:
-                result["error"] = "ambiguous current tab/session mapping"
-                return result
+            sids = [sid for sid in sids if isinstance(sid, str) and sid in selected]
             sid = sids[0] if sids else None
             sid_rows.append(sid)
             if sid in selected:
@@ -371,18 +452,24 @@ def apply_recorded_tab_order(windows, order, timeout=15):
         desired = list(tabs)
         for slot, sid in zip(slots, order):
             desired[slot] = by_sid[sid]
-        current, operations = list(tabs), []
-        for index, target in enumerate(desired):
-            if current[index]["tab_id"] == target["tab_id"]:
-                continue
-            source = next((j for j in range(index + 1, len(current))
-                           if current[j]["tab_id"] == target["tab_id"]), None)
-            if source is None:
-                result["error"] = "could not plan native tab movement"
-                return result
-            operations.append((target["tab_id"], index - source))
-            current.insert(index, current.pop(source))
-    except (KeyError, TypeError, AttributeError) as error:
+        current = [tab["tab_id"] for tab in tabs]
+        if len(set(current)) != len(current):
+            result["error"] = "duplicate native tab IDs"
+            return result
+        target_ids = {tab["tab_id"] for tab in by_sid.values()}
+        operations = []
+        for index, tab in enumerate(desired):
+            target_id = tab["tab_id"]
+            while current[index] != target_id:
+                target_index = current.index(target_id, index + 1)
+                if target_id in target_ids:
+                    source, destination = target_index, index
+                else:
+                    # Bring a bystander into position by moving only selected tabs past it.
+                    source, destination = index, target_index
+                operations.append((current[source], destination - source))
+                current.insert(destination, current.pop(source))
+    except (KeyError, TypeError, AttributeError, ValueError) as error:
         result["error"] = f"invalid current window layout: {error}"
         return result
     if not operations:
