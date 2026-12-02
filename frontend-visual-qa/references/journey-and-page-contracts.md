@@ -812,6 +812,13 @@ For every relevant overlay, record:
 Use rendered geometry, not wrapper props, as evidence. Sticky headers, footers,
 notifications, and non-modal dialogs must not entirely hide focused controls.
 
+When an action in a modal with a fixed footer reveals the next control, replay the
+disclosure at a short viewport. The overlay can look correct before the click
+while the new control sits partly behind the footer. Inspect the post-click
+render, confirm the whole control is visible and reachable by keyboard, and
+verify that any scroll stays within the overlay while the underlying list keeps
+its position.
+
 ### Scoped Styles And Portal Content
 
 When shared controls or their help move into a portal, inspect that actual
