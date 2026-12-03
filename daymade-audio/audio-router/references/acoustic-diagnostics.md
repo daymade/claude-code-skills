@@ -118,12 +118,15 @@ Line-level subtitle times alone lack the resolution for this check.
 
 ```sh
 daudio acoustics speech-rate --help
+daudio acoustics speech-rate --audio "$PCM_WAV" --alignment "$ALIGNMENT_JSON" --scan
 daudio acoustics speech-rate --audio "$PCM_WAV" --alignment "$ALIGNMENT_JSON" \
   --row "$ALIGNMENT_ROW" --phrase "$MANDARIN_PHRASE"
 ```
 
-Use a complete cue with at least ten aligned characters. For repeated text, pass its verified
-zero-based `--occurrence`. If the selected runtime lacks this command, use an authorized local
+Use `--scan` when screening a take without a reported phrase. Read coverage as well as the findings.
+A clear result applies to the openings actually compared. Use `--row` and `--phrase` when
+investigating a known issue. Supply a complete cue and pass its verified zero-based
+`--occurrence` for repeated text. If the selected runtime lacks scan mode, use an authorized local
 daudio build that exposes it. Missing timing can be prepared with `align-zh` when its GPU and
 assets are available. Otherwise continue listening and keep the measurement unknown.
 

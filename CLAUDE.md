@@ -592,7 +592,7 @@ Keep decision criteria and verification details in those owners.
 
 ### Acoustic diagnostics
 
-For waveform, speech-cut or tail-level diagnosis, enter
+For waveform, speech-cut, tail level or voiceover timing and pitch, enter
 [audio-router's acoustic workflow](daymade-audio/audio-router/references/acoustic-diagnostics.md).
 
 ### Transcript Correction
