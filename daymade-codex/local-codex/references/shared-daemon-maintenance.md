@@ -101,6 +101,14 @@ checks even if the target version is already running.
       When staging a release, verify that the installer adopted it without
       fetching the archive again. Re-resolve `codex` and verify its version,
       binary signature and required package companions.
+
+      A staged archive still leaves the installer's release metadata request.
+      Keep the official installer's default metadata source order. If it fails,
+      probe the exact release metadata URL from the target with strict TLS
+      through its approved egress. Distinguish a proxy connection failure from
+      a GitHub API response with exhausted rate limits. Use a verified
+      task-scoped proxy when needed and resume from the existing staged package.
+      Record public metadata requests separately from platform archive bytes.
    2. From that verified CLI, run
       `codex app-server daemon update --from-cli --yes` after the package
       layout and work-preservation checks above. The command copies and
