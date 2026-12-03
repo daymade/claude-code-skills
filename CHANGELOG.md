@@ -7,6 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **frontend-visual-qa** (v1.22.19 → v1.22.20). Add a double-blind visual critique stop gate and four checks for active indicators, clipped specimens, CJK typography, and responsive DOM duplication.
 - **git-safety-net** (v1.33.10 → v1.33.11). Rebind deletion evidence from its actual baseline after main, evidence or source-identity drift; rebuild the full derived hash graph and immutable-tree rows, then require a calibrated non-deleting preflight and fresh exact-head review before apply.
 - **github-ops** (v1.20.16 → v1.20.17). Document how to reproduce a clock-sensitive CI assertion and repair the test fixture when elapsed-time behavior is correct.
 - **frontend-visual-qa** (`frontend-visual-qa` v1.22.18 → v1.22.19). Verify copied links after switching objects from each affected entry, including selections with no confirmed position.

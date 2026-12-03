@@ -358,6 +358,9 @@ whole-path findings, including the declared controls, deks and expanded summarie
 against failing and healthy cases. These supplement the existing necessity check,
 not a style score.
 
+For multi-round visual polish, use the [double-blind critique and convergence stop gate](references/history-derived-checklist.md#double-blind-visual-critique-and-convergence-stop-gate)
+and the four [visual and responsive craft checks](references/history-derived-checklist.md#visual-and-responsive-craft-checks).
+
 Some defects produce no diagnostic anywhere: a global reset outranking a
 component's own styles, a library renaming its internal DOM classes so whole
 rule groups match nothing, a font family declared but never shipped, geometry

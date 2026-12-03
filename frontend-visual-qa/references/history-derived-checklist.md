@@ -413,6 +413,40 @@ Treat these as conditional taste findings, not universal errors:
 They become defects when they conflict with the named reference, brand system,
 product domain, actor's job, or established project rules.
 
+### Double-blind visual critique and convergence stop gate
+
+When a rendered page passes mechanical checks but still looks templated or generic,
+pair a blind Track A visual critique with Track B deterministic browser geometry
+assertions. Give the fresh-context Track A critic only the design contract and
+rendered PNGs. Keep source code and Track B reports out of that context. Run both
+tracks independently and open the PNGs directly as the orchestrator before
+reconciling findings.
+
+**Anti-oscillation stop gate.** Once P0/P1 defects, applicable domain anti-pattern
+checklist items, and user-visible flaws are cleared, stop iterating and ship.
+Disagreement between fresh critics over subjective shades or design tokens does
+not justify another round.
+
+### Visual and responsive craft checks
+
+- **Floating or percent-translated active indicators.** Compare each active tab
+  plate or step accent bar with its trigger's `getBoundingClientRect()`. Assert
+  `delta <= 1px` on the intended edges across locales and dynamically expanded
+  row heights. Prefer styling the active trigger directly.
+- **Mid-glyph clipping in fixed-`max-height` code or export specimens.** When
+  `scrollHeight > clientHeight`, check whether the clip edge cuts through the
+  bottom visible line. Let short specimens expand to the closing token, or show
+  a complete focused slice with an explicit expand control.
+- **Synthetic CJK italics and split display words.** Assert
+  `getComputedStyle(el).fontStyle === "normal"` for upright `:lang(zh)` and other
+  CJK prose. Reserve italic for fonts with a true italic face. Use
+  `Range.getClientRects()` to verify that both characters of a two-character CJK
+  display compound share one rendered line. Chromium treats `word-break: auto-phrase`
+  as `normal` for Chinese.
+- **Duplicated interactive evidence across breakpoints.** Flag CSS-hidden
+  desktop/mobile copies that disrupt single-match DOM or accessibility queries
+  and can let state drift. Reposition one DOM node with CSS Grid or `order`.
+
 ## Mechanical Finding Triage
 
 | Candidate | Confirm with | Typical root fix |
