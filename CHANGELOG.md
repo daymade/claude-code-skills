@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **local-codex** (`daymade-codex` v2.4.27 → v2.4.28). Document the release metadata request after archive staging and how to resume installation through verified egress without downloading the platform package again.
+
 - **prior-work-retrieval** (`daymade-claude-code` v5.3.30 → v5.3.31). Recognize line-exact headless orchestrator executor-contract and review-feedback prompt headers in `NON_USER_PROMPT` (`scripts/prior_work_hook.py`) so delegated worker turns are not armed as user prior-work requests, while preserving explicit recall on malformed, same-line, or non-initial lookalike headers.
 - **git-safety-net** (v1.33.9 → v1.33.10). Return exit 2 for missing verifier option operands and extra positional arguments. Clarify current and historical containment, the retirement gate, and the checkout scanner's scope and cached-ref limits. Use one authorized fetch before frozen-commit retirement checks and capture base-to-result paths for clean changed trial merges.
 - **lark-cli-router** (v1.0.15 → v1.0.16). Harden `references/auth-recovery.md` with pre-consent renewability capability checks (`v1.0.99` `refresh_token_issued` vs `v1.0.96` `unknown`), private split-flow `device_code` validation and redaction, local desktop browser auto-open with per-tab `user_code` account labels, and CLI/consent-page `20027` peripheral scope `--exclude` recovery.
