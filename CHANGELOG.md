@@ -7,6 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **github-ops** (v1.20.16 → v1.20.17). Document how to reproduce a clock-sensitive CI assertion and repair the test fixture when elapsed-time behavior is correct.
 - **frontend-visual-qa** (`frontend-visual-qa` v1.22.18 → v1.22.19). Verify copied links after switching objects from each affected entry, including selections with no confirmed position.
 - **audio-router** (`daymade-audio` v1.65.18 → v1.65.19). Route voiceover pitch changes to source-bound listening windows and report inconclusive measurements explicitly.
 - **data-analysis-discipline** (v1.0.0). Add analytical and statistical judgment-layer Skill covering business-outcome anchoring, raw-export archival and three-layer baselines, six statistical and causal traps (right-censoring, time-pulse concentration, scale/anti-circular bucketing, denominator/unknown discipline, positive-plus-counterexample primary-source inspection, and attribution honesty), falsifiable decision cards, and conditional handoffs to `data-visualization-discipline` and `report-with-html`.
