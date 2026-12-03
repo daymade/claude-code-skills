@@ -1038,12 +1038,19 @@ def cleanup_summary(record):
             "retained_count": len(retained) if counts_known else None}
 
 
-def receipt_summary(record):
+def receipt_summary(record, *, include_arm_paths=False):
     """Project recorded outcomes without echoing input inventories or child argv."""
     result = {key: record[key] for key in
               ("state", "charged_bytes", "max_total_bytes", "outcome_before_finish")
               if key in record}
-    result["receipt_path"] = str(Path(record["root"]) / STATE)
+    root = Path(record["root"])
+    result["receipt_path"] = str(root / STATE)
+    if include_arm_paths:
+        result["arm_paths"] = {arm: str(root / "arms" / arm) for arm in record["arms"]}
+        result["skill_dirs"] = [
+            str((root / entry["path"]).parent) for entry in record["inputs"]
+            if Path(entry["path"]).name == "SKILL.md"
+        ]
     if "capacity_policy" in record:
         result["capacity_policy"] = {key: record["capacity_policy"][key] for key in
                                      ("minimum_free_bytes", "effective_minimum_free_bytes")
@@ -1083,7 +1090,7 @@ def _main(argv=None):
     p.add_argument("--root", required=True)
     p.add_argument("--capacity-config", help="explicit physical JSON with minimum_free_bytes; no implicit machine policy")
     p.add_argument("--summary", action="store_true",
-                   help="print outcome fields and the full receipt path instead of the full JSON")
+                   help="print outcome fields, arm paths, skill directories and the full receipt path")
     for command in ("run", "finish", "recover", "register-output", "retire"):
         p = sub.add_parser(command)
         p.add_argument("--root", required=True)
@@ -1123,7 +1130,9 @@ def _main(argv=None):
             command = args.argv[1:] if args.argv[:1] == ["--"] else args.argv
             result, code = run(args.root, args.owner, args.arm, command, args.poll_interval,
                                capacity_config=args.capacity_config)
-        print(json.dumps(receipt_summary(result) if args.summary else result, sort_keys=True))
+        if args.summary:
+            result = receipt_summary(result, include_arm_paths=args.command == "prepare")
+        print(json.dumps(result, sort_keys=True))
         return code
     except (MaterializationError, OSError, ValueError, KeyError) as e:
         reason = getattr(e, "reason", "invalid_manifest")

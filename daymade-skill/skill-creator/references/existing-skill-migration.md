@@ -1,12 +1,12 @@
 ---
 name: existing-skill-migration
 description: >-
-  Preserve old runtime jobs, classify every delta and verify the migration review. Read before the first existing-Skill edit; use the concurrent section when sharing a checkout and the reference check when writing pointers or rules.
+  Preserve old runtime jobs, classify every delta and select verification by the edit. Read before the first existing-Skill edit. Use the concurrent section when sharing a checkout and the reference check when writing pointers or rules.
 ---
 
 # Preserve an existing Skill through edits
 
-Before the first existing-Skill edit, read preservation and the migration gate. After editing, execute compare/classify/verify from that gate. Read the concurrent-session section when another writer shares the source. Read reference-and-self-application only when the edit writes a pointer or normative rule. Clear this static review, then complete the required task-result gate defined in [change verification](change-verification.md#fix-required-acceptance-before-selecting-evidence) before claiming the edit complete.
+Before the first existing-Skill edit, read preservation and select a path in the migration gate. Read the concurrent-session section when another writer shares the source. Read reference-and-self-application only when the edit writes a pointer or normative rule. Clear the selected static preservation check and the required task-result gate defined in [change verification](change-verification.md#fix-required-acceptance-before-selecting-evidence) before claiming the edit complete.
 
 ## Contents
 
@@ -18,7 +18,7 @@ Before the first existing-Skill edit, read preservation and the migration gate. 
 
 ## Preservation and delta classification
 
-4. **Preserve before you compress an existing skill.** Updating an existing skill is a migration, not a blank-page rewrite. Before the first edit, capture the auditable source bundle with the audit tool's `snapshot` command, or reconstruct it from an explicit Git ref; an arbitrary copy plus a provenance label is not a baseline. Inventory runtime capabilities, trigger contexts, interfaces, references, and eval coverage. Progressive disclosure and concision authorize moving or deduplicating content; they do not authorize silently deleting behavior. After editing, run `scripts/audit_skill_regression.py` and classify every unmatched old unit. A runtime contract that survives only in `evals/`, tests, or an unlinked reference is still lost. Do not call the update complete while any candidate is unclassified or any true gap remains unfixed. The same logic governs *reversals*, not just deletions, and covers any prior commitment — not only the ones carrying a date and a name: **overturning a decision already made is a proposal, never a side effect.** Say it out loud and get it accepted. A silent rewrite is worse than a silent deletion, because it destroys the artifact and the evidence that could have caught it in one move — and it blinds every downstream reviewer (see #5).
+4. **Preserve before you compress an existing skill.** Bind the original bundle before editing and select the evidence path in the [migration gate](#existing-skill-migration-gate). Inventory runtime capabilities, trigger contexts, interfaces, references, and eval coverage for the full audit. Progressive disclosure and concision authorize moving or deduplicating content. A runtime contract that survives only in `evals/`, tests, or an unlinked reference is still lost. For the full audit, run `scripts/audit_skill_regression.py` and classify every unmatched old unit. Do not call the update complete while any candidate is unclassified or any true gap remains unfixed. The same logic governs *reversals*, not just deletions, and covers any prior commitment — not only the ones carrying a date and a name: **overturning a decision already made is a proposal, never a side effect.** Say it out loud and get it accepted. A silent rewrite is worse than a silent deletion, because it destroys the artifact and the evidence that could have caught it in one move — and it blinds every downstream reviewer (see #5).
 
    **Classify each intended delta before editing; “compression” is a claim of behavioral equivalence, not a synonym for “shorter.”** For every old user scenario, a fresh agent must still be able to find the trigger, decision inputs, supported action, stop/confirmation point, impact/recovery boundary, and verification path. Use these names as a separate change-type label in the plan, review, and changelog; record the label in each regression candidate's reason/semantic review while keeping the audit tool's `disposition` field to the exact Step 4 enum:
 
@@ -37,18 +37,42 @@ Before the first existing-Skill edit, read preservation and the migration gate. 
 
 Preserve a current immutable baseline and avoid writes that clobber another session’s work. Apply these concurrent-session rules:
 
-1. **Baseline from a git ref, not from the working tree**, whenever the repo is clean at task start: `git archive <HEAD-sha> <skill-dir> | tar -xp -C <workspace>/skill-before` and pass `--baseline-origin git-ref:<sha>` to the audit. Preserve archive permissions with `-p`: a restrictive umask can otherwise remove executable bits from byte-identical scripts. Use the [materialization owner](materialization-budget.md) for budgeted immutable input copies. A tree snapshot taken minutes before someone else's commit is a baseline for a tree that no longer exists. **Extract into a fresh, non-existent directory.** Into an existing one, `tar -x` silently overwrites same-named files and leaves files the archive doesn't contain untouched — a mixed snapshot with zero signal at extract time, which `compare` later rejects as not matching the ref. Same trap, other command: `mv <dir> <existing-dir>` nests instead of replacing — and where `mv` is aliased to `mv -i`, a target-already-exists rename prints one prompt line and defaults to *not* happening, with exit 0 either way (verified by experiment).
+1. **Baseline from a git ref, not from the working tree**, when the Skill bundle is clean at task start. For the full audit, run `git archive <HEAD-sha> <skill-dir> | tar -xp -C <workspace>/skill-before` and pass `--baseline-origin git-ref:<sha>` to the audit. Preserve archive permissions with `-p`: a restrictive umask can otherwise remove executable bits from byte-identical scripts. Use the [materialization owner](materialization-budget.md) for budgeted immutable input copies. A tree snapshot taken minutes before someone else's commit is a baseline for a tree that no longer exists. **Extract into a fresh, non-existent directory.** Into an existing one, `tar -x` silently overwrites same-named files and leaves files the archive doesn't contain untouched — a mixed snapshot with zero signal at extract time, which `compare` later rejects as not matching the ref. Same trap, other command: `mv <dir> <existing-dir>` nests instead of replacing — and where `mv` is aliased to `mv -i`, a target-already-exists rename prints one prompt line and defaults to *not* happening, with exit 0 either way (verified by experiment).
 2. **Re-read before write** when a write is rejected or any time has passed: diff what changed (`git log --oneline -3`, `git show <new-commit> --stat`), fold the other session's intent into your version — their edit usually has a reason — and only then write.
-3. **Check HEAD *and which branch you are on* before committing.** `git log --oneline -1` catches a moved SHA: if it moved since your baseline, re-run the regression `compare` against the new ref before `verify` — the audit tool will reject a stale review anyway ("after skill changed"), so catching it yourself saves a round. But a sibling session can do something worse than advance HEAD: **it can switch the branch out from under you**, because a checkout is worktree-wide. Real sequence — `checkout -b feat/x`, edit for a while, and meanwhile another session ran `checkout main` + `pull`; the commit then landed on **main**, violating the repo's "never commit directly to local main" rule while the feature branch still pointed at the old base. So add `git branch --show-current` to the pre-commit check, not just the SHA. When it has already happened, `git reflog` is the authoritative reconstruction (it records each `checkout: moving from X to Y` with order), and the repair — **given a clean worktree** — is `git checkout -B <feature> <your-sha>` followed by `git branch -f main origin/main`: both are ref moves that never touch the working tree, so neither can destroy a parallel session's uncommitted work the way `reset --hard` would.
+3. **Check HEAD *and which branch you are on* before committing.** `git log --oneline -1` catches a moved SHA: if it moved since your baseline, recheck preservation against the new immutable ref using the selected path. For a full audit, regenerate `compare` before `verify` to avoid a stale review ("after skill changed"). But a sibling session can do something worse than advance HEAD: **it can switch the branch out from under you**, because a checkout is worktree-wide. Real sequence — `checkout -b feat/x`, edit for a while, and meanwhile another session ran `checkout main` + `pull`; the commit then landed on **main**, violating the repo's "never commit directly to local main" rule while the feature branch still pointed at the old base. So add `git branch --show-current` to the pre-commit check, not just the SHA. When it has already happened, `git reflog` is the authoritative reconstruction (it records each `checkout: moving from X to Y` with order), and the repair — **given a clean worktree** — is `git checkout -B <feature> <your-sha>` followed by `git branch -f main origin/main`: both are ref moves that never touch the working tree, so neither can destroy a parallel session's uncommitted work the way `reset --hard` would.
 4. **Stage only your own paths** (`git add <skill-dir> <registry-file>`), never `git add .` — the sibling session's uncommitted work must not ride along. (Already the rule for packaging; doubly load-bearing under concurrency.)
 5. **One version bump per session outcome**, not per editing round: consecutive same-session rounds on one skill collapse into a single bump — unless an intermediate state was already consumed (committed + pulled by the user or another session), which makes each consumed state its own version.
 6. **Co-releasing another session's change in your PR is a contract, not a courtesy.** When two sessions' work lands in one release (their file riding in your commit): (a) ownership stays with the author — you stage their file, but the commit message names both changesets and who authored which; (b) read their full diff before staging — it accumulated across their rounds, not just their last message; (c) establish the 代改 (edit-on-their-behalf) fallback **explicitly before you need it**: who may edit their file, with what commit note, and the clobber rule (re-read the file state immediately before editing; never assume it is unchanged); (d) one release, not two — merge changelog entries additively (keep both authors' lines; never `--ours`/`--theirs`); (e) sanity-run their change yourself before it ships in your name — 2026-09-19: the staged co-shipped script had a release-blocking bug invisible in its author's environment (the documented invocation plus a color-forced environment broke it; caught only by running it in the staging session's own environment); (f) send the PR link back to them when it merges. **When the same file carries both sessions' uncommitted changes, never `git add` the whole file into one commit: branch from the clean ref, apply only your own sections to the clean version, and let the two PRs merge separately** (2026-09-19: a mixed working tree would have double-landed the other session's discipline #1 addition, colliding at merge; the fix was restore-from-ref plus selective re-application).
 
 ## Existing-skill migration gate
 
-**Existing-skill migration gate — required before the first edit:**
+Select the preservation path before the first edit.
 
-1. Capture the complete current bundle before editing. For a non-Git or dirty
+### Direct diff for narrow edits
+
+Use this path for a Tier 1 or Tier 2 additive edit or narrow wording
+clarification, including a description or routing line that preserves existing
+triggers, targets, and conditions. Establish a clean pre-edit Skill bundle at a
+full commit SHA. Read the old content with `git show <base_sha>:<path>` and
+review `git diff <base_sha> -- <skill-dir>` after editing. Check `git status
+--short --untracked-files=all -- <skill-dir>` for any new files outside the diff.
+
+Confirm zero deleted, moved, compressed, or rewritten runtime sections, rules,
+or interfaces. This direct diff completes static preservation without a
+materialized copy or audit run. Keep validation, pointer checks, and the
+selected tier's task-result evidence. Use the full audit below whenever the diff
+shows any such runtime change or cannot establish preservation. Packaging an
+existing Skill still requires the completed audit and content-bound attestation.
+
+### Full preservation audit
+
+Capture and compare the whole bundle when an existing runtime section, rule, or
+interface is deleted, moved, compressed, or rewritten, or when the direct diff
+cannot establish preservation. Run the baseline capture, compare, classify,
+and verify sequence below.
+
+1. Capture the complete current bundle before editing. Use a provenance-bearing
+   snapshot or a reconstruction from an immutable Git ref. For a non-Git or dirty
    source, use the tool so the snapshot carries a verifiable provenance manifest:
 
    ```bash

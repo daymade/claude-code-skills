@@ -66,6 +66,8 @@ TEXT_SUFFIXES = {
 }
 REGRESSION_MARKER = ".skill-regression-reviewed"
 BASELINE_MANIFEST = ".skill-regression-baseline.json"
+# Recognize the materializer's documented layout without requiring it to run an audit.
+MATERIALIZATION_RECEIPT = ".materialization.json"
 DEVELOPMENT_ROOTS = {"evals", "tests"}
 VALID_DISPOSITIONS = {
     "preserved_or_moved",
@@ -985,6 +987,82 @@ def _looks_present_outside_runtime(unit: Unit, after_units: dict[tuple[str, str,
     return False
 
 
+def _materialized_skill_dir(path: Path, resolved_path: Path) -> Path | None:
+    """Find an exact or unique skill directory inside a receipt-bearing materialization."""
+    # Parent traversal across a symlink can diverge from lexical normalization.
+    if ".." in path.parts:
+        return None
+    path = Path(os.path.abspath(path))
+    mat_root = None
+    for parent in reversed(path.parents):
+        if (parent / MATERIALIZATION_RECEIPT).is_file():
+            if path.is_relative_to(parent / "arms"):
+                return None
+            mat_root = parent
+    if mat_root is None:
+        return None
+
+    # A prefix can enter an arm through an alias before a later link leaves it.
+    resolved_prefixes = [parent.resolve() for parent in reversed(path.parents)]
+    resolved_prefixes.append(resolved_path)
+    for prefix in resolved_prefixes:
+        if any(prefix.is_relative_to(parent / "arms") and (parent / MATERIALIZATION_RECEIPT).is_file()
+               for parent in reversed(prefix.parents)):
+            return None
+
+    relative = path.relative_to(mat_root)
+    if not relative.parts:
+        return None
+    arms = mat_root / "arms"
+    if arms.is_symlink() or not arms.is_dir():
+        return None
+    resolved_arms = arms.resolve()
+
+    def contained_skill(candidate: Path) -> Path | None:
+        skill_file = candidate / "SKILL.md"
+        component = arms
+        for part in skill_file.relative_to(arms).parts:
+            component = component / part
+            if component.is_symlink():
+                return None
+        if not candidate.is_dir() or not skill_file.is_file():
+            return None
+        resolved = candidate.resolve()
+        if resolved.is_relative_to(resolved_arms) and skill_file.resolve().is_relative_to(resolved_arms):
+            return resolved
+        return None
+
+    if relative.parts[0] == "inputs":
+        relative = Path(*relative.parts[1:])
+        if not relative.parts:
+            return None
+        exact = contained_skill(arms / relative)
+        if exact is not None:
+            return exact
+
+    matches = []
+    for arm in arms.iterdir():
+        if not arm.is_symlink() and arm.is_dir():
+            candidate = contained_skill(arm / relative)
+            if candidate is not None:
+                matches.append(candidate)
+    return matches[0] if len(matches) == 1 else None
+
+
+def _require_skill_dir(path: Path, label: str) -> Path:
+    root = path.resolve()
+    if root.is_dir() and (root / "SKILL.md").is_file():
+        return root
+    error = f"{label} skill directory must contain SKILL.md: {root}"
+    try:
+        candidate = _materialized_skill_dir(path, root)
+    except OSError:
+        candidate = None
+    if candidate is not None:
+        error += f"\nHint: use --{label} with the materialized skill directory: {candidate}"
+    raise ValueError(error)
+
+
 def build_report(
     before: Path,
     after: Path,
@@ -993,11 +1071,8 @@ def build_report(
     renamed_from: Path | None = None,
     inclusion_policy: Any | None = None,
 ) -> dict[str, Any]:
-    before = before.resolve()
-    after = after.resolve()
-    for label, root in (("before", before), ("after", after)):
-        if not root.is_dir() or not (root / "SKILL.md").is_file():
-            raise ValueError(f"{label} skill directory must contain SKILL.md: {root}")
+    before = _require_skill_dir(before, "before")
+    after = _require_skill_dir(after, "after")
     policy = _policy_for_report(before, baseline_origin, inclusion_policy)
     provenance = _resolve_baseline_provenance(
         before,
@@ -1229,8 +1304,6 @@ def _review_inclusion_policy(review: dict[str, Any]) -> dict[str, Any]:
 
 
 def verify_review(before: Path, after: Path, review_path: Path) -> tuple[bool, list[str]]:
-    before = before.resolve()
-    after = after.resolve()
     review = _load_review(review_path)
     baseline_origin = review.get("before", {}).get("provenance", {}).get("origin")
     # compare 已把 --renamed-from 记进 provenance；verify 必须沿用同一身份源，
@@ -1254,6 +1327,7 @@ def verify_review(before: Path, after: Path, review_path: Path) -> tuple[bool, l
         )
     except ValueError as error:
         return False, [str(error)]
+    after = after.resolve()
     if review.get("schema_version") != SCHEMA_VERSION:
         errors.append(f"unsupported schema_version: {review.get('schema_version')!r}")
     if not isinstance(baseline_origin, str) or not (

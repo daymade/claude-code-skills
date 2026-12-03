@@ -241,9 +241,11 @@ class CreatorEntryTests(unittest.TestCase):
                 self.assertEqual(len(full["inputs"]), 1)
                 if command == "materialize":
                     self.assertEqual(output["inputs"], full["inputs"])
+                    self.assertNotIn("arm_paths", output)
                     self.assertNotIn("--summary", self.calls()[-1]["args"])
                 else:
                     self.assertNotIn("inputs", output)
+                    self.assertEqual(output["arm_paths"], {"with": str(receipt_path.parent.resolve() / "arms/with")})
                     self.assertEqual(Path(output["receipt_path"]), receipt_path)
                     result = self.invoke(
                         command, "run", "--root", str(root), "--owner", "entry-fixture",
