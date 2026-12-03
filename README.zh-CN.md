@@ -3630,6 +3630,21 @@ build or buy — evaluate the options
 
 ---
 
+### **data-analysis-discipline** - 数据分析与统计诊断的判断层
+
+> **安装**：`claude plugin install data-analysis-discipline@daymade-skills`
+
+在导出 CSV/JSON/SQL、做指标归因、分析漏斗掉点或比较增长方案前，先建立严谨的统计与判断纪律：对齐原始基线与分母覆盖、隔离未成熟时间窗、校验分子/分母与比率算术关系、按 5 级证据阶梯区分观察事实/时间先后/相关性与因果识别，并把建议收束为可证伪的决策契约。介质无关——直接衔接下游的 `data-visualization-discipline`（选图与编码）与 `report-with-html`（独立 HTML 报告）。
+
+**核心特性：**
+- 四个阶段（业务问题与决策契约 → 数据完整性、历史基线与必要归档校验 → 统计与归因纪律 → 面向决策的结论交付）
+- 七项交付前硬闸（覆盖口径、基线对照、窗口成熟度、分母与集中度、机制拆解、五级证据分层、可执行动作契约）
+- 附六组跨行业合成反例参考手册（覆盖纯分子飙升、未成熟窗口、平均时长与完播率代数关系、分母畸变与集中度、五级证据分层与动作契约）
+
+- [`data-analysis-discipline`](./data-analysis-discipline/SKILL.md)——完整说明。画图选形交给 `data-visualization-discipline`，面向读者的 HTML 报告交给 `report-with-html`。
+
+---
+
 ### **data-visualization-discipline** - 图表与看板的判断层
 
 > **安装**：`claude plugin install data-visualization-discipline@daymade-skills`
