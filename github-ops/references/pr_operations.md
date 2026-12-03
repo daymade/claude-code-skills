@@ -646,6 +646,23 @@ unverified; do not retry the mutation to obtain a cleaner receipt. If there is n
 matching suite in the first page, paginate the bounded query; do not interpret an
 empty page as a pass. This readback is an executor step, not an atomic server lock.
 
+#### Recovering missing PR checks after a GitHub incident
+
+During a GitHub Webhooks or Actions incident, a manual `workflow_dispatch` run
+can show `completed/success` in the Commit Checks API while the PR's
+`statusCheckRollup` is empty (zero checks). A repository ruleset enforcing
+`required_status_checks` can reject even `gh pr merge --admin` with
+`N of N required status checks are expected` unless the actor is on the ruleset's
+bypass list. See [GitHub's required-check event rules](https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/troubleshooting-required-status-checks#checks-from-some-workflow-jobs-are-not-evaluated).
+
+Keep the ruleset in force. Check `statusCheckRollup` on a freshly merged PR in
+the same repository for required `pull_request` checks that ran after the
+disruption. Once they reappear, push a clean new commit to the affected PR
+branch without force (for example, integrate the latest `origin/main` with
+`git merge origin/main` if it creates a commit and the branch allows merge
+commits). Wait for fresh required `pull_request` checks on the new head and
+merge through the normal protected path.
+
 ### PR Lifecycle Management
 
 ```bash

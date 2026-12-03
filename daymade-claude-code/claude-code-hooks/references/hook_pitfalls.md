@@ -3706,3 +3706,19 @@ action, and a nonblocking fault must not be reported as a healthy no-match.
   paths. A green regex unit test or a clean `--no-config` invocation on one stage
   does not establish pipeline safety. See also #35 for pipeline status and #63
   for testing the actual allowed/degraded paths.
+
+## 77. Bash 3.2 drops hook warnings when it cannot create redirection temp files
+
+- **Symptom:** a warning disappears in a read-only sandbox such as macOS
+  Seatbelt. Bash reports a redirection error on stderr, and a script without
+  `-e` can continue to `exit 0` with no warning output. With `-e`, an unguarded
+  failure exits early.
+- **Cause:** stock macOS `/bin/bash` (3.2.57) uses `sh-thd-*` temporary files
+  for both `<<'EOF'` and `<<<`. If `$TMPDIR` is unset or unusable, Bash can
+  fall back to `/tmp`. The failure occurs when the sandbox also prevents
+  writes to the effective temporary directory.
+- **Fix:** emit safety-critical messages with `printf` and pass data to child
+  programs via arguments or environment variables. Add a regression test
+  using `/bin/bash` in a write-denying sandbox with an unavailable `$TMPDIR`
+  and the fallback blocked. Assert the exact warning output and intended exit
+  status.

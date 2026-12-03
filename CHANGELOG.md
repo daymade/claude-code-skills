@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **github-ops** (v1.20.13 → v1.20.14). Document how to recover missing PR checks after a GitHub incident while keeping required checks enforced.
+- **claude-code-hooks** (`daymade-claude-code` v5.3.31 → v5.3.32). Document how to preserve hook warnings when macOS Bash 3.2 cannot create temporary files.
+
 - **frontend-visual-qa** (v1.22.16 → v1.22.17). Add a timed map/canvas example separating visible map readiness, click response, cache conditions and unobserved worker assets.
 
 - **local-codex** (`daymade-codex` v2.4.27 → v2.4.28). Document the release metadata request after archive staging and how to resume installation through verified egress without downloading the platform package again.
