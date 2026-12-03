@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **frontend-visual-qa** (v1.22.17 → v1.22.18). Add browser census checks for computed heading hierarchy, native page landmarks, and zero-item public collection routes.
+
 - **github-ops** (v1.20.13 → v1.20.14). Document how to recover missing PR checks after a GitHub incident while keeping required checks enforced.
 - **claude-code-hooks** (`daymade-claude-code` v5.3.31 → v5.3.32). Document how to preserve hook warnings when macOS Bash 3.2 cannot create temporary files.
 
