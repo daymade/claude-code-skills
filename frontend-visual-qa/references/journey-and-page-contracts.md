@@ -659,6 +659,17 @@ For every real page, tab, workspace, or map view under review:
 5. Open the URL directly in a new tab or clean test context.
 6. Use browser back and forward and verify the visible state follows.
 
+When a product offers a share or copy-link control, open its actual output in a
+fresh browser context with an authorized recipient role. Compare the sender's
+visible selection and address bar with what the recipient opens. Check the
+workspace, object, and any version or source position the link promises.
+
+Start with a precise link to object A. Switch to B through each affected entry
+that can select it independently, such as search, related records, or batch
+results. Copy and reopen the link after each switch. If an entry can select an
+item whose position is unavailable, check that the address clears the previous
+position and the share control follows the current item's fallback behavior.
+
 When the product promises to retain a position in an ordered journey or history,
 visit the **same object at two different occurrences**. For example, follow
 `home → list → detail → list → home`, select the final home, then refresh,
