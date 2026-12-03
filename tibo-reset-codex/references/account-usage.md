@@ -83,6 +83,10 @@ printf 'curl_exit=%s\n' "$?"
 邮箱、账号 ID、事件 ID 与时间，不把不同身份折叠成一个“当前账号”。用户最新明确的使用
 范围作为当前事实；历史原句未找到时单独标明，不因漏检推翻当前说明。
 
+监测轮的锚点判据随当前登录账号转移：用户或宿主切号后，旧账号的锚点不再作落地判据，
+落地确认主判据回退到官方完成帖 + 当前登录账号的新基线（切号后先读一次建立基线再比较）。
+2026-12-03 实测：切号后 31 分钟内两账号先后翻新，旧锚点判据若不转移会把「已落地」误读成「未落地」。
+
 GitHub 写入主体检查由 `github-ops` 执行；本 SOP 不以 `gh` 身份替连接器身份背书。
 
 在技能源码目录执行；依赖与参数以脚本帮助为准：
@@ -119,6 +123,20 @@ Windows 未实测。请求、认证文件默认位置、参数和退出行为的
 | `rate_limit_reset_credits.applicable_available_count` | 此刻可适用的数量；不替代保存总数 |
 | `credits.balance` / `has_credits` | 购买的额外 credits；不能据此判断备用重置 |
 
+带 `--output-dir` 时的白名单落盘文件 `usage.json` 字段形状（2026-12-03 实测；与上表 stdout
+原始字段不同名，照抄上表键名解析落盘文件会扑空）：
+
+```json
+{"status":"ok","checked_at_utc":"...","source":"https://chatgpt.com/backend-api/wham/usage","account_ref":"<8位哈希>",
+ "windows":[{"window_seconds":604800,"used_percent":34,"remaining_percent":66,"reset_at_utc":"2026-12-09T04:36:14+00:00"}],
+ "banked_resets_available":1,"banked_resets_applicable_now":0,
+ "notes":[],"plan_type":null,"purchased_credits_balance":"0"}
+```
+
+共 10 个顶层键（含上例的 `source` 与 `notes`，容易漏抄）。窗口在 `windows[]`，banked 计数在
+顶层 `banked_resets_available` / `banked_resets_applicable_now`；
+上表的 `rate_limit.*` 键在落盘文件里不存在。
+
 **分母变化：百分比变多不等于 reset。**
 
 剩余比例按 `(限额 − 已用绝对量) / 限额` 理解；具体结果从本轮原始读数现算。
@@ -134,6 +152,8 @@ Windows 未实测。请求、认证文件默认位置、参数和退出行为的
 
 **`applicable_available_count` 以目标账号的当前读数为准。**
 2026-10-11 同一账号与周期的现场观测是余量 98% 时可用 0，耗尽后可用 2（等于库存），global 回满后恢复为 0。
+2026-12-03 第二次观测同一形状：92% used 时 applicable=0，100% used（0% 剩余）时 applicable=1——
+阈值在剩余极低处。可兑状态是瞬时态，跨切号/落地会翻转，兑换决策要当场核。
 这是当时的账号状态。执行兑换前另核对同一账号的官网操作入口和资格，API 字段和官网按钮任一未核清时保留其各自状态。
 
 **`credits.balance` 在窗口见底前后持续下降，与「耗尽后 credits 接管用量」一致**（2026-10-11 实测：
@@ -178,6 +198,37 @@ uv run python -m unittest discover -s tests -v
 当前 API 只提供**当前已核验账号的现值**；rollout 只提供**无身份的用量/锚点形状**。二者没有可把
 匿名历史绑定到当前账号的连接键。`reset_at - window_seconds` 只能叫 `implied_window_start_at`；
 没有独立事件证据时，不能把它写成 `reset_landed_at`。
+
+**最小合法 bundle（2026-12-03 按源码实测定型；字段枚举与报错行为以脚本源码为准）**。
+硬性要求：`transitions` 非空、verified 观测须带 `account_ref` 与带时区的 `checked_at_utc`、
+`events[].kind` 在枚举内、时间戳为合法零填充 ISO、`window_seconds` 若给须为正整数；
+`used_percent` / `reset_at_utc` / `banked_available` 可空：
+
+```json
+{
+  "transitions": [{
+    "before": {"identity": "verified", "account_ref": "<8位哈希>", "checked_at_utc": "2026-12-03T07:30:27Z",
+               "used_percent": 100.0, "reset_at_utc": "2026-12-09T04:36:14Z", "banked_available": 1,
+               "source": "usage-read-...", "source_ref": "finding-短id"},
+    "after":  {"identity": "verified", "account_ref": "同一8位哈希", "checked_at_utc": "2026-12-03T07:58:30Z",
+               "used_percent": 0.0, "reset_at_utc": "2026-12-10T07:58:11Z", "banked_available": 1,
+               "source": "usage-read-...", "source_ref": "finding-短id"},
+    "source_ref": "transition-短id"
+  }],
+  "events": [{
+    "kind": "official_global_reset",
+    "interval_start_utc": "2026-12-03T07:47:17Z", "interval_end_utc": "2026-12-03T07:47:17Z",
+    "scope": "global",
+    "source": "https://x.com/thsottiaux/status/<id>", "source_ref": "event-短id"
+  }]
+}
+```
+
+- `events[].kind` 只接受 `account_reset_observed` / `banked_redeem` / `official_global_reset` / `tier_upgrade`
+  （另加结构性的 `account_switch`）。`timing_evidence` 要么整个省略（显式 `null` 等同省略），
+  要么给正数 `max_span_seconds` + `source_ref`——只有非对象且非 null 的值（如字符串）会被拒。
+  时间戳必须零填充 ISO（`2026-12-03T07:30:27Z` 合法，`2026-12-3T...` 非法）。`scope` 逐字映射官方措辞，
+  见 SKILL.md 输出合同节。实测直接构造要试错数轮；构造失败先读本脚本的 bundle 解析段源码再改。
 
 - 同一 `account_ref` 的前后读数出现用量下降且 `reset_at` 改变，只能证明**两个观测点之间窗口发生变化**。
   端点身份相同不能排除中间 A→B→A；`last_refresh` 接近、远离或缺失都不改变这个判据。

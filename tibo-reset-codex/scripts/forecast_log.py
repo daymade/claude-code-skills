@@ -248,6 +248,8 @@ def make_review(data, forecasts, now):
         if "event_status" in data:
             result["event_status"] = status
         if status == "confirmed":
+            if data.get("kind") is None:
+                raise ValueError("review input missing required 'kind' field (must match forecast kind)")
             if data.get("kind") != forecast["kind"]:
                 raise ValueError("event kind does not match the forecast")
             confirmed = instant(data.get("confirmed_at"))
@@ -257,6 +259,8 @@ def make_review(data, forecasts, now):
         elif "account_status" in result and (result.get("account_ref") or result["account_status"] != "unknown"):
             result["evidence_urls"] = evidence(data)
         return result
+    if data.get("kind") is None:
+        raise ValueError("review input missing required 'kind' field (must match forecast kind)")
     if data.get("kind") != forecast["kind"]:
         raise ValueError("event kind does not match the forecast")
     start, end = instant(data.get("event_start")), instant(data.get("event_end"))
