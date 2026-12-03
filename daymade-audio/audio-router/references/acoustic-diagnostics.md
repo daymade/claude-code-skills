@@ -61,6 +61,7 @@ container-vs-audio tail mismatch (for example, a few milliseconds) causes
 | What happens acoustically near this point? | `praat` | Native pitch, intensity, RMS and silence measurements; no perceptual verdict |
 | Does this proposed cut lie inside measured sounding material? | `boundaries` after `praat` | Review candidates at explicit source cutpoints; no automatic trimming |
 | Does the selected tail lose energy? | `levels` | Explicit PCM16 windows, dBFS/P90, frame coverage and missing frames; caller supplies the comparison and threshold |
+| Does a Mandarin phrase start unusually fast relative to the rest of the same phrase? | `speech-rate` | Reports a listening window from source-bound character timing |
 | Where are prominence or phrasing candidates? | `prominence` | Prepared Wavelet toolkit output; not safe word boundaries |
 | Is there existing evidence for wording, voice similarity, predicted quality or emotion? | `align-zh`, `metrics`, `quality`, `emotion`; then optionally `compose` | Each observation retains its own input, execution status and limits |
 
@@ -85,6 +86,31 @@ Level windows may use `[{"id":"tail","intervals_samples":[[48000,62400]]}]`
 when those are the intended sample indices. Check the command's current schema
 and choose windows within the actual source coverage; example numbers are not
 recommended cutpoints or durations.
+
+## Locate a rushed phrase opening
+
+Find the reported words in the actual export and include the preceding phrase and the rest
+of the reported phrase when listening. Use the original PCM WAV and its source-bound
+`align-zh` timing JSON. Provider timings can be normalized to that shape when the individual
+character times belong to the same WAV. Keep the producer timing and its source identity.
+Line-level subtitle times alone lack the resolution for this check.
+
+```sh
+daudio acoustics speech-rate --help
+daudio acoustics speech-rate --audio "$PCM_WAV" --alignment "$ALIGNMENT_JSON" \
+  --row "$ALIGNMENT_ROW" --phrase "$MANDARIN_PHRASE"
+```
+
+Use a complete cue with at least ten aligned characters. For repeated text, pass its verified
+zero-based `--occurrence`. If the selected runtime lacks this command, use an authorized local
+daudio build that exposes it. Missing timing can be prepared with `align-zh` when its GPU and
+assets are available. Otherwise continue listening and keep the measurement unknown.
+
+Read both the typical character duration and the rate over the complete interval, including
+the gaps between words. A candidate localizes what to listen to. Map the source range back to
+the export using verified track placement or a matching audio interval. Compare source and
+render to locate whether the change was already in the take or arose in editing. Assess
+pitch, phrasing and naturalness through separate evidence and listening.
 
 ## Report the result and its limit
 
