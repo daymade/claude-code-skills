@@ -2,7 +2,7 @@
 name: audio-router
 description: >-
   StepFun ASR/TTS配音; transcript/妙记→纪要, merge/review minutes;
-  通用ASR/校字直达。daudio 波形/吞字/尾衰（waveform/cutpoint/tail）、中文配音句首突然加速。
+  通用ASR/校字直达。daudio 波形/吞字/尾衰（waveform/cutpoint/tail）、中文配音句首突然加速、音高不一致和配音接缝。
 ---
 
 # Daymade audio router
@@ -36,7 +36,7 @@ contract. It does not install a service or change unbound standalone routes.
 | Turn an existing meeting transcript or 妙记 text, with optional participant notes, into 会议纪要; merge multiple minute drafts, review existing minutes against supplied sources, or reconcile speaker labels from verified evidence | `../meeting-minutes-taker/SKILL.md` |
 
 For waveform/波形 analysis, speech cutpoints/吞字风险, tail energy/尾衰,
-or a rushed opening in Mandarin voiceover,
+a rushed opening in Mandarin voiceover, or a voiceover pitch mismatch,
 read [Acoustic diagnostics](references/acoustic-diagnostics.md) in full before
 acting. Resolve this reference inside the canonical router directory; the
 direct-sibling check above applies to the three specialist rows. Use the
