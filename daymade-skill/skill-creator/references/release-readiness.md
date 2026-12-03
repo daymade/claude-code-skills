@@ -182,6 +182,11 @@ includes `$REPO_ROOT/scripts/git-mainline-guard.mjs`,
 dispatcher and the Skill Creator scripts used by the release checker. Treat this
 list as a current observation, not a substitute for reading the live hook imports.
 
+Before validating a Skill in a multi-skill suite plugin, materialize the edited
+Skill and hook closure, then use `git sparse-checkout add` to include each sibling
+Skill directory its tests import or load. Missing siblings can cause false test
+failures when tests resolve them by relative path.
+
 ### Preflight the local installation target
 
 When the authorized result includes local availability, check the actual
@@ -242,16 +247,15 @@ or review-evidence change.
 
 ## Commit the current review first
 
-Keep the review in the private knowledge repository's permitted directory. Preserve
-the reviewer prompt verbatim, findings/dispositions and limits required by
-[independent review](independent-review-protocol.md). Add exactly one multiline
-`<!-- skill-release-review` JSON comment block with each delimiter on its own line;
-a single-line comment yields `0 parseable block(s)`. Generate the canonical block
-and draft for the selected candidate and review base with `review-template`:
+Finalize and commit the candidate, including any manifest version bump and
+CHANGELOG entry required for public release. Capture its full 40-character
+commit SHA with `git rev-parse HEAD`.
+Before requesting review, generate the draft for that SHA and the selected review
+base with `review-template`.
 
 ```bash
 python3 <skill-creator-path>/scripts/release_readiness.py review-template \
-  --repo <source-worktree> --candidate <candidate-revision> \
+  --repo <source-worktree> --candidate <candidate-full-sha> \
   --base <base-revision> --skill-path <skill-root> \
   --rebind-dependency daymade-skill/skill-creator/scripts/packaging_policy.py \
   --output <new-private-review-path>
@@ -260,26 +264,31 @@ python3 <skill-creator-path>/scripts/release_readiness.py review-template \
 Repeat `--skill-path` for each review-required root. The standard procedure passes
 `--rebind-dependency daymade-skill/skill-creator/scripts/packaging_policy.py` to declare
 zero additional repository dependencies beyond the packaging-policy owner that the
-distribution already binds. The reviewer must check its completeness. When actual additional
-dependencies exist, repeat
+distribution already binds. When actual additional dependencies exist, repeat
 `--rebind-dependency` for each one in the
 [rebind scope](#rebind-an-unchanged-distribution-after-main-integration) (omitting
-unconsumed release bookkeeping) instead of using
-the zero-extra declaration. Supply `--reviewer` to replace the reviewer placeholder, or
-omit `--output` to print the draft. Fill in the verbatim prompt, reviewer findings and
-limits, and record author checks in their own section. Replace `pending` with the review's
-actual `passed` or `failed` result. `attest` accepts only `passed`.
+unconsumed release bookkeeping) instead of using the zero-extra declaration. Supply
+`--reviewer` to replace the reviewer placeholder, or omit `--output` to print the draft.
+Have the [independent reviewer](independent-review-protocol.md) verify the exact
+candidate and the completeness of the draft's dependency declaration in the same pass.
 
-List every review-required Skill root. Include the exact commit under review;
-resolve it with `git rev-parse HEAD`. Commit the archive and inspect that command's
-exit status before any dependent action. If committing and landing are combined,
-classify the result using that tool's exit-code contract: a nonzero result can
-report completed landing with a concurrent-state notice. Independently verify
+Record the verbatim reviewer prompt, findings, dispositions and limits, with author
+checks in their own section. Preserve the template's single multiline
+`<!-- skill-release-review` JSON comment block with each delimiter on its own line.
+A single-line comment yields `0 parseable block(s)`. Set `"result": "passed"` only
+after the review passes. Record `failed` if it fails. `attest` accepts only `passed`.
+
+Commit the review file in the private archive's permitted directory and inspect the
+commit's exit status. When the task edits both the public Skill and its private
+archive, land the review through the archive's normal workflow and use that landed
+commit for attestation. If committing and landing are combined, classify the result
+using that tool's exit-code contract: a nonzero result can report completed landing
+with a concurrent-state notice. Independently verify
 the exact archive path is committed at current HEAD, unchanged on disk, and bound
 to the reviewed candidate before proceeding. A failed or unverified commit stops
 publication; do not recreate a commit merely because landing reported a notice.
-Resolve the archive's full commit only after that readback. Never send private archive content
-into the public Skill repository.
+After readback, use the archive commit's full SHA as `--review-commit`. Keep
+private archive content out of the public Skill repository.
 
 ```bash
 python3 <skill-creator-path>/scripts/release_readiness.py attest \
@@ -296,6 +305,7 @@ archive commits are allowed. A missing, dirty, replaced, stale or non-passed rev
 blocks push. A new candidate commit needs a new review binding. A nonzero or
 ambiguous result pauses dependent mutations until its documented meaning and
 the required readback establish readiness; do not batch unchecked mutations.
+Push the public branch after attestation and the required publication checks pass.
 
 ## Retire a temporary review checkout
 

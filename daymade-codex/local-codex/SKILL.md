@@ -121,6 +121,20 @@ python3 scripts/codex_wrapper.py exec \
   300
 ```
 
+#### Suppress MCP servers and external plugins in headless runs
+
+Pass `-c features.apps=false` to `codex exec` or `codex exec resume`. Pass
+`-c mcp_servers.<name>.enabled=false` for each enabled MCP server and
+`-c plugins.<name>.enabled=false` for each enabled external plugin, for example
+`-c plugins.ext-plugin@vendor.enabled=false`. Keep bundled runtime plugins out of
+the override list.
+
+Keep the key path unquoted, as in `-c mcp_servers.my-server.enabled=false`.
+`-c 'mcp_servers."my-server".enabled=false'` exits 1 with
+`Error loading config.toml: invalid transport`. The empty-table override
+`-c 'mcp_servers={}'` leaves individually declared `[mcp_servers.<name>]` tables
+from `~/.codex/config.toml` in effect.
+
 ### 2. Code review
 
 ```bash
@@ -159,6 +173,10 @@ rather than a second parameter or output-field table.
 - `sandbox=danger-full-access` only when explicitly needed (full system access)
 - Always use `--skip-git-repo-check` when running outside git repos
 - Use `--ephemeral` for one-off tasks (no session persistence)
+- Inspect `~/.codex/config.toml` or `~/.codex/hooks.json` directly. Use `tomllib`
+  or `json` to select specific fields. Avoid recursive `grep` of `~/.codex/`.
+  Large plugin caches (`~/.codex/plugins*`) or memory-extension archives can stall
+  the scan or flood its output.
 
 ## Session Management
 

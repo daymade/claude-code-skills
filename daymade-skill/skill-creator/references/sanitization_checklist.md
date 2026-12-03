@@ -267,6 +267,11 @@ After sanitization:
 - [ ] No unexplained jargon or abbreviations
 - [ ] No language-specific content (unless intentional)
 - [ ] No internal API or service references
+- [ ] Check Git branch names, commit messages, and PR titles and descriptions. File-blob
+  PII and secret scanners do not inspect remote branch names or PR metadata. Before pushing,
+  rename any branch containing an internal tool, tenant, or project identifier (such as
+  `feat/<topic>-<internal-tool>`) to a generic public slug. Apply the same sanitization checks
+  to commit messages and PR copy as to file diffs.
 - [ ] Examples are synthetic, verifiably public or explicitly approved for publication, and understandable to the intended reader
 - [ ] Skill still functions correctly after changes
 - [ ] Someone unfamiliar with original project can understand it

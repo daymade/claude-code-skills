@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **local-codex** (`daymade-codex` v2.4.28 → v2.4.29). Document headless `-c` overrides for disabling apps, MCP servers, and external plugins (including unquoted hyphenated keys and why `mcp_servers={}` leaves declared server tables active), plus direct reads of `~/.codex/config.toml` and `~/.codex/hooks.json` instead of recursive scans over `~/.codex/`.
+- **skill-creator** (`daymade-skill` v1.84.17 → v1.84.18). Add Git branch name, commit message, and PR metadata checks to `references/sanitization_checklist.md`, and document multi-skill suite sibling test closures in sparse worktrees plus single-source cross-repo review-landing order in `references/release-readiness.md`.
+- **claude-code-hooks** (`daymade-claude-code` v5.3.31 → v5.3.32). Add Pitfall #77 in `references/hook_pitfalls.md` (linked from `SKILL.md`) covering consumer readback through consolidated hook dispatchers, resolving the exact invoked script or cache copy, and replaying matching and non-matching payloads before claiming live deployment.
 - **frontend-visual-qa** (v1.22.16 → v1.22.17). Add a timed map/canvas example separating visible map readiness, click response, cache conditions and unobserved worker assets.
 
 - **local-codex** (`daymade-codex` v2.4.27 → v2.4.28). Document the release metadata request after archive staging and how to resume installation through verified egress without downloading the platform package again.

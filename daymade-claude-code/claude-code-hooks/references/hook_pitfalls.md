@@ -3706,3 +3706,24 @@ action, and a nonblocking fault must not be reported as a healthy no-match.
   paths. A green regex unit test or a clean `--no-config` invocation on one stage
   does not establish pipeline safety. See also #35 for pipeline status and #63
   for testing the actual allowed/degraded paths.
+
+## 77. A consolidated dispatcher hides the hook target from top-level settings
+
+- **Failure:** the host registers `policy-dispatcher.py` in `settings.json` or
+  `~/.codex/hooks.json`. Searching those files for `hook-script.py` returns zero
+  hits even when the dispatcher invokes it. An updated source checkout and a
+  symlink pointing to it can both look correct while the dispatcher still runs
+  a versioned plugin cache copy.
+- **Fix:** start with the effective hook entry for the active profile, event
+  and matcher. Read the registered dispatcher and the state or snapshot
+  manifest it actually consumes. Follow its selection and resolve any symlinks
+  to identify the exact invoked target, whether it is a source checkout or a
+  versioned cache copy. Compare that file's bytes or SHA-256 digest with the
+  intended update. Open the configuration, dispatcher and manifest by path.
+  Avoid recursive scans of home directories, plugin caches or archive stores.
+- **Bidirectional calibration:** replay a realistic matching payload and a
+  healthy non-matching payload through the registered dispatcher with its
+  resolved target. Check the expected block or advisory on the matching case
+  and the expected pass or silence on the control. Before claiming live
+  deployment, observe the host use that entry on a matching event in a fresh
+  native session.
