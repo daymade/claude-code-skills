@@ -5,8 +5,8 @@
     "email": "daymadev89@gmail.com"
   },
   "metadata": {
-    "description": "Professional Claude Code and Codex skills marketplace — production-ready skills spanning GitHub and git operations (including current-base contributor PR review), document conversion and generation (Markdown, PDF, PPTX, DOCX), diagram and UI-design extraction, the full audio pipeline (ASR transcription, TTS, transcript correction, meeting minutes), financial and investment-research data, web scraping and content capture, security/PII tooling and secure repomix packaging, macOS and iOS development, CLI demo and terminal automation, evidence-backed HTML reports and data-visualization judgment, prompt and skill engineering, product growth diagnosis, deep research and fact-checking, QA and LLM-evaluation infrastructure, internationalization, network/Tailscale and remote-desktop diagnostics, local inter-agent messaging, Claude Code operations and permission triage, technology selection and build-vs-buy decisions, and model-aware Codex workstation setup. Suite plugins bundle related skills under shared namespaces, including the StepFun StepAudio 2.5 audio family. See the Available Skills list in the README for the authoritative per-skill breakdown.",
-    "version": "3.30.6"
+    "description": "Professional Claude Code and Codex skills marketplace — production-ready skills spanning GitHub and git operations (including current-base contributor PR review), document conversion and generation (Markdown, PDF, PPTX, DOCX), diagram and UI-design extraction, the full audio pipeline (ASR transcription, TTS, transcript correction, meeting minutes), financial and investment-research data, web scraping and content capture, security/PII tooling and secure repomix packaging, macOS and iOS development, CLI demo and terminal automation, evidence-backed HTML reports, data-analysis, and data-visualization judgment, prompt and skill engineering, product growth diagnosis, deep research and fact-checking, QA and LLM-evaluation infrastructure, internationalization, network/Tailscale and remote-desktop diagnostics, local inter-agent messaging, Claude Code operations and permission triage, technology selection and build-vs-buy decisions, and model-aware Codex workstation setup. Suite plugins bundle related skills under shared namespaces, including the StepFun StepAudio 2.5 audio family. See the Available Skills list in the README for the authoritative per-skill breakdown.",
+    "version": "3.31.0"
   },
   "plugins": [
     {
@@ -1320,6 +1320,30 @@
         "sticker",
         "avatar",
         "logo"
+      ]
+    },
+    {
+      "name": "data-analysis-discipline",
+      "description": "Analytical judgment SSOT — load before analyzing CSVs, exports, funnels, or diagnosing spikes/drops (\"分析数据/排查异常/复盘数据\"). Enforces North-Star anchoring, raw archival, full baselines, right-censoring/scale controls, unknown-aware rates, and primary-source checks. Not for charts (data-visualization-discipline), HTML reports (report-with-html), or growth audits (product-growth).",
+      "source": "./data-analysis-discipline",
+      "strict": false,
+      "version": "1.0.0",
+      "category": "documentation",
+      "keywords": [
+        "data-analysis",
+        "数据分析",
+        "statistics",
+        "right-censoring",
+        "cohort-analysis",
+        "funnel-diagnosis",
+        "causal-inference",
+        "attribution",
+        "primary-source-evidence",
+        "proxy-metrics",
+        "north-star",
+        "漏斗排查",
+        "归因",
+        "统计陷阱"
       ]
     },
     {

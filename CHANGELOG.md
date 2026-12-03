@@ -7,6 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **data-analysis-discipline** (v1.0.0). Add analytical and statistical judgment-layer Skill covering business-outcome anchoring, raw-export archival and three-layer baselines, six statistical and causal traps (right-censoring, time-pulse concentration, scale/anti-circular bucketing, denominator/unknown discipline, positive-plus-counterexample primary-source inspection, and attribution honesty), falsifiable decision cards, and conditional handoffs to `data-visualization-discipline` and `report-with-html`.
 - **claude-code-hooks**, **prior-work-retrieval** (`daymade-claude-code` v5.3.35 → v5.3.36). Document native reminder delivery, outcome and cost checks, and exact matching of automatic prompts by the owning retrieval adapter.
 - **audio-router** (`daymade-audio` v1.65.17 → v1.65.18). Route rushed Mandarin voiceover openings to source-bound speech-rate measurement and map findings back to the export for listening.
 - **github-ops** (v1.20.15 → v1.20.16). Distinguish delayed or dropped `pull_request` webhooks (`statusCheckRollup: []`) from zero-step billing blocks, warn against feature-branch `workflow_dispatch` runner-guard rejections, and document same-SHA PR close/reopen recovery under `concurrency.cancel-in-progress`.
