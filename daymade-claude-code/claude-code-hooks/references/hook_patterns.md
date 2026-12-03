@@ -125,11 +125,13 @@ quote-parsing. Compare that to the also-common `python3 -c "…multi-line…"`
 form, where the embedded Python is still subject to bash's own double-quote
 parsing: a single stray `"` or `` ` `` **anywhere** inside — including inside
 what looks like a harmless Python `#` comment, since bash has no idea it's a
-comment — silently truncates or splices the outer string. Prefer the quoted
-heredoc for any multi-line embedded Python; reserve `python3 -c "…"` for
-one-liners with no room for a comment to hide a stray character in. Full
-failure mode and why `bash -n` doesn't reliably catch it:
-[hook_pitfalls.md](hook_pitfalls.md#9-a-literal-quote-or-backtick-inside-a-python-comment-corrupts-a-hook-silently).
+comment — silently truncates or splices the outer string. Prefer a quoted
+heredoc for multi-line embedded Python when the shell can write any temporary
+files it needs. On write-denying hosts such as stock macOS `/bin/bash` 3.2 in a
+read-only sandbox, emit literal warnings with `printf` and run a standalone
+Python helper. See [Pitfall 77](hook_pitfalls.md#77-bash-32-drops-hook-warnings-when-it-cannot-create-redirection-temp-files)
+for the redirection failure and [Pitfall 9](hook_pitfalls.md#9-a-literal-quote-or-backtick-inside-a-python-comment-corrupts-a-hook-silently)
+for the limits of `bash -n` with inline source.
 
 **Not every hook guards Bash — pick the match technique from the input's TYPE.**
 An `Agent` matcher's `tool_input.prompt` is **free natural-language text**, not a
@@ -1064,6 +1066,9 @@ Three things worth calling out beyond what the comments above already say:
   what goes wrong with the `-c "…"` form (a stray quote *inside a comment*
   silently corrupts the block, and `bash -n` can't see it) is
   [hook_pitfalls.md](hook_pitfalls.md#9-a-literal-quote-or-backtick-inside-a-python-comment-corrupts-a-hook-silently).
+  This assumes the shell can write any temporary files its redirections need.
+  On write-denying hosts, use `printf` for literal warnings and a standalone
+  Python helper ([Pitfall 77](hook_pitfalls.md#77-bash-32-drops-hook-warnings-when-it-cannot-create-redirection-temp-files)).
 - **`stop_hook_active` is the single most safety-critical field in this
   pattern.** Every other mistake in this hook fails toward "block too much" or
   "miss one case"; getting this one wrong in the permissive direction fails

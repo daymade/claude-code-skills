@@ -859,6 +859,12 @@ enforcement you actually need, not simply the first one.
    fi
    ```
 
+   The heredoc assumes the shell can write any temporary files it needs.
+   On write-denying hosts such as stock macOS `/bin/bash` 3.2 in a read-only
+   sandbox, use a standalone Python helper to emit the cap JSON and `printf` for
+   literal warnings. See [Pitfall 77](references/hook_pitfalls.md#77-bash-32-drops-hook-warnings-when-it-cannot-create-redirection-temp-files).
+   The counter still needs a writable state location.
+
    Crude, and deliberately blind to whether R actually happened — but *finite*,
    which is the property that was missing. Do **not** substitute `$$` or `$PPID`:
    each hook run is a fresh process, so those change every invocation and the
