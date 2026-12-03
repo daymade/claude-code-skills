@@ -1036,6 +1036,9 @@ For branch or ref retirement, follow
 For unmerged historical branches or dirty worktrees, require per-item disposition under
 [Mode E](git-safety-net/SKILL.md#mode-e--retire-worktrees-stashes-and-branches-safely)
 instead of packing unresolved work into a catch-all offline backup.
+When evidence or source identity drifts before an authorized recovery-artifact deletion, enter
+[Evidence rebind before apply](git-safety-net/SKILL.md#evidence-rebind-before-apply--rebuild-every-derived-binding-after-drift);
+that section owns the complete rebind, preflight and fresh-review sequence.
 For live or scheduled runtime WIP, follow
 [staged runtime WIP landing](git-safety-net/references/merge_verification.md#production-runtime-wip--land-in-batches-before-touching-the-runtime-original);
 for offsite backup claims, follow
