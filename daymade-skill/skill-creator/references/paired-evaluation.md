@@ -322,6 +322,8 @@ For situations where you want a more rigorous comparison between two versions of
 
 This is optional, requires subagents, and most users won't need it. The human review loop is usually sufficient.
 
+For an explicitly authorized release-gate evaluation of a high-stakes Skill that needs a reusable frozen stratified corpus, an anti-overfit check, dual independent blind judges with per-stratum net-gain gating, and an append-only cross-version ledger, use an optional local release-gate trainer adapter only when it is already present and accessible. Skill Creator's built-in comparator and viewer remain the default lightweight path for authorized comparisons.
+
 Use [host-adaptations.md](host-adaptations.md) only for actual missing subagent/display/CLI capabilities. Preserve the selected source identity, task outcome, side-effect budget and completion responsibility across that adaptation.
 
 For historical evidence behind these procedures, inspect [developer-casebook.md](developer-casebook.md) only when investigating that failure.

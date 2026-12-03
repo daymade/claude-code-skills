@@ -141,6 +141,7 @@ delegate away responsibility for whether the joined result meets the request.
 Classify changes by their actual failure surface;
 new capability or methodology does not automatically authorize paired evaluation,
 benchmarking, repeated trials, a viewer, or extra agents.
+When the user explicitly authorizes an offline stratified multi-version backtest and dual-blind release gate for a high-stakes target Skill, route verification to an optional local release-gate trainer adapter only when it is already present and accessible.
 
 Verify the original result through its real consumer, including the affected
 failure and recovery path. Check important old jobs against the frozen bundle.

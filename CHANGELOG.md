@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **skill-creator** (`daymade-skill` v1.84.20 → v1.84.21). Add an optional local-adapter pointer for explicitly authorized recurring stratified backtests and dual-blind release-gate loops while keeping built-in paired evaluation as the default fallback.
+- **skill-evolver** (`skill-evolver` v1.0.4 → v1.0.5). Align verification routing with the same optional local release-gate trainer adapter pointer without adding a default requirement.
 - **audio-router** (`daymade-audio` v1.65.20). Screen a source-bound Mandarin take for rushed openings before a phrase has been identified.
 - **frontend-visual-qa** (v1.22.20 → v1.22.21). Bind parallel responses to the active view and verify that browser handoffs preserve the selected media and produce a native download.
 - **kimi-use** (v1.8.8 → v1.8.9). Use host-specific tool discovery and clarify the legacy MCP command and desktop readback.
