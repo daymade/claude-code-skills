@@ -85,7 +85,15 @@
 **无 poll 直接官宣的变体（2026-10-10 Day 6 实测）**：挑战期日也可能不发 roundup/poll——Tibo
 直接发「Day 6/ Reset」+「Global reset by EOD」两条短帖官宣。监测判据因此是「Day N 帖正文含
 Reset 宣告」，不是「poll 出现」——只盯 poll 会漏掉直接官宣。Day 1-6 形态分布：poll-vote 兑现
-仅 Day 2，直接官宣 Day 6，其余日只 ship；两种兑现形态都要覆盖。
+仅 Day 2，直接官宣发于太平洋 15:16、实际提前 ~3h 兑现；其余日只 ship；两种兑现形态都要覆盖。
+
+**EOD 式官宣的兑现形状（第二样本，2026-12-03 实测）**：12-02 「Tomorrow, we reset again…
+by EOD…not a specific time to give a little more flexibility」按截止记录（announce eta=太平洋
+12-02 24:00 = 12-03 08:00Z = 北京 12-03 16:00；tracker 时区表按 23:59 标 15:59，取整差 1 分钟），
+实际压哨兑现——官方完成帖 07:47:17Z（截止前 12 分钟）、
+本机账号锚点 07:27:09Z 先于完成帖 20 分钟、07:58:11Z 翻新（分批传播跨度约 31 分钟）。
+与 10-10 提前 3h 合并看：**EOD 是截止上限不是预计落地时点**，两种兑现形状（提前数小时/压哨
++分批传播）都已实测，预测措辞用「截止前落地、传播分批」；兑现核验在截止前后各查一次账号锚点。
 
 **多日批量预告的变体（2026-10-31 Day 26 实测）**：Day N 帖正文可一次预告多天——「Next two
 days will be resets… banked… do with this what you may 👀」。判读要点：
