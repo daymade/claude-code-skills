@@ -203,6 +203,20 @@ with another visit's application startup time. If both visits instead measure th
 endpoint under matched, evidenced conditions, report that scoped comparison without requiring
 unrelated performance experiments.
 
+Timed map/canvas example: declare a five-second budget for a usable map, then record navigation
+start as `t0`. Capture a frame with a timestamp on the same clock; an inspected frame at
+`t0 + 4.6 s` showing the real base map or reference linework, readable labels and actual data
+markers establishes an upper bound of 4.6 seconds for that visible endpoint. A shell, canvas-ready
+event or markers on a blank background does not pass it. A first passing frame after the budget
+cannot establish an earlier pass. Preserve the timed frame even if human inspection happens later.
+
+Time the intended marker click separately: record click dispatch and the resulting readable detail
+state, without including the auditor's screenshot-review delay. For comparisons, keep actor,
+viewport, data, route and stated HTTP cache policy fixed; disabled HTTP cache does not establish
+that every cache was cold. If the request timeline omits worker-fetched tiles or other assets,
+leave their timing and cache contribution unknown. Stop at the named journey and conditions;
+this example does not require benchmarking every session.
+
 ## 3. `file://` is not drivable by browser-extension tooling
 
 Extension-based browser automation generally cannot navigate to `file://` URLs
