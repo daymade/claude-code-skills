@@ -858,7 +858,7 @@ That SOP owns the shell/executable binding and the limits of identity evidence.
 For Codex model-request failures, including `400 Bad Request`, enter
 [model-request diagnostics](daymade-codex/local-codex/references/model-request-diagnostics.md).
 
-For a general local Codex upgrade, enter the
+For a local Codex upgrade or a cached standalone install blocked on release metadata, enter the
 [coordinated CLI and App Server procedure](daymade-codex/local-codex/references/shared-daemon-maintenance.md#upgrade-the-cli-and-shared-app-server-together).
 For native updater eligibility or an authorized shared backend restart, enter
 [shared daemon maintenance](daymade-codex/local-codex/references/shared-daemon-maintenance.md).
