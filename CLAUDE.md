@@ -397,9 +397,9 @@ For collection readiness, exact report reading or retained drafts and return sta
 [collection and context checks](frontend-visual-qa/references/journey-and-page-contracts.md#collection-readiness-and-retained-context).
 For save or confirmation controls replaced by a result, follow its
 [action-target transition check](frontend-visual-qa/references/journey-and-page-contracts.md#action-targets-after-confirmation).
-For repeated journey positions or measured wheel sensitivity, use its
-[route contract](frontend-visual-qa/references/journey-and-page-contracts.md#route-and-addressability)
-and [received-input recipe](frontend-visual-qa/references/browser-driving-and-observation-traps.md#wheel-requests-are-not-browser-received-wheel-events).
+For copied object links, selection through multiple entries, or repeated
+journey positions, follow [navigation and occurrence preservation](frontend-visual-qa/references/journey-and-page-contracts.md#navigation-and-occurrence-preservation).
+For measured wheel sensitivity, follow the [received-input recipe](frontend-visual-qa/references/browser-driving-and-observation-traps.md#wheel-requests-are-not-browser-received-wheel-events).
 Before drawing page relationships or a click-through journey, use
 [the topology/visit distinction](data-visualization-discipline/references/visual-form-selection.md#关系拓扑与有序旅程).
 For live status, attention filters, retention intent or excluded-record recovery, follow its
@@ -592,7 +592,7 @@ Keep decision criteria and verification details in those owners.
 
 ### Acoustic diagnostics
 
-For waveform, speech-cut or tail-level diagnosis, enter
+For waveform, speech-cut, tail level or voiceover timing and pitch, enter
 [audio-router's acoustic workflow](daymade-audio/audio-router/references/acoustic-diagnostics.md).
 
 ### Transcript Correction
