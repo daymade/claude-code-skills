@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **frontend-visual-qa** (v1.22.16 → v1.22.17). Add a timed map/canvas example separating visible map readiness, click response, cache conditions and unobserved worker assets.
+
 - **local-codex** (`daymade-codex` v2.4.27 → v2.4.28). Document the release metadata request after archive staging and how to resume installation through verified egress without downloading the platform package again.
 
 - **prior-work-retrieval** (`daymade-claude-code` v5.3.30 → v5.3.31). Recognize line-exact headless orchestrator executor-contract and review-feedback prompt headers in `NON_USER_PROMPT` (`scripts/prior_work_hook.py`) so delegated worker turns are not armed as user prior-work requests, while preserving explicit recall on malformed, same-line, or non-initial lookalike headers.
