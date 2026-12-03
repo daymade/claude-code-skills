@@ -42,6 +42,20 @@ expand the data import or release. A list of titles is not a media browsing resu
    relevant missing/error branch without manufacturing a bad review. The source
    may be unavailable while its historical business judgment remains valid.
 
+## Embedded-to-system browser downloads
+
+On the target device, open the exact item in the embedded browser and use its
+visible handoff to the system browser. Compare the destination with the
+selected object, version and clip or range. When sign-in intervenes, inspect the
+return target and verify the same selection after sign-in. A library landing
+page or a different version fails the handoff check.
+
+Exercise download in the receiving browser and inspect the file in its actual
+download destination. Keep the device's native download settings during this
+check. If a driver uses a custom download directory, report the result as a
+driver-controlled download until the native path is verified. Record the
+handoff and saved-file results separately for each browser and device exercised.
+
 ## Multi-camera review
 
 For reference parity on a deployed review desk, fix the intended role,

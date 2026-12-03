@@ -371,6 +371,21 @@ exit and check its exit status. "Not reached yet" and "no result" are
 indistinguishable from the outside, and reporting the former as the latter is a
 fabricated negative.
 
+### Bind parallel responses to the action
+
+When one gesture queries several sources through one endpoint, arm the wait
+before the gesture and match the request that serves the active view. Match the
+origin, method, path and distinguishing query or body fields. Include the
+submitted term, source mode or selected object when they determine the result.
+Read back the rendered outcome for that view and identity.
+
+For a known matching item, exercise the case where an auxiliary search returns
+HTTP 200 with an empty list before the active search returns the item. The wait
+must stay open for the active search. Use an empty response from the active
+source to verify the real empty case. If the active request cannot be
+identified, leave that response assertion unverified and inspect the view
+before judging the application.
+
 ### Background screenshot failure does not establish a page failure
 
 When a screenshot times out or a hidden native-window capture is blank, the
