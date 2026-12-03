@@ -7,6 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **audio-router** (`daymade-audio` v1.65.17 → v1.65.18). Route rushed Mandarin voiceover openings to source-bound speech-rate measurement and map findings back to the export for listening.
 - **skill-creator** (`daymade-skill` v1.84.19 → v1.84.20). Point suite and methodology guidance to the migration gate for narrow edits and full preservation audits.
 - **prior-work-retrieval** (`daymade-claude-code` v5.3.34 → v5.3.35). Document letter-leading headless orchestrator envelope headers in `SKILL.md` with a pointer to `NON_USER_PROMPT` in `scripts/prior_work_hook.py`, and sync `CLAUDE.md` routing entries for consolidated hook dispatcher readback (`hook_pitfalls.md` #78), `local-codex` headless `-c` overrides vs safe direct `~/.codex/` config reads, and public sanitization checklist coverage of Git branch, commit, and PR metadata.
 - **skill-creator** (`daymade-skill` v1.84.18 → v1.84.19). Show materialized skill paths in prepare summaries, suggest matching arm paths on invalid audit input, and use an immutable Git diff for eligible narrow edits.
