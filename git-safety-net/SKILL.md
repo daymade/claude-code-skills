@@ -682,6 +682,37 @@ compare-and-swap gate: it exits 1 if any recorded ref moved or disappeared. With
 against the frozen ref manifest instead. Keep backups outside the repository; never turn
 one branch into a repo export.
 
+**Evidence rebind before apply — rebuild every derived binding after drift.** If the current
+main/base, remote PR heads, an upstream evidence input, or source identity changes after review,
+stop before the destructive apply. Preserve the old review as historical evidence; never edit it
+into a fresh PASS or replace only a top-level `current_main`. The executing agent owns this sequence;
+no bundled helper can infer the task-specific evidence graph.
+
+1. Read the actual base and upstream input hashes recorded by every evidence file. When the old
+   review's base disagrees, the actual evidence inputs win. Freeze the current head and provide a
+   complete diff covering the earliest affected evidence baseline through that head; when no single
+   ancestor range covers every affected input, provide each necessary range or restart the full review.
+   Never substitute only old-review-base→new-head or old-head→new-head for that missing interval.
+2. Refresh remote authority and rebuild every evidence row from the immutable base, snapshot,
+   current-head and current-main trees. Compare path, kind, mode and OID plus every derived
+   disposition; report the examined-row count and all mismatches instead of checking only known
+   changed rows. Review the complete delta, reprove affected semantic conclusions, and reuse an
+   unaffected conclusion only while all of its declared inputs still match.
+3. Recompute the dependency chain in order: upstream evidence links → evidence hashes → manifest
+   hash → the apply/readback tools' expected manifest. Run a non-deleting preflight before any
+   `unlink()` or other deletion and fail closed on every mismatch. Bind fresh independent review to
+   the exact current head, actual evidence base and fresh timestamp; this review supplies no deletion
+   authority by itself.
+4. Calibrate the preflight against a known-healthy frozen fixture and mutations of an upstream input
+   hash, one current-main row, source identity and the manifest binding. Require the expected nonzero
+   examined count and a separate red result for every mutation; a green run that examined zero rows
+   or survived a mutation proves nothing.
+5. Treat every source-identity mismatch, including `st_dev`, as FAIL rather than an automatic
+   exemption. Re-freeze only after re-reading the authorized realpath, expected entry type, SHA-256,
+   inode, `mtime_ns`, link count, byte size and mode. Preserve the old values and keep an unexplained
+   device change `unknown`; have the fresh reviewer verify the new freeze. If the path, content or
+   entry type changed, reopen its content disposition instead of performing an identity-only rebind.
+
 For a multi-branch "only one main" cleanup while other sessions may still commit or open PRs, read
 **[references/merge_verification.md](references/merge_verification.md)** § Converging many branches
 to one main through single-writer windows before Step 3. While another writer is active, that route

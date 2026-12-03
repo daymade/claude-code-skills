@@ -7,6 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **git-safety-net** (v1.33.10 → v1.33.11). Rebind deletion evidence from its actual baseline after main, evidence or source-identity drift; rebuild the full derived hash graph and immutable-tree rows, then require a calibrated non-deleting preflight and fresh exact-head review before apply.
 - **github-ops** (v1.20.16 → v1.20.17). Document how to reproduce a clock-sensitive CI assertion and repair the test fixture when elapsed-time behavior is correct.
 - **frontend-visual-qa** (`frontend-visual-qa` v1.22.18 → v1.22.19). Verify copied links after switching objects from each affected entry, including selections with no confirmed position.
 - **tibo-reset-codex** (v2.8.4 → v2.9.0). Distill the 2026-12-03 EOD reset monitoring session: attribution bundle skeleton with a scope-mapping rule (declared scope makes `all_accounts` circularly allow), whitelist `usage.json` field shape, anchor-criteria transfer on account switch, one-`account_ref`-per-note handoff rule, second EOD shape sample (flush-against-deadline landing with staged propagation), exa as the working Reddit comments channel, proven CronCreate monitoring loop plan, and distinct review errors for missing vs mismatched `kind`.
