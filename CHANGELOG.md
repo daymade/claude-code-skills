@@ -7,6 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **git-safety-net** (v1.33.10 → v1.33.11). Rebind deletion evidence from its actual baseline after main, evidence or source-identity drift; rebuild the full derived hash graph and immutable-tree rows, then require a calibrated non-deleting preflight and fresh exact-head review before apply.
 - **audio-router** (`daymade-audio` v1.65.18 → v1.65.19). Route voiceover pitch changes to source-bound listening windows and report inconclusive measurements explicitly.
 - **data-analysis-discipline** (v1.0.0). Add analytical and statistical judgment-layer Skill covering business-outcome anchoring, raw-export archival and three-layer baselines, six statistical and causal traps (right-censoring, time-pulse concentration, scale/anti-circular bucketing, denominator/unknown discipline, positive-plus-counterexample primary-source inspection, and attribution honesty), falsifiable decision cards, and conditional handoffs to `data-visualization-discipline` and `report-with-html`.
 - **claude-code-hooks**, **prior-work-retrieval** (`daymade-claude-code` v5.3.35 → v5.3.36). Document native reminder delivery, outcome and cost checks, and exact matching of automatic prompts by the owning retrieval adapter.
