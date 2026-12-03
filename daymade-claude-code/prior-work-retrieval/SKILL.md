@@ -96,6 +96,14 @@ current-task follow-ups leave the existing requirement untouched.
 An explicit historical request still re-arms retrieval, including a human
 request after a supported envelope has been stripped. Weak recall can reuse
 a valid receipt.
+
+A native `user` role can carry an automatic reminder. A host adapter that owns
+the trusted producer can exclude known standalone reminders before
+classification by matching their complete payload against the producer's
+approved messages. A prefix match alone supplies insufficient evidence. Keep
+messages containing extra text eligible for normal classification, including
+an explicit history request appended to a known reminder.
+
 If `check` reports an older prompt, complete the current requirement through
 this workflow. Preserve receipt identities and required sources. Scope
 reclassification applies only to a proven false-positive requirement.
@@ -441,7 +449,14 @@ opt-out nor a receipt. Missing or changed identity fails without changing state.
 Ordinary follow-ups, including an ordinary replay of that prompt, never invoke
 this correction.
 
-It migrates the narrower unversioned `recall-first-evidence` UserPromptSubmit
+An adapter that also corrects stale requirements created by its own automatic
+messages uses its existing correction path. Bind the active requirement to the
+exact session, manifest and complete prompt hash, and verify the original
+prompt matches a known standalone payload. Verify that exact known messages
+stay quiet, appended human history requests still arm, and prefix imitations or
+mismatched requirement hashes cannot retire existing enforcement.
+
+The companion hook migrates the narrower unversioned `recall-first-evidence` UserPromptSubmit
 handler into this superset while leaving its script on disk for recovery. The
 old trigger families (“我们之前”, “什么来着”, fuzzy memory) are regression tests.
 Run the machine's profile-settings synchronizer after installation so every
