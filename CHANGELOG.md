@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **local-codex** (`daymade-codex` v2.4.28 → v2.4.29). Document headless `-c` overrides for disabling apps, MCP servers, and external plugins (including unquoted hyphenated keys and why `mcp_servers={}` leaves declared server tables active), plus direct reads of `~/.codex/config.toml` and `~/.codex/hooks.json` instead of recursive scans over `~/.codex/`.
+- **skill-creator** (`daymade-skill` v1.84.17 → v1.84.18). Add Git branch name, commit message, and PR metadata checks to `references/sanitization_checklist.md`, and document multi-skill suite sibling test closures in sparse worktrees plus single-source cross-repo review-landing order in `references/release-readiness.md`.
+- **claude-code-hooks** (`daymade-claude-code` v5.3.32 → v5.3.33). Add Pitfall #78 in `references/hook_pitfalls.md` (linked from `SKILL.md`) covering consumer readback through consolidated hook dispatchers, resolving the exact invoked script or cache copy, and replaying matching and non-matching payloads before claiming live deployment.
 - **frontend-visual-qa** (v1.22.17 → v1.22.18). Add browser census checks for computed heading hierarchy, native page landmarks, and zero-item public collection routes.
 
 - **github-ops** (v1.20.13 → v1.20.14). Document how to recover missing PR checks after a GitHub incident while keeping required checks enforced.

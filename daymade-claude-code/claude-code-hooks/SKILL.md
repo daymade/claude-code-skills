@@ -372,6 +372,9 @@ real matching event in a fresh native session. A dangling link can silently disa
 a guard; use bounded deployment/liveness checks (rule 4; Pattern C in
 [references/hook_patterns.md](references/hook_patterns.md)).
 
+When the host registers a shared dispatcher, follow
+[consumer readback](references/hook_pitfalls.md#78-a-consolidated-dispatcher-hides-the-hook-target-from-top-level-settings).
+
 ### 4. Registration is per-profile — converge ALL profiles, release via a HUMAN gate
 
 - **There are two registration surfaces, and the health check probably only
