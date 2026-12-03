@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 - **github-ops** (v1.20.15 → v1.20.16). Distinguish delayed or dropped `pull_request` webhooks (`statusCheckRollup: []`) from zero-step billing blocks, warn against feature-branch `workflow_dispatch` runner-guard rejections, and document same-SHA PR close/reopen recovery under `concurrency.cancel-in-progress`.
+- **skill-creator** (`daymade-skill` v1.84.19 → v1.84.20). Point suite and methodology guidance to the migration gate for narrow edits and full preservation audits.
 - **prior-work-retrieval** (`daymade-claude-code` v5.3.34 → v5.3.35). Document letter-leading headless orchestrator envelope headers in `SKILL.md` with a pointer to `NON_USER_PROMPT` in `scripts/prior_work_hook.py`, and sync `CLAUDE.md` routing entries for consolidated hook dispatcher readback (`hook_pitfalls.md` #78), `local-codex` headless `-c` overrides vs safe direct `~/.codex/` config reads, and public sanitization checklist coverage of Git branch, commit, and PR metadata.
 - **skill-creator** (`daymade-skill` v1.84.18 → v1.84.19). Show materialized skill paths in prepare summaries, suggest matching arm paths on invalid audit input, and use an immutable Git diff for eligible narrow edits.
 - **github-ops** (v1.20.14 → v1.20.15). Verify workflow triggers and head SHAs during PR check recovery and watch required checks before landing.
