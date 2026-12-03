@@ -1270,7 +1270,7 @@
       "name": "tibo-reset-codex",
       "source": "./tibo-reset-codex",
       "strict": false,
-      "version": "2.8.4",
+      "version": "2.9.0",
       "category": "utilities",
       "keywords": [
         "chatgpt",

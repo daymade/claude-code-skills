@@ -122,6 +122,9 @@ stdin/heredoc 及 Python/Node 子进程调用却可能报 `Failed to start ego l
 - 本 Skill 改善的是**每次调用或宿主已安排循环时**的读取、判定和记录；它本身没有后台调度、
   主动通知或 ACK 机制。宿主可能已有这些能力，先查现有运行配置与记录；没有相应实测证据时，
   不能声称已保证持续发现、送达或确认已阅，也不能由本 Skill 没有调度推断环境没有后台监测。
+  Claude Code 宿主实测可用的预案形态（2026-12-03）：`CronCreate` 约 30 分钟循环（cron 分钟避开
+  :00/:30）→ 每轮按监测轮快查 → 落地即核验并 `CronDelete` 停止、过点按 announce 的
+  `revision_trigger` 判定一次、再宽限观察至设定时刻（落地压哨兑现，全程收敛），同场景直接复用。
 
 - 用户问「续费前要用完几次重置 / 怎么在降档前把额度用完」→ 按[续费前使用备用重置](references/account-usage.md#续费前使用备用重置)查同一账号的期限、可兑状态和实际完成点。
 - 用户问「我们几个账号 / 都用完了吗 / 还有两个满额 / 还有几次 Full reset」→ 先读
@@ -177,7 +180,7 @@ stdin/heredoc 及 Python/Node 子进程调用却可能报 `Failed to start ego l
   - 同一 `account_ref` 的前后读数出现用量下降与锚点变化，但没有直接事件证据 → 「两个观测点之间窗口发生变化；原因未核实」。端点身份相同不能排除中间 A→B→A，不能写成「该账户已经重置」。
   - 多账户的身份已绑定读数提前跳变，且各自正常周期与账号切换都解释不了 → 「发生了未官宣的大范围静默重置」。
   - 官方明确 all/every → 「官方确认全员重置」。
-- 下「已重置 / 换号 / 全员重置」结论前，按[账号 SOP 的机械归因判据](references/account-usage.md#窗口变化与重置归因机械判据)运行 `scripts/reset_attribution.py`；`claim_gate` 为 `block` 的断言不得交付。归因是 `unknown` 不妨碍报告当前余量、Next reset 和 banked 现值。
+- 下「已重置 / 换号 / 全员重置」结论前，按[账号 SOP 的机械归因判据](references/account-usage.md#窗口变化与重置归因机械判据)运行 `scripts/reset_attribution.py`；`claim_gate` 为 `block` 的断言不得交付。归因是 `unknown` 不妨碍报告当前余量、Next reset 和 banked 现值。bundle 的 `scope` 必须逐字映射官方原帖措辞（原帖写 "Global" 报 `global`；明确写 all/every paid 才报 `all_paid`），不得由执行者升级——声明式 scope 会让 `all_accounts` gate 循环变 allow（2026-12-03 实测）；最小合法 bundle 骨架见[归因节示例](references/account-usage.md#窗口变化与重置归因机械判据)。
 - 证据、竞争解释和待核字段放在结论之后。拿不到某账户的 `Next reset` 或 banked 状态时，
   仍先对已知事实下结论，再说明哪一层属性不能确认；禁止以「你检查后自行判断」收尾。
 - **账户现值不替事件归因**：当前剩余、`Next reset` 和 banked 库存只证明查询时的状态。
@@ -849,7 +852,9 @@ uv run python scripts/scan_rollouts.py --days 7 --report-file <新的私有报�
    `Codex reset again 5h`、`site:reddit.com/r/codex reset today`。优先截图、明确的前后百分比、
    `Next reset` 变化和「banked 仍在」；转载同一条消息不增加独立性。用户说「群里看到的」
    且当前环境有群聊归档能力时，再搜「重置/reset/Tibo」核对群友实测，并分清截图是产品状态
-   还是 Radar 转发。
+   还是 Radar 转发。评论/情绪类证据的通道按 2026-12-03 实测排位：exa fetch/search 可读 Reddit
+   帖及其评论；Reddit 直连 JSON 是死路（www 返回 HTML 壳、old.reddit 403）、WebFetch 域名校验拦截，
+   不作候选。
 3. **找发布上下文**：搜索 Tibo/OpenAI 是否正在切换 5h/weekly 限额、修计量或处理事故。上下文
    与重置同刻发生只支持因果推断；官方没说「因此重置」就明确标为推断。
 4. **按证据范围命名**：
