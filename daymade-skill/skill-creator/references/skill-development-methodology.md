@@ -189,7 +189,7 @@ baseline（without-skill）跑同一 prompt 时，如果它**用了 with-skill �
 
 ### 5.6 现有 skill 改写：完整性是前后两道闸，不是用户追问后的补救
 
-可执行流程与 disposition 枚举的 SSOT 已提升到 SKILL.md Step 4；这里解释为什么工具只能**列候选**、不能替人做语义判断。
+以 [existing-skill-migration.md#existing-skill-migration-gate](existing-skill-migration.md#existing-skill-migration-gate) 为可执行流程与 disposition 枚举的唯一来源。工具只能**列候选**，语义判断仍需人工完成。
 
 此前的规则把完整性审视放在“迭代后期、或用户问有没有丢”才触发，而且只回看源对话，没有对照旧 skill bundle。结果是一次大型 visual-QA skill 重构虽然结构更清楚、脚本更强、eval 也更全，却把多项旧运行时契约压没了：固定投影画布、已登录但无角色/租户的状态、图表单位/来源/时间范围、runtime 状态文案真实性等。最具迷惑性的一项仍存在于 trigger eval，但 eval 默认不打包——测试知道这个能力，运行时 skill 已经不知道。
 
@@ -198,7 +198,7 @@ baseline（without-skill）跑同一 prompt 时，如果它**用了 with-skill �
 - **旧 bundle 基线**：旧 SKILL.md、references、scripts、assets、workflows、evals 中已经存在的能力与接口；
 - **本次意图基线**：用户明确要求、源对话与新证据决定本次应增加、迁移或明确退役什么。
 
-前一道闸在首次编辑前保存旧 bundle：非 Git / dirty 来源用 `audit_skill_regression.py snapshot` 生成带 provenance manifest 的副本，Git 来源则从显式 ref 重建；任意复制一份目录再自称 old baseline 不算。后一道闸用 `audit_skill_regression.py compare --baseline-origin ...` 先核对 snapshot manifest 或 Git commit tree，再生成 exact-removal 候选并逐项 disposition。降低字数、拆 references、统一术语都不是删除授权；只有用户明确要求退役时，才能用可追溯 approval 关闭旧能力。
+Tier 1 或 Tier 2 的窄幅增补或措辞澄清，可直接对照不可变 Git ref 的 diff 验证保留情况。删除、移动、压缩或改写既有运行时契约、无法凭 diff 确认保留，或打包现有 skill 时，按迁移闸门完成完整审计（`snapshot` 或从不可变 Git ref 重建基线，再 `compare`）。降低字数、拆 references、统一术语都不是删除授权；只有用户明确要求退役时，才能用可追溯 approval 关闭旧能力。
 
 验证通过后工具会写入 `.skill-regression-reviewed` 内容哈希收据；它不进入分发包，也不计入自身哈希。后续内容一变收据立即失效，但即使收据仍有效，它也只是变更提示、不是独立放行权：`package_skill.py` 对 Git HEAD 已存在的 skill 每次都重验完整 review。这样先 commit 让 working tree 变干净、手写 marker、或只算当前 tree hash 都不能跳过旧能力审计。
 
