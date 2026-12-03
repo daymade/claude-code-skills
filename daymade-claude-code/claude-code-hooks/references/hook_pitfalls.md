@@ -24,6 +24,10 @@ Every entry here is a bug that shipped. When a hook misbehaves, match the
   ```
   (Shipped in qlmanage-guard 2026-07-21; caught because the test table's block
   rows all read exit 0.)
+  This heredoc assumes the shell can write its temporary files when needed.
+  On a write-denying host, run a standalone Python helper that reads the event
+  from stdin and emit literal warnings with `printf`.
+  See [Pitfall 77](#77-bash-32-drops-hook-warnings-when-it-cannot-create-redirection-temp-files).
 
 ---
 
@@ -236,6 +240,9 @@ Every entry here is a bug that shipped. When a hook misbehaves, match the
   [hook_patterns.md](hook_patterns.md#json-event-contract) and
   [Pattern E](hook_patterns.md#pattern-e--stop-hook-react-to-claudes-own-output)
   for the full working shape.
+  The heredoc still needs any temporary files the shell uses for redirection.
+  On write-denying hosts, use a standalone Python helper and `printf` for
+  literal warnings. See [Pitfall 77](#77-bash-32-drops-hook-warnings-when-it-cannot-create-redirection-temp-files).
 - **Fix — if you're stuck with `-c "…"`:** every literal `"` and `` ` `` in
   the embedded source — code AND comments — must be backslash-escaped
   (`\"`, `` \` ``); for CJK prose comments, prefer corner brackets `「」` or
@@ -1253,6 +1260,9 @@ this list and describe defects you reach by asking a different question):
 - Does an injected message **come out with a passage missing**, stderr showing
   `command not found` and the exit code still 0? → an unquoted heredoc running
   the prose's markdown backticks as commands (#40).
+- Does Bash report **`cannot create temp file for here document`**, or does a hook
+  exit 0 with its warning missing in a read-only sandbox? →
+  [Pitfall 77](#77-bash-32-drops-hook-warnings-when-it-cannot-create-redirection-temp-files).
 - Does a "re-run when this file changes" scheduler **run its expensive check
   once and never again**? → `stat` without `-L` reading the symlink's mtime,
   not the file it points to (#41).
@@ -2209,6 +2219,9 @@ this list and describe defects you reach by asking a different question):
   ```
   An exit-code-only suite is structurally blind here — see the `says` rows in
   `scripts/test_hook.sh`, and the general statement of this gap in #14.
+  Quoted heredocs still require access to any temporary files the shell uses.
+  On write-denying hosts, use `printf` for literal warnings and a standalone
+  Python helper. See [Pitfall 77](#77-bash-32-drops-hook-warnings-when-it-cannot-create-redirection-temp-files).
 
 ---
 
@@ -3061,19 +3074,15 @@ this list and describe defects you reach by asking a different question):
   poisons everything after it; the error then surfaces at EOF or at a random
   later line. The same bytes at top level parse fine — identical body outside
   `$( )`, different verdict — which sends you hunting in the wrong place. The
-  fix is structural, not quote-whack-a-mole: **hoist the heredoc out of the
-  command substitution.** Read the program into a variable at top level (top-level
-  quoted heredocs are immune — verified against the failing bytes), then execute
-  it *through the environment*, not the command line:
+  fix on a host that supports heredoc redirection is to **hoist the heredoc out
+  of the command substitution.** Read the program into a variable at top level,
+  where the failing body parses, and pass it to Python:
   `IFS= read -rd '' PROG <<'EOF' … EOF || true`, then
-  `PROG="$PROG" python3 -c 'import os;exec(os.environ["PROG"])'` — env values are
-  never re-parsed by the shell, so `$`, backticks, and backslashes pass through
-  byte-exact. Do **not** reach for `python3 -c "$PROG"`: inside double quotes the
-  program text is re-expanded — a regex like `$((…))` in a comment becomes
-  arithmetic expansion and `$(…)` becomes command substitution, the same bug
-  class in a new costume (and a cousin of #9). Do not "fix" it by rebalancing
-  quotes in the comments either — the next comment re-breaks it; the hoisted
-  form makes the body permanently inert to the shell parser.
+  `PROG="$PROG" python3 -c 'import os;exec(os.environ["PROG"])'`.
+  `python3 -c "$PROG"` also passes the variable's contents literally, including
+  any `$()` or backticks. If the shell cannot write the temporary files the
+  heredoc needs, run a standalone Python helper and use `printf` for literal
+  warnings. See [Pitfall 77](#77-bash-32-drops-hook-warnings-when-it-cannot-create-redirection-temp-files).
 - **Real case (2026-10-03/04, a 61-hook guard fleet):** a routine commit edited
   four hook files whose Python bodies lived in `$(python3 - <<'EOF' …)` blocks.
   Comment edits left a stray backtick in one body and an escaped `\"` in another;

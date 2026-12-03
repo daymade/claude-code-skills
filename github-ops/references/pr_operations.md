@@ -522,9 +522,10 @@ Before a squash merge, follow the existing
 [reviewed-head and commit-message procedure](https://github.com/daymade/claude-code-skills/blob/main/github-review-pr/references/remediation_and_landing.md#merge-with-the-reviewed-head-guard).
 
 Before merging, observe the checks required by the task/repository at the exact
-candidate; use `gh pr checks NUMBER -R OWNER/REPO --watch` and inspect its exit
-status, then perform [fresh-base verification](#fresh-base-verification) and reread
-the exact PR head and mergeability. Read the repository's current merge-method
+candidate. Use `gh pr checks NUMBER -R OWNER/REPO --required --watch --interval 15`
+and inspect its exit status. See [real-time monitoring](workflow_operations.md#real-time-monitoring)
+to watch all checks. Perform [fresh-base verification](#fresh-base-verification)
+and reread the exact PR head and mergeability. Read the repository's current merge-method
 policy before choosing `--merge`, `--squash`, or `--rebase`; a locally clean
 three-way merge does not imply that GitHub permits merge commits. Repository-level
 `mergeCommitAllowed`, `squashMergeAllowed` and `rebaseMergeAllowed` values are not
@@ -579,7 +580,7 @@ the new head, and re-read `HEAD_SHA` before merging:
 
 ```bash
 gh pr update-branch NUMBER -R OWNER/REPO
-gh pr checks NUMBER -R OWNER/REPO --watch --interval 15
+gh pr checks NUMBER -R OWNER/REPO --required --watch --interval 15
 HEAD_SHA=$(gh pr view NUMBER -R OWNER/REPO --json headRefOid --jq .headRefOid)
 ```
 
@@ -655,13 +656,18 @@ can show `completed/success` in the Commit Checks API while the PR's
 `N of N required status checks are expected` unless the actor is on the ruleset's
 bypass list. See [GitHub's required-check event rules](https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/troubleshooting-required-status-checks#checks-from-some-workflow-jobs-are-not-evaluated).
 
-Keep the ruleset in force. Check `statusCheckRollup` on a freshly merged PR in
-the same repository for required `pull_request` checks that ran after the
-disruption. Once they reappear, push a clean new commit to the affected PR
-branch without force (for example, integrate the latest `origin/main` with
-`git merge origin/main` if it creates a commit and the branch allows merge
-commits). Wait for fresh required `pull_request` checks on the new head and
-merge through the normal protected path.
+Keep the ruleset in force. Inspect a recent PR in the same repository. An open
+PR can serve as the probe. Use the [Actions run query](workflow_operations.md#resolve-missing-checks-and-fork-approval)
+to find runs created after the disruption. Match the run's `head_sha` to the
+probe PR's head and its `event` to the required workflow's configured trigger
+(`pull_request` or an applicable `push`).
+
+Once that trigger is producing runs again, push a clean new commit to the
+affected PR branch without force. For example, integrate the latest
+`origin/main` if that creates a commit and the branch allows merge commits.
+Wait for the configured required checks on the affected PR's new head, then run
+the guarded [landing preflight](#landing-preflight) on that exact SHA before
+merging through the normal protected path.
 
 ### PR Lifecycle Management
 
