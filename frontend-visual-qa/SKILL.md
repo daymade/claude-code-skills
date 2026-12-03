@@ -496,6 +496,9 @@ affected routes with `visual_layout_audit.mjs` or the canonical harness and
 **open every cited screenshot**; an unopened screenshot or a clean
 `summary.json` cannot support “looks correct.”
 
+For public pages, run the [visual census assertions](references/silent-degradation-and-evidence.md#1h-public-page-visual-census-assertions)
+in the project's browser harness alongside the structural sweep.
+
 Run the probe regressions from a project that already provides Playwright:
 
 ```bash

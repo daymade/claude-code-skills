@@ -235,6 +235,35 @@ in the property name. Screenshot the element and compare against what the
 declaration claims. Or check computed layout directly:
 `getComputedStyle(el).display` on a container whose rule sets `align-content`.
 
+### 1h. Public-page visual census assertions
+
+Run these assertions in the project browser harness for each applicable public
+route and declared viewport after the page reaches its expected state.
+
+1. **Computed type hierarchy.** Measure `fontSize` and `fontWeight` with
+   `getComputedStyle` on a visible page `<h1>` and representative body `<p>`
+   in the same content area. Assert `h1FontSize > pFontSize` in CSS pixels
+   where the design calls for a larger title. Compare a visible `<h2>` with
+   body text when the design calls for a larger subheading. Record missing
+   comparison elements as untested. Tailwind CSS v4 Preflight makes headings
+   inherit size and weight. If `@tailwindcss/typography` is missing, a
+   `prose` wrapper can leave `<h1>`, `<h2>`, and `<p>` at the same
+   body size and weight, such as `16px / 400`, while the build, unit tests,
+   and HTTP 200 checks pass. [Preflight documentation](https://tailwindcss.com/docs/preflight#headings-are-unstyled),
+   [Typography plugin documentation](https://github.com/tailwindlabs/tailwindcss-typography#installation).
+2. **Document landmarks.** Assert that visible native `<header>`, `<main>`,
+   and `<footer>` elements expose the `banner`, `main`, and `contentinfo`
+   roles respectively. Match both tag and role to distinguish page landmarks
+   from styled `<section>` or `<div>` wrappers and article-level headers or
+   footers. [HTML landmark role mappings](https://www.w3.org/TR/html-aria/#docconformance).
+3. **Zero-item indexes.** Add public collection routes such as `/posts` or
+   `/blog` with zero published items to the route matrix even if the sitemap
+   omits them. In the settled zero-item state, assert zero rendered entries,
+   exactly one visible `<h1>`, a visible empty-state message, and a visible,
+   enabled link or action matching the planned recovery or navigation path.
+   Check that document horizontal overflow is at most 1 CSS px and inspect
+   the screenshot for clipped text or controls.
+
 ## Part 2 — Evidence a visual finding must carry
 
 A finding the reader cannot see is a finding they cannot act on. The rule:
