@@ -190,6 +190,11 @@ done
 [ "$resolved" -eq 1 ] || { echo "UNRESOLVED: timed out waiting for EXPECTED_40_CHAR_SHA" >&2; exit 1; }
 ```
 
+If PR events were dropped, green commit check runs from `workflow_dispatch`
+leave the required `pull_request` checks missing from `statusCheckRollup`. Follow
+[the PR recovery procedure](pr_operations.md#recovering-missing-pr-checks-after-a-github-incident)
+to verify merge readiness.
+
 For a PR with multiple workflows or required check contexts, do not rely on `gh run list --limit 1` (one completed workflow can hide another still-pending required check) or separate head-then-checks queries (head drift between calls can match the wrong commit). Fetch `headRefOid` and `statusCheckRollup` in one `gh pr view` call, list expected check names in `REQUIRED_JSON` to wait for those names to appear, and fail explicitly on drift, non-passing/canceled conclusions, or timeout. Name-only matching cannot verify the reporting app/source identity or prove branch-protection satisfaction, so treat this loop as a wait monitor and still run `scripts/checked_gh.py --landing-preflight` for authoritative commit-scoped merge readiness:
 
 ```bash

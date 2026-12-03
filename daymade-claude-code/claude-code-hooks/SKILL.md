@@ -373,7 +373,7 @@ a guard; use bounded deployment/liveness checks (rule 4; Pattern C in
 [references/hook_patterns.md](references/hook_patterns.md)).
 
 When the host registers a shared dispatcher, follow
-[consumer readback](references/hook_pitfalls.md#77-a-consolidated-dispatcher-hides-the-hook-target-from-top-level-settings).
+[consumer readback](references/hook_pitfalls.md#78-a-consolidated-dispatcher-hides-the-hook-target-from-top-level-settings).
 
 ### 4. Registration is per-profile — converge ALL profiles, release via a HUMAN gate
 

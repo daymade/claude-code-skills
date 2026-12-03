@@ -3707,7 +3707,23 @@ action, and a nonblocking fault must not be reported as a healthy no-match.
   does not establish pipeline safety. See also #35 for pipeline status and #63
   for testing the actual allowed/degraded paths.
 
-## 77. A consolidated dispatcher hides the hook target from top-level settings
+## 77. Bash 3.2 drops hook warnings when it cannot create redirection temp files
+
+- **Symptom:** a warning disappears in a read-only sandbox such as macOS
+  Seatbelt. Bash reports a redirection error on stderr, and a script without
+  `-e` can continue to `exit 0` with no warning output. With `-e`, an unguarded
+  failure exits early.
+- **Cause:** stock macOS `/bin/bash` (3.2.57) uses `sh-thd-*` files in a
+  system temporary directory such as `/tmp` for both `<<'EOF'` and `<<<`.
+  These redirections can fail even with a writable `$TMPDIR` when the
+  sandbox blocks the system temporary directory.
+- **Fix:** emit safety-critical messages with `printf` and pass data to child
+  programs via arguments or environment variables. Add a regression test
+  using `/bin/bash` in a write-denying sandbox with `$TMPDIR` unavailable.
+  Block the system temporary directory and assert the exact warning output
+  and intended exit status.
+
+## 78. A consolidated dispatcher hides the hook target from top-level settings
 
 - **Failure:** the host registers `policy-dispatcher.py` in `settings.json` or
   `~/.codex/hooks.json`. Searching those files for `hook-script.py` returns zero
