@@ -651,21 +651,25 @@ empty page as a pass. This readback is an executor step, not an atomic server lo
 
 During a GitHub Webhooks or Actions incident, a manual `workflow_dispatch` run
 can show `completed/success` in the Commit Checks API while the PR's
-`statusCheckRollup` is empty (zero checks). A repository ruleset enforcing
+`statusCheckRollup` is empty (zero checks), and self-hosted runner guards may
+reject non-default-branch `workflow_dispatch` runs outright. A repository ruleset enforcing
 `required_status_checks` can reject even `gh pr merge --admin` with
 `N of N required status checks are expected` unless the actor is on the ruleset's
 bypass list. See [GitHub's required-check event rules](https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/troubleshooting-required-status-checks#checks-from-some-workflow-jobs-are-not-evaluated).
 
 Keep the ruleset in force. Inspect a recent PR in the same repository. An open
 PR can serve as the probe. Use the [Actions run query](workflow_operations.md#resolve-missing-checks-and-fork-approval)
-to find runs created after the disruption. Match the run's `head_sha` to the
-probe PR's head and its `event` to the required workflow's configured trigger
-(`pull_request` or an applicable `push`).
+to find runs created after the disruption and gauge webhook lag from `created_at`.
+Match the run's `head_sha` to the probe PR's head and its `event` to the required
+workflow's configured trigger (`pull_request` or an applicable `push`).
 
-Once that trigger is producing runs again, push a clean new commit to the
-affected PR branch without force. For example, integrate the latest
-`origin/main` if that creates a commit and the branch allows merge commits.
-Wait for the configured required checks on the affected PR's new head, then run
+Once that trigger is producing runs again, re-trigger `pull_request` checks on the
+affected PR without force-pushing:
+
+- **Same-SHA reopen (preferred when the branch is already current with `origin/main` or an exact-head review should stay valid):** close and reopen the PR (`gh pr close NUMBER -R OWNER/REPO` followed by `gh pr reopen NUMBER -R OWNER/REPO`) when the required workflow listens to default `pull_request` events (`opened`, `synchronize`, `reopened`). Under a webhook backlog, a delayed `opened` run may appear shortly before the `reopened` event cancels and supersedes it via `concurrency.cancel-in-progress`; wait for the latest active run on that exact SHA rather than treating the canceled earlier run as a test failure.
+- **Fresh commit (when `reopened` is not in the workflow's `types` filter or base integration is needed):** push a clean new commit to the affected PR branch without force (for example, integrate the latest `origin/main` if that creates a commit and the branch allows merge commits).
+
+Wait for the configured required checks on the affected PR's exact head, then run
 the guarded [landing preflight](#landing-preflight) on that exact SHA before
 merging through the normal protected path.
 

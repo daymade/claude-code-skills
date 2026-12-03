@@ -447,7 +447,7 @@ Classify the observed run before taking action:
 
 | Observation | Next action |
 |---|---|
-| No matching run | Inspect event/path filters and the required workflow. Keep CI unrun or unknown until its actual cause is established. |
+| No matching run | Inspect event/path filters, required workflow triggers, and `created_at` lag on recent repository runs to distinguish a delayed or dropped `pull_request` webhook (`statusCheckRollup: []`) from a zero-step spending-limit block (`steps: 0` failed check runs). Keep CI unrun or unknown until its actual cause is established; do not treat missing runs as a budget block or fall back to feature-branch `workflow_dispatch` (which leaves `pull_request` required checks empty and may be rejected by default-branch runner guards). |
 | `action_required` | Inspect the run/UI for a fork-contributor approval requirement. A different approval cause needs its own procedure. |
 | Queued or in progress | Observe the existing run; do not approve or rerun it to create another attempt. |
 | Failed or never started | Inspect jobs, steps and annotations. Distinguish a test failure from installation, budget or runner admission failures. |
