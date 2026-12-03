@@ -3655,6 +3655,21 @@ Glue logos, avatars, or stickers onto moving objects in a video clip so they fol
 
 ---
 
+### **data-analysis-discipline** - Analytical and Statistical Judgment Layer
+
+> **Install**: `claude plugin install data-analysis-discipline@daymade-skills`
+
+The upstream judgment layer that runs *before* drawing charts or writing diagnosis reports: anchors analysis to real business outcomes (stopping proxy-metric drift), archives raw exports when authorized and establishes available baseline layers (marking unavailable layers explicitly), guards six common statistical and causal traps (right-censoring, time-pulse concentration, scale confounding and non-circular stratification, denominator/unknown accounting, primary-source artifact inspection with counterexamples, and causal-ladder honesty), and ends with falsifiable decision contracts and explicit open unknowns.
+
+**Key features:**
+- Four stages (business anchor → archival & full-population baseline → six analytical/causal trap checks → decision cards & conditional handoffs) with a compact 7-item pre-delivery gate
+- Worked synthetic counterexamples for right-censoring, replay-inflated derived buckets, unrecorded-vs-negative denominators, and positive/counterexample artifact falsification
+- Clean separation from downstream siblings: defers visual encoding to `data-visualization-discipline` and HTML report delivery to `report-with-html`
+
+- [`data-analysis-discipline`](./data-analysis-discipline/SKILL.md) — full instructions and worked trap reference.
+
+---
+
 ### **data-visualization-discipline** - Judgment Layer for Charts and Dashboards
 
 > **Install**: `claude plugin install data-visualization-discipline@daymade-skills`
