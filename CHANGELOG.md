@@ -7,6 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **frontend-visual-qa** (v1.22.20 → v1.22.21). Bind parallel responses to the active view and verify that browser handoffs preserve the selected media and produce a native download.
 - **kimi-use** (v1.8.8 → v1.8.9). Use host-specific tool discovery and clarify the legacy MCP command and desktop readback.
 - **kimi-use** (v1.8.7 → v1.8.8). Diagnose desktop timeouts after tool discovery and verify scoped mailbox cleanup in the original client.
 - **frontend-visual-qa** (v1.22.19 → v1.22.20). Add a double-blind visual critique stop gate and four checks for active indicators, clipped specimens, CJK typography, and responsive DOM duplication.
