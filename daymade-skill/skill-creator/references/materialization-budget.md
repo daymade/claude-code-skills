@@ -120,10 +120,13 @@ operations retain the entry's or owner's error behavior.
 
 The summary projects recorded state and byte limits, the full receipt's path, the
 latest recorded run state/return code when present, and the pre-finish outcome.
+After `prepare`, `arm_paths` maps each arm to its absolute `<root>/arms/<arm>`
+directory. `skill_dirs` lists the absolute directories containing exported
+`SKILL.md` files.
 It also projects the selected `capacity_policy` and `capacity` observations when
 recorded, without echoing the configuration path.
-The complete receipt remains in `root/.materialization.json`; inputs, child argv,
-path inventories and cleanup lists are not echoed in summary mode. Child stdout
+Read `root/.materialization.json` for the complete input and cleanup inventories
+and child argv. Child stdout
 and stderr remain in `artifacts/run-NNNN/` logs. The original `creator.py materialize`
 entry and direct `scripts/materialize.py` invocation still return full JSON by
 default; callers can select `--summary` explicitly there. The Python API is
@@ -168,8 +171,12 @@ python3 scripts/creator.py materialize_agent finish \
 printf 'run exit: %s\n' "$materialization_exit"
 ```
 
-Expected: preparation reports `prepared`; run reports `run_succeeded` with child
-return code 0; `artifacts/run-0001/stdout.log` contains `True`. Finish reports
+Expect preparation to report `prepared` and list
+`<root>/arms/old_skill/daymade-skill/skill-creator` in `skill_dirs`. When preparing
+a complete baseline bundle, pass that `SKILL.md` directory to
+`audit_skill_regression compare --before`. The receipt's `inputs` key inventories
+files copied under `arms/`. Expect the run to report `run_succeeded` with child
+return code 0 and `artifacts/run-0001/stdout.log` to contain `True`. Finish reports
 `finished` and retains the log files. Read `task/.materialization.json`
 independently for the persisted outcome and removed/retained paths. Process exit 0
 does not establish business acceptance; inspect the

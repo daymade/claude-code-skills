@@ -61,6 +61,31 @@ class MaterializeTests(unittest.TestCase):
         return subprocess.run([sys.executable, str(Path(m.__file__).resolve()), *args],
                               cwd=self.base, env=self.env, capture_output=True)
 
+    def test_prepare_summary_lists_arm_paths_and_exact_nested_skill_directories(self):
+        skill_file = self.repo / "selected" / "nested skill" / "SKILL.md"
+        skill_file.parent.mkdir()
+        skill_file.write_text("# Fixture Skill\n")
+        manifest = self.base / "manifest.json"
+        manifest.write_text(json.dumps({**self.manifest, "source_ref": self.commit()}))
+        args = ("prepare", "--manifest", str(manifest), "--summary")
+
+        result = self.cli(*args, "--root", str(self.root))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        summary = json.loads(result.stdout)
+        expected_arms = {arm: self.root / "arms" / arm for arm in self.manifest["arms"]}
+        self.assertEqual(summary["arm_paths"], {arm: str(path) for arm, path in expected_arms.items()})
+        self.assertEqual(summary["skill_dirs"], [str(path / "selected" / "nested skill")
+                                                 for path in expected_arms.values()])
+        for directory in summary["skill_dirs"]:
+            self.assertEqual((Path(directory) / "SKILL.md").read_text(), skill_file.read_text())
+        self.assertNotIn("inputs", summary)
+
+        missing = self.cli(*args, "--root", str(self.base / "rejected"),
+                           "--capacity-config", str(self.base / "missing.json"))
+        self.assertEqual(missing.returncode, 2, missing.stderr)
+        self.assertEqual(missing.stdout, b"")
+        self.assertEqual(json.loads(missing.stderr)["state"], "invalid_manifest")
+
     def test_cli_summary_preserves_complete_receipt_logs_and_lifecycle_outcomes(self):
         manifest = self.base / "manifest.json"
         manifest.write_text(json.dumps({**self.manifest, "max_total_bytes": 8 * 1024 * 1024}))
@@ -70,6 +95,7 @@ class MaterializeTests(unittest.TestCase):
         self.assertEqual(summary["state"], "prepared")
         self.assertEqual(Path(summary["receipt_path"]), self.root / m.STATE)
         self.assertNotIn("last_run", summary)
+        self.assertEqual(summary["skill_dirs"], [])
         self.assertEqual(len(self.read()["inputs"]), 2)
 
         # Match a real receipt's growth in path inventories without copying its values.

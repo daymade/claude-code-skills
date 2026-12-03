@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 
+from scripts import materialize
 from scripts.audit_skill_regression import (
     _reachable_runtime_files,
     archive_baseline_snapshot,
@@ -1431,6 +1432,178 @@ def _git_repo_with_commit(root: Path) -> str:
     subprocess.run(["git", "-C", str(root), "symbolic-ref", "HEAD", "refs/heads/master"], check=True)
     subprocess.run(["git", "-C", str(root), "update-ref", "refs/heads/master", commit], check=True)
     return commit
+
+
+def test_compare_materialized_arm_hint_preserves_path_validation(tmp_path, capsys):
+    repo = tmp_path.resolve() / "source"
+    relative_skill = Path("skills/fixture skill")
+    old_instruction = "- Verify the signed-in branch."
+    skill = _make_skill(repo / relative_skill, old_instruction)
+    commit = _git_repo_with_commit(repo)
+    root = tmp_path.resolve() / "task"
+    materialize.prepare({
+        "source_repo": str(repo), "source_ref": commit, "paths": [str(relative_skill)],
+        "arms": ["old", "other"], "max_total_bytes": 1024 * 1024,
+        "minimum_free_bytes": 1, "owner": "audit-fixture",
+    }, root)
+    _make_skill(skill, f"{old_instruction}\n- Record the result.")
+    before = root / "arms/old" / relative_skill
+    output = tmp_path / "review.json"
+    compare = ["compare", "--output", str(output), "--baseline-origin", f"git-ref:{commit}"]
+
+    for label, bad_path, suggested_dir in (
+        ("before", root / "inputs/old" / relative_skill, before),
+        ("after", root / "inputs/old" / relative_skill, before),
+        ("before", root / "old" / relative_skill, None),
+        ("before", root / relative_skill, None),  # same skill in two arms
+        ("before", root / "inputs/old/absent", None),
+    ):
+        paths = {"before": before, "after": skill, label: bad_path}
+        assert main([*compare, "--before", str(paths["before"]), "--after", str(paths["after"])]) == 2
+        captured = capsys.readouterr()
+        expected = f"Regression audit error: {label} skill directory must contain SKILL.md: {bad_path}\n"
+        if suggested_dir is not None:
+            expected += f"Hint: use --{label} with the materialized skill directory: {suggested_dir}\n"
+        assert captured.err == expected
+        assert captured.out == ""
+        assert not output.exists()
+
+    assert main([*compare, "--before", str(before), "--after", str(skill)]) == 0
+    assert capsys.readouterr().err == ""
+    review = json.loads(output.read_text())
+    assert review["summary"]["candidates"] == 0
+    assert review["before"]["provenance"]["origin"] == f"git-ref:{commit}"
+
+
+def _assert_materialized_path_error(tmp_path, capsys, requested, hint=None):
+    after = _make_skill(tmp_path / "edited", "- Record the result.")
+    report = tmp_path / "review.json"
+    assert main([
+        "compare", "--before", str(requested), "--after", str(after),
+        "--output", str(report), "--baseline-origin", "pre-edit-snapshot",
+    ]) == 2
+    captured = capsys.readouterr()
+    expected = f"Regression audit error: before skill directory must contain SKILL.md: {requested.resolve()}\n"
+    if hint is not None:
+        expected += f"Hint: use --before with the materialized skill directory: {hint.resolve()}\n"
+    assert captured.err == expected
+    assert captured.out == ""
+    assert not report.exists()
+
+
+@pytest.mark.parametrize("requested, exported, receipt, expect_hint", [
+    ("inputs/old/my-skill", "arms/old/my-skill", False, False),
+    ("arms/old/src/inputs/my-skill", "arms/old/src/arms/my-skill", True, False),
+    ("inputs/old/inputs/my-skill", "arms/old/inputs/my-skill", True, True),
+    ("inputs/inputs/my-skill", "arms/old/inputs/my-skill", True, True),
+    ("inputs/my-skill", "arms/old/my-skill", True, True),
+    ("my-skill", "arms/old/my-skill", True, True),
+    ("inputs", "arms/old/my-skill", True, False),
+])
+def test_compare_only_matches_layout_relative_to_receipt(tmp_path, capsys, requested, exported,
+                                                        receipt, expect_hint):
+    root = tmp_path / "task"
+    skill = _make_skill(root / exported, "- Verify the result.")
+    if receipt:
+        (root / materialize.STATE).touch()
+    _assert_materialized_path_error(tmp_path, capsys, root / requested, skill if expect_hint else None)
+
+
+@pytest.mark.parametrize("linked", ["arms", "arms/old", "arms/old/src", "arms/old/src/my-skill",
+                                    "arms/old/src/my-skill/SKILL.md"])
+def test_compare_ignores_symlinks_anywhere_in_arm_candidate(tmp_path, capsys, linked):
+    root = tmp_path / "task"
+    exported = Path("arms/old/src/my-skill/SKILL.md")
+    link = root / linked
+    link.parent.mkdir(parents=True)
+    (root / materialize.STATE).touch()
+    outside = tmp_path / "outside"
+    if Path(linked) == exported:
+        _make_skill(outside, "- Verify the result.")
+        link.symlink_to(outside / "SKILL.md")
+    else:
+        _make_skill(outside / exported.relative_to(linked).parent, "- Verify the result.")
+        link.symlink_to(outside, target_is_directory=True)
+
+    for requested in ("inputs/old/src/my-skill", "inputs/src/my-skill", "src/my-skill"):
+        _assert_materialized_path_error(tmp_path, capsys, root / requested)
+
+
+def test_compare_keeps_lexical_arm_boundary_when_requested_path_follows_symlink(tmp_path, capsys):
+    root = tmp_path / "task"
+    arm = root / "arms/old"
+    arm.mkdir(parents=True)
+    (root / materialize.STATE).touch()
+    outside = tmp_path / "other-task"
+    _make_skill(outside / "arms/old/my-skill", "- Verify the result.")
+    (outside / materialize.STATE).touch()
+    (outside / "inputs").mkdir()
+    (arm / "alias").symlink_to(outside / "inputs", target_is_directory=True)
+
+    _assert_materialized_path_error(tmp_path, capsys, arm / "alias/my-skill")
+
+
+@pytest.mark.parametrize("linked_source", [False, True], ids=["nested-receipt", "linked-receipt"])
+@pytest.mark.parametrize("via_alias", [False, True], ids=["arm-path", "arm-alias"])
+def test_compare_enclosing_arm_boundary_overrides_inner_receipt(tmp_path, capsys, linked_source, via_alias):
+    outer = tmp_path / "task"
+    arm = outer / "arms/old"
+    arm.mkdir(parents=True)
+    (outer / materialize.STATE).touch()
+    source = arm / "src"
+    if linked_source:
+        nested = tmp_path / "outside/task"
+        _make_skill(nested / "arms/old/my-skill", "- Verify the result.")
+        source.symlink_to(nested, target_is_directory=True)
+    else:
+        nested = source
+        _make_skill(nested / "arms/my-skill", "- Verify the result.")
+    (nested / materialize.STATE).touch()
+
+    # An alias to the arm hides the outer receipt from the lexical parents.
+    if via_alias:
+        alias = tmp_path / "arm-alias"
+        alias.symlink_to(arm, target_is_directory=True)
+        arm = alias
+    _assert_materialized_path_error(tmp_path, capsys, arm / "src/inputs/my-skill")
+
+
+@pytest.mark.parametrize("outside_receipt", [False, True], ids=["no-outside-receipt", "outside-receipt"])
+def test_compare_suppresses_hint_for_parent_traversal_across_symlink(tmp_path, capsys, outside_receipt):
+    task = tmp_path / "task"
+    arm = task / "arms/old"
+    _make_skill(arm / "my-skill", "- Verify the result.")
+    (task / materialize.STATE).touch()
+    outside = tmp_path / "outside/task"
+    target = outside / "x/y/z"
+    target.mkdir(parents=True)
+    _make_skill(outside / "arms/old/my-skill", "- Verify the result.")
+    if outside_receipt:
+        (outside / materialize.STATE).touch()
+    (arm / "src").symlink_to(target, target_is_directory=True)
+
+    requested = arm / "src/../../../inputs/old/my-skill"
+    assert requested.resolve() == (outside / "inputs/old/my-skill").resolve()
+    _assert_materialized_path_error(tmp_path, capsys, requested)
+
+
+def test_compare_hints_for_plain_relative_path(tmp_path, capsys, monkeypatch):
+    root = tmp_path / "task"
+    skill = _make_skill(root / "arms/old/my-skill", "- Verify the result.")
+    (root / materialize.STATE).touch()
+    monkeypatch.chdir(root)
+
+    _assert_materialized_path_error(tmp_path, capsys, Path("inputs/old/my-skill"), skill)
+
+
+def test_compare_accepts_noncanonical_prefix_above_materialization_root(tmp_path, capsys):
+    root = tmp_path / "physical/task"
+    skill = _make_skill(root / "arms/old/my-skill", "- Verify the result.")
+    (root / materialize.STATE).touch()
+    alias = tmp_path / "alias"
+    alias.symlink_to(root.parent, target_is_directory=True)
+
+    _assert_materialized_path_error(tmp_path, capsys, alias / "task/inputs/old/my-skill", skill)
 
 
 @pytest.mark.skipif(os.name != "posix", reason="POSIX tar permission contract")

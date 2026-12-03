@@ -36,9 +36,8 @@ not authorize history access, new capabilities, agent fan-out or publication.
    update path. Keep distinct permission or lifecycle boundaries distinct.
 3. Establish canonical source ownership before writing; see
    [Edit Skills at Source Location](#critical-edit-skills-at-source-location).
-   For an existing skill, freeze its complete bundle and inventory its jobs,
-   interfaces, failure/recovery cases and variants before the first edit; see
-   [Step 4](#step-4-edit-the-skill).
+   For an existing skill, bind the original bundle and select the preservation
+   path before the first edit in [Step 4](#step-4-edit-the-skill).
 4. List the proposed changes, then select the lowest verification tier that can
    falsify them. Keep evaluation authorization separate from risk classification.
    Record the tier, reason and default evidence in the existing plan/TodoList when
@@ -183,9 +182,8 @@ for locked dependencies or clean caches as part of ordinary skill work.
 ## Step 4: Edit the Skill
 
 For an existing skill, read [existing-skill migration](references/existing-skill-migration.md)
-before the first edit. Freeze the entire auditable old bundle from a full immutable
-ref or provenance-bearing snapshot; preserve its inclusion policy using
-[snapshot archives](references/source-snapshot-archives.md).
+before the first edit. Apply its [migration gate](references/existing-skill-migration.md#existing-skill-migration-gate)
+to choose direct immutable-ref diff or full audit.
 
 Classify representation changes separately from retirement, narrowing, redesign,
 factual repair and lossy summarization. Compression permits relocation/deduplication,
@@ -193,9 +191,11 @@ not silent behavior removal. Preserve each old scenario's trigger, decision inpu
 supported action, stop/confirmation, recovery boundary and verification path.
 Retirement or changed boundaries require traceable authorization.
 
+For a full audit, freeze the entire auditable old bundle from a full immutable
+ref or provenance-bearing snapshot and preserve its [inclusion policy](references/source-snapshot-archives.md).
 Run compare → classify → verify. Review every unmatched old unit with the owning
-current file, locatable evidence and semantic reason; surviving only in tests,
-evals or an unreachable reference is a gap. Regenerate stale reviews after edits.
+current file, locatable evidence and semantic reason. Treat survival only in tests,
+evals or an unreachable reference as a gap. Regenerate stale reviews after edits.
 Inspect changed prose pointers, sibling references and every affected routing
 surface in `SKILL.md` with the migration guide's validation and
 reference/self-application checks; text survival or a link from one unrelated
