@@ -541,8 +541,8 @@ reuse or overlapping PR checks,
 enter [github-ops' CI demand workflow](github-ops/references/ci-demand-and-notifications.md).
 For missing PR checks or fork runs awaiting approval, follow
 [the run-state diagnosis](github-ops/references/workflow_operations.md#resolve-missing-checks-and-fork-approval).
-For a check queued on a self-hosted runner, follow
-[runner recovery and original-run verification](github-ops/references/workflow_operations.md#monitoring-runs).
+For self-hosted CI, see [queued jobs](github-ops/references/workflow_operations.md#monitoring-runs)
+and [failed steps](github-ops/references/workflow_operations.md#triaging-shared-self-hosted-runner-contention-and-transport-resets).
 For zero-step spending-limit or billing blocks before an authorized bypass merge, follow
 [pre-merge local CI equivalence](github-ops/references/workflow_operations.md#pre-merge-local-ci-equivalence-for-zero-step-budget-blocks).
 For self-hosted routing, resource limits, checkout-dependent cache resolution or cache persistence, follow its
