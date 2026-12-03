@@ -335,9 +335,12 @@ For an existing hook's usefulness, repeated work, verdict reuse or latency, foll
 [effect and cost audit](daymade-claude-code/claude-code-hooks/references/effect-and-cost-audit.md).
 For shared selection, source refresh, deadlines, status or rollback changes, load
 the Skill's [lifecycle regression template](daymade-claude-code/claude-code-hooks/references/shared-engine-lifecycle.md).
-For hook model-context delivery claims or ordinary-interface notification visibility, use
-[hook_pitfalls.md #66](daymade-claude-code/claude-code-hooks/references/hook_pitfalls.md);
-for current-version/partial-structure SQLite upgrades, use that file's #59.
+For native user-message delivery and effect, use
+[reminder auditing](daymade-claude-code/claude-code-hooks/references/effect-and-cost-audit.md#audit-a-reminders-delivery-and-effect).
+For hook-injected context or ordinary-interface notification visibility, use
+[notification visibility](daymade-claude-code/claude-code-hooks/references/hook_pitfalls.md#66-hook-emission-and-model-context-records-do-not-prove-that-a-notification-is-visible-in-the-ordinary-interface).
+For current-version/partial-structure SQLite upgrades, use
+[schema migration checks](daymade-claude-code/claude-code-hooks/references/hook_pitfalls.md#59-adding-a-column-without-bumping-the-schema-version-makes-the-migration-never-run--and-every-writer-fails-open-at-once).
 Before accepting persisted evidence that releases a hook block, read
 [release-evidence failure handling](daymade-claude-code/claude-code-hooks/references/hook_pitfalls.md#68-invalid-release-evidence-can-escape-into-an-outer-fail-open-handler).
 For Git inspections whose stdout must not hide a nonzero exit, or dispatcher-owned
@@ -725,7 +728,8 @@ For CLI/hook manifest selection or continuation in an already-running host, read
 For failures while completing a retrieval, enter
 [receipt completion and freshness](daymade-claude-code/prior-work-retrieval/SKILL.md#5-complete-the-reuse-receipt).
 
-For an existing hook integration or a blocked read-only discovery command, use its
+For an existing hook integration, a reminder that mistakenly arms retrieval, or
+a blocked read-only discovery command, use its
 [companion-hook procedure](daymade-claude-code/prior-work-retrieval/SKILL.md#companion-hooks)
 and [discovery boundaries](daymade-claude-code/prior-work-retrieval/SKILL.md#boundaries).
 For a stale required-source receipt, check the
