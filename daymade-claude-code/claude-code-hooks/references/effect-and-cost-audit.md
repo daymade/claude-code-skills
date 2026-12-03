@@ -51,6 +51,30 @@ invocation boundaries and both rule results. Duplicate selection is a
 configuration candidate; equivalent predicates are a source overlap candidate.
 Neither alone proves that a real call was blocked twice.
 
+## Audit a reminder's delivery and effect
+
+Record the expected role, channel and turn before inspecting the task window.
+For a reminder meant to behave like a message typed by the user, look for the
+exact text as a native user message in the same active turn at the receiving
+side. Keep trigger, emission, transport acknowledgment, native delivery and
+the next task action separate. Bind each receiving record to one event using
+the host session, turn and event anchor. If repeated text cannot be uniquely
+matched to an event, leave that delivery unverified.
+
+Judge the next action against a task criterion defined before reading the
+result, such as whether the agent resumed the outstanding delivery. Use a
+comparable task window without the reminder before attributing an improvement.
+When equivalence to a manually sent message is the question, include a
+manually sent control. With delivery evidence alone, behavioral effect remains
+unknown.
+
+For an output guard that blocks before the command emits, account for the
+blocked attempt and its recovery together. Include extra calls, end-to-end
+latency and the diagnostics and recovered output that reached the model.
+Use recorded model input usage for token claims. Selected file bytes rejected
+before output describe the guard's limit. If usage is unavailable, report
+observed bytes and calls in their own units.
+
 ## Triage repeated inspection failures
 
 When the same rule again blocks because its inspection could not finish, start

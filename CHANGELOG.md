@@ -7,6 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **claude-code-hooks**, **prior-work-retrieval** (`daymade-claude-code` v5.3.35 → v5.3.36). Document native reminder delivery, outcome and cost checks, and exact matching of automatic prompts by the owning retrieval adapter.
 - **audio-router** (`daymade-audio` v1.65.17 → v1.65.18). Route rushed Mandarin voiceover openings to source-bound speech-rate measurement and map findings back to the export for listening.
 - **github-ops** (v1.20.15 → v1.20.16). Distinguish delayed or dropped `pull_request` webhooks (`statusCheckRollup: []`) from zero-step billing blocks, warn against feature-branch `workflow_dispatch` runner-guard rejections, and document same-SHA PR close/reopen recovery under `concurrency.cancel-in-progress`.
 - **skill-creator** (`daymade-skill` v1.84.19 → v1.84.20). Point suite and methodology guidance to the migration gate for narrow edits and full preservation audits.
