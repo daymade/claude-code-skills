@@ -4,7 +4,7 @@
 
 ## Claude Code：computer-use MCP（截图 + 坐标）
 
-**工具是 deferred 的，先加载：**
+若本会话的 computer-use MCP 工具需要延迟加载，使用宿主支持的发现入口。以下是已实测的 Claude Code 调用形态，实际工具名以当次目录为准：
 
 ```
 ToolSearch(query="computer-use", max_results=30)   →  mcp__computer-use__* 进入工具列表
@@ -33,7 +33,7 @@ mcp__computer-use__computer_batch(...)   # 一次调用打包多步（click+wait
 要点：
 
 - **坐标系**：click/type 的坐标相对于**最近一次全屏 screenshot**。每次全屏截图后基准刷新；窗口若移动/滚动，先重新截图再点。**`zoom` 只产出一张放大图、不切换坐标基准**——在放大图里看到的位置要换算回全屏坐标（region 原点偏移）再点；没把握换算就重新全屏截图直接在新图上量。
-- **type 之后、Return 之前，截图（或 batch 尾部挂 screenshot）确认三样：输入框文本、当前模式、模型选择器。** 实测踩过两种不同的静默失败，只确认文本抓不住第二种：①页面切换后按旧坐标 type，字全打进了空气——**不报错**；②新建任务时点错入口，app 跳到 Chat、模型掉成「快速 进阶」、项目选项回到「选择项目」，而查询全文已经打好在输入框里——差一个回车就发出一条**结论无效**的插件查询（Chat/快速模型下的否定证词一律作废，见下方模式与模型限制）。「选择项目」本身不是失败判据：当前 Work 可选「不使用文件夹」；要同时核对模式与模型。模型选择器字小，用 `zoom` 放大看，别在全屏图里眯眼认。
+- **type 之后、Return 之前，用截图或 batch 尾部的 screenshot 核对输入框文本、当前模式和模型。** 页面切换后按旧坐标输入，文字可能未投递。点错新建入口时，查询全文也可能出现在 Chat 的「快速 进阶」模式。当前 Work 可选「不使用文件夹」。按实际模式和模型判断是否可以发送，选择器字小时用 `zoom` 核对。
 - **多显示器**：`open_application` 之后第一次 `screenshot` 可能拍在另一台显示器上（返回里会列出所有显示器及 id/label）——按返回文本的提示用 `switch_display` 切到 Kimi 窗口所在那台，否则你点的是另一块屏的空气。（诚实边界：实测那次截图恰好落在正确的屏，`switch_display` 本身未被真实调用过，参数形态以工具 schema 为准。）
 - **权限分层**（来自 computer-use 注入的工具文档，非实测推断）：浏览器类 app 是 read 层（不给点）、终端/IDE 是 click 层（不给打字）、其余是 full 层。Kimi.app 实测经 `list_granted_applications` 返回确认为 full 层（可 click + type）。目标 app 点不动时，先怀疑它在限制层，不是坐标错了。
 
@@ -86,7 +86,7 @@ type_text / press_key                    # 逐键输入与组合键（用法与�
 
 ## 授权：排他锁与 provider 前提
 
-**provider 前提（2026-08-18 实测钉死，Claude Code 侧）**：computer-use 的可用性跟随当前 provider——会话切到 Kimi(k3) provider 段时，harness **显式移除** computer-use 与 claude-in-chrome（transcript 里 `mcp_instructions_delta removedNames` 有记录）；切回 Anthropic provider 段，工具重新注入，实测全部 57 次真实调用都跑在 Anthropic 模型下。**所以 ToolSearch 搜不到 computer-use 时，先看自己当前跑在哪个 provider**——k3 段结构性没有这套工具，不是没加载。
+按当前会话的工具目录、发现结果和宿主权限判定可用性。2026-08-18 的 Claude Code 实测中，切到 Kimi(k3) 时宿主记录了工具移除，切回 Anthropic 时重新加载。当前会话以实际宿主回执为准。首选通道确认不可用时，按当前宿主的回退规则检查可用通道，沿[通用桌面操作法](kimi-cu-desktop-automation.md)核对目标、权限和读回。明确拒绝按下方授权处理。
 
 **computer-use 授权是同机排他锁（2026-08-18 实测）：**
 

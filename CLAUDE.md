@@ -541,8 +541,8 @@ reuse or overlapping PR checks,
 enter [github-ops' CI demand workflow](github-ops/references/ci-demand-and-notifications.md).
 For missing PR checks or fork runs awaiting approval, follow
 [the run-state diagnosis](github-ops/references/workflow_operations.md#resolve-missing-checks-and-fork-approval).
-For a check queued on a self-hosted runner, follow
-[runner recovery and original-run verification](github-ops/references/workflow_operations.md#monitoring-runs).
+For self-hosted CI, see [queued jobs](github-ops/references/workflow_operations.md#monitoring-runs)
+and [failed steps](github-ops/references/workflow_operations.md#triaging-shared-self-hosted-runner-contention-and-transport-resets).
 For zero-step spending-limit or billing blocks before an authorized bypass merge, follow
 [pre-merge local CI equivalence](github-ops/references/workflow_operations.md#pre-merge-local-ci-equivalence-for-zero-step-budget-blocks).
 For self-hosted routing, resource limits, checkout-dependent cache resolution or cache persistence, follow its
@@ -1239,7 +1239,7 @@ If it fires, fix the issue — do NOT use `--no-verify` to bypass.
 - Move detailed documentation to `references/` files
 - Avoid duplication between SKILL.md and references
 - Keep `tunnel-doctor` environment-neutral: it may teach discovery and presence checks, but exact private node labels, billing identities, endpoints, credentials, and current chain state remain in the owning private configuration/Skill and must not be copied into this public repository.
-- For kimi-cu desktop input or recovery, enter [desktop automation](kimi-use/references/kimi-cu-desktop-automation.md); for Kimi.app mode and driver setup, enter [driving Kimi.app](kimi-use/references/driving-kimi-app.md). Network-path diagnosis remains with [tunnel-doctor](tunnel-doctor/SKILL.md).
+- For kimi-cu desktop input and recovery, enter [desktop automation](kimi-use/references/kimi-cu-desktop-automation.md). For discovery that succeeds but actual desktop reads fail, enter [window and AX recovery](kimi-use/references/kimi-cu-desktop-automation.md#窗口与-ax-树恢复). For mailbox operations, enter [scoped cleanup and readback](kimi-use/references/kimi-cu-desktop-automation.md#批量清理邮件). For Kimi.app mode and driver setup, enter [driving Kimi.app](kimi-use/references/driving-kimi-app.md). Network-path diagnosis remains with [tunnel-doctor](tunnel-doctor/SKILL.md).
 - Scripts must be executable with proper shebangs
 - All bundled resources must be referenced in SKILL.md
 
