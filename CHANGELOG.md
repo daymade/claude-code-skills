@@ -7,6 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **prior-work-retrieval** (`daymade-claude-code` v5.3.34 → v5.3.35). Document letter-leading headless orchestrator envelope headers in `SKILL.md` with a pointer to `NON_USER_PROMPT` in `scripts/prior_work_hook.py`, and sync `CLAUDE.md` routing entries for consolidated hook dispatcher readback (`hook_pitfalls.md` #78), `local-codex` headless `-c` overrides vs safe direct `~/.codex/` config reads, and public sanitization checklist coverage of Git branch, commit, and PR metadata.
 - **github-ops** (v1.20.14 → v1.20.15). Verify workflow triggers and head SHAs during PR check recovery and watch required checks before landing.
 - **claude-code-hooks** (`daymade-claude-code` v5.3.33 → v5.3.34). Document heredoc temp-file requirements, correct the Bash quoting guidance, and link missing warnings to Pitfall 77.
 

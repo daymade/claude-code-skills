@@ -359,10 +359,13 @@ without replacing unrelated hooks:
 - `UserPromptSubmit` creates a prompt-scoped requirement only for an explicit
   prior-work/reuse/history signal and injects the Skill route. The filters keep
   that signal from firing on things the user did not ask for:
-  - **Not the user speaking.** Internal templates (`You are a/an …`,
-    `# Overview`), harness envelopes (`<agent-message …>`,
-    `<task-notification …>`, `<system-reminder …>`) and pasted transcript lines
-    (`⏺ …`) all reach this handler as prompts. They never arm a requirement.
+  - **Not the user speaking.** Exclude internal templates (`You are a/an …`,
+    `# Overview`), XML harness envelopes (`<agent-message …>`,
+    `<task-notification …>`, `<system-reminder …>`), pasted transcript lines
+    (`⏺ …`), and headless orchestrator envelopes whose first nonblank line matches
+    `[<PREFIX>-ORCHESTRATOR EXECUTOR CONTRACT]` or
+    `[<PREFIX>-ORCHESTRATOR REVIEW FEEDBACK / FOLLOW-UP | run=… worker=…]`.
+    Start `<PREFIX>` with a letter. See [`NON_USER_PROMPT`](scripts/prior_work_hook.py) for exact matching.
   - **The executor cannot satisfy a gate.** A prompt that forbids reading
     skills or running the shell has removed the capabilities completing a
     receipt needs; gating it blocks work with no path to unblock. A prompt that
