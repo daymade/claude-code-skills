@@ -220,6 +220,7 @@ throughput investigations, use [debugging-network-issues](debugging-network-issu
 For Tailscale online/DERP with ordinary SSH/TCP timeout, use
 [DERP userspace recovery](tunnel-doctor/SKILL.md#step-2b-1-tailscale-onlinederp-but-ordinary-ssh-tcp-times-out);
 its Step 6 DERP-userspace acceptance branch is the authority for that recovery.
+For a self-hosted checkout stall, use [GitHub Actions route diagnosis](tunnel-doctor/SKILL.md#github-api-and-actions-under-tun).
 For a container healthcheck or internal RPC failure while the host probe succeeds,
 use tunnel-doctor's [container consumer path](tunnel-doctor/SKILL.md#2g-4-deploy-scripts-and-container-healthchecks-probe-localhost-through-proxy).
 For named Peer Relay trials or network speed claims, use
