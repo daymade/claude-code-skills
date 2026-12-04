@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **claude-switch-models-setup** (`daymade-claude-code` v5.3.38 → v5.3.39). Route pinned launcher upgrades to the pin-update procedure and bind candidate previews to the deployed source repositories.
+
 - **claude-switch-models-setup** (`daymade-claude-code` v5.3.37 → v5.3.38). Preview source synchronization with the candidate helper before switching the active pin, then verify that the normal profile launcher reaches Claude Code.
 
 - **transcript-fixer** (`daymade-audio` v1.65.21 → v1.65.22). Correct the over-strong finalize claims that the promote guard reliably preserves manual edits: the guard is an mtime comparison, not a content check, and the confirming Stage 1 rerun now requires the snapshot/readback protocol from the native sequence step 9.

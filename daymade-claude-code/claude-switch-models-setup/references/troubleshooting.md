@@ -394,24 +394,18 @@ layouts as a version repair.
 3. Read back that profile's installed plugin record and its new cache directory.
    Before repointing the live helpers, invoke the candidate
    `scripts/sync-local-skill-sources.py` directly in its default dry-run mode.
-   Use the same activation manifest and Claude, agents, and legacy Codex roots
-   as the deployed invocation. Review its exit status and target conflicts.
+   Use the deployed invocation's source repositories, activation manifest, and
+   Claude, agents, and legacy Codex roots. Compare their source selections
+   with `--print-source-inventory`. If automatic discovery differs, pass the
+   same explicit `--repo` list to both helpers to match the deployed sources.
    Resolve conflicts through the [source owner](local-source-sync-architecture.md#host-specific-user-skill-activation)
-   before switching the helpers. The new launcher can propagate a refusal that
-   an older launcher reported while continuing to open the profile.
+   and require the dry-run to exit 0 before switching the helpers. A launcher
+   that requires successful synchronization can exit before opening Claude Code.
 
-   **Identify the helper links by listing the symlinks actually in the config
-   directory, not by reading the deployment set in `scripts/setup.sh`.** That set
-   is what the installer creates; a machine can carry links beyond it, and every
-   link the list omits is one this step silently leaves on the old version.
-   Measured 2026-09-16: the config dir held seven symlinks while the installer's
-   set named five, and one of the two extras was `skill-install-audit.py` — the
-   very tool that reports this lag, which would have gone on reporting from
-   superseded code. Verify each candidate file against the intended source
-   revision, retain the current link targets for rollback, then repoint those
-   links to the new version. Use absolute targets and replace the link itself; do
-   not run the checkout installer over a pinned layout or overwrite a real local
-   file.
+   **List the actual helper symlinks in the config directory** to include links
+   outside the installer's deployment set. Verify each candidate file against
+   the intended source revision and retain the current link targets for rollback.
+   Keep the pinned layout and replace the symlink entries with absolute targets.
    Also inspect `sync-daemon-recorder.sh` and `sync-daemon-recorder.test.sh`:
    older installations may have ordinary copies, which symlink enumeration misses.
    Compare each with the installed version, preserve each copy at a unique backup
