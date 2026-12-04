@@ -187,6 +187,17 @@ Skill and hook closure, then use `git sparse-checkout add` to include each sibli
 Skill directory its tests import or load. Missing siblings can cause false test
 failures when tests resolve them by relative path.
 
+In a sparse linked worktree:
+
+- Before `git add`, include the new Skill directory with
+  `git sparse-checkout add <new-skill-dir>` in cone mode or
+  `git sparse-checkout add /<new-skill-dir>` in non-cone mode.
+- Before running `quick_validate.py` on an edited Skill, hydrate its complete
+  directory so relative reference checks can resolve their targets.
+- Run repository marketplace manifest checks against the committed tree to include
+  unhydrated sibling plugins. Use `--target-ref HEAD` when supported, or run the
+  checker in a fully populated checkout of the same commit.
+
 ### Preflight the local installation target
 
 When the authorized result includes local availability, check the actual

@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **claude-switch-models-setup** (`daymade-claude-code` v5.3.36 → v5.3.37). Isolate foreign or worktree symlink and real-path refusals per Skill in `sync-local-skill-sources.py` so healthy Skills still sync and verify across roots. Report every refused path and exit nonzero when any path is refused.
+- **skill-governance**, **skill-creator** (`daymade-skill` v1.84.21 → v1.84.22). Document how to triage source-sync refusals, describe optional private companions by capability, and validate Skills and marketplace manifests in sparse worktrees.
 - **ghostty-use** (v1.20.2 → v1.20.3). Restore selected sessions and recorded shell tabs into a new window, batch Ghostty layout reads, and use indexed Antigravity presence handles to recover console session IDs. Document how to choose the recovery archive after a crash or reboot.
 - **skill-creator** (`daymade-skill` v1.84.20 → v1.84.21). Add an optional local-adapter pointer for explicitly authorized recurring stratified backtests and dual-blind release-gate loops while keeping built-in paired evaluation as the default fallback.
 - **skill-evolver** (`skill-evolver` v1.0.4 → v1.0.5). Align verification routing with the same optional local release-gate trainer adapter pointer without adding a default requirement.

@@ -49,6 +49,13 @@ be generalized in a private destination, that reasoning is the tell.
 Resolve a missing sanitization-scope decision through
 [Resolve the task before acting](../SKILL.md#resolve-the-task-before-acting).
 
+**Public-to-private optional capability pointers.** Describe optional local or
+private companions by capability in public Skill files, PR descriptions, and
+commit messages. Omit private Skill identifiers, repository names, and personal
+paths. Use local Skill search to route at runtime. For example, use “an optional
+local release-gate trainer adapter” only when it is already present and accessible,
+with built-in [paired evaluation](paired-evaluation.md) as the public fallback.
+
 **Sanitization process — the read-through is the method, the scan is a helper:**
 
 1. **Read the entire skill yourself and judge semantically** (this is the real check): SKILL.md + every reference + every example. For each concrete noun / example / snippet ask "generic-placeholder-or-public-entity, or lifted-from-a-real-project/person/transcript?" Replace the latter — even if no scanner flagged it. This is the only thing that catches no-keyword leaks. Full guidance + the semantic question in [references/sanitization_checklist.md](sanitization_checklist.md).
