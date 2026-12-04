@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **transcript-fixer** (`daymade-audio` v1.65.20 → v1.65.21). Warn that rerunning plain Stage 1 after manual/native edits with an old sidecar present can auto-promote the stale intermediate over the canonical and silently revert those edits; require a snapshot plus unchanged-input/SHA-matched readback for the finalization verification rerun.
+
 - **claude-switch-models-setup** (`daymade-claude-code` v5.3.36 → v5.3.37). Isolate foreign or worktree symlink and real-path refusals per Skill in `sync-local-skill-sources.py` so healthy Skills still sync and verify across roots. Report every refused path and exit nonzero when any path is refused.
 - **skill-governance**, **skill-creator** (`daymade-skill` v1.84.21 → v1.84.22). Document how to triage source-sync refusals, describe optional private companions by capability, and validate Skills and marketplace manifests in sparse worktrees.
 - **ghostty-use** (v1.20.2 → v1.20.3). Restore selected sessions and recorded shell tabs into a new window, batch Ghostty layout reads, and use indexed Antigravity presence handles to recover console session IDs. Document how to choose the recovery archive after a crash or reboot.

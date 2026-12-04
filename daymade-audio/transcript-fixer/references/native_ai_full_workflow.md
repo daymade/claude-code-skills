@@ -137,6 +137,16 @@ for a plain Fast pass.
    closure or archiving. Rerun plain Stage 1, re-grep body and metadata, require
    exact-file zero pending before a final/high-quality claim, then let
    `--close-sidecars` decide removal. Pending means `draft / unresolved — incomplete`.
+   **Never rerun plain Stage 1 over a file that has been manually or natively
+   edited while an old Stage 1 sidecar still exists**: rerun auto-promotion can
+   write the old intermediate back over the canonical and silently revert those
+   edits (observed 2026-12-03, dictionary edits rolled back after an edit-then-rerun).
+   When the verification rerun above is required, snapshot the current canonical
+   first; afterwards require the result to show the edits intact
+   (`input_unchanged: true`, or `stage1_publication` whose SHA-256 matches the
+   current edited bytes) and diff against the snapshot before continuing. If
+   promotion reverted the edits, restore from the snapshot instead of re-editing
+   from memory.
    Numbers/audio/multi-recording claims use
    [advanced evidence](advanced_correction_evidence.md), including complete-source
    coverage where the requested result requires it.
