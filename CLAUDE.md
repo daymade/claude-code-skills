@@ -964,13 +964,11 @@ When renaming a Skill while keeping a compatibility shim, follow
 [marketplace-dev's compatibility-shim checklist](daymade-claude-code/marketplace-dev/references/suite_consolidation_workflow.md#renaming-a-skill-while-keeping-a-compatibility-shim)
 for source, README, and cross-repo drift, then reconcile multi-host hook deduplication via
 [skill-governance §8](daymade-skill/skill-governance/references/skill-surface-governance.md#reconcile-a-compatibility-alias-skill-rename).
-For a daemon using a pinned plugin copy, follow the
+Before upgrading a profile launcher or source-sync daemon linked to a pinned
+plugin copy, follow the
 [pin-update workflow](daymade-claude-code/claude-switch-models-setup/references/troubleshooting.md#advance-the-pin).
 For a named-target availability verdict, use the
 [target-verdict procedure](daymade-skill/skill-governance/references/skill-surface-governance.md#named-target-verdict).
-Keep its invocation and result contract in that owner.
-For recorder deployment, follow that workflow's ordinary-copy migration and
-link readback; retaining a LaunchAgent wrapper does not update its files.
 
 The syncer's managed marketplace identities, conventional checkout candidates,
 and generated watch paths are owned by `sync-local-skill-sources.py`; derive them
