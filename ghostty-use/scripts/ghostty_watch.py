@@ -2,8 +2,8 @@
 """Observe Ghostty descendants on a calendar; save complete manifests only on change.
 
 Runtime shares the manual inventory's bounded identity resolver (cwd/start-time
-transcript metadata for Claude/Codex; read-only conversation_summaries.db + lsof-brain
-for agy). No liveness, GUI or restore API is used.
+transcript metadata for Claude/Codex; indexed process-owned handles for agy).
+The observer can read the native window tree and never opens or restores tabs.
 Every attempt leaves timestamped telemetry, independently of snapshot changes.
 """
 import argparse
@@ -30,6 +30,8 @@ from ghostty_storage import atomic_bytes, atomic_manifest, read_manifest, snapsh
 LABEL = 'io.ghostty.session-snapshot'
 AUTO_KIND = 'automatic-recovery-snapshot'
 DEADLINE_SECONDS = 15
+WINDOW_CAPTURE_SECONDS = 15
+TELEMETRY_GRACE_SECONDS = 3
 MAX_PROCESS_BYTES = 8 << 20
 MAX_PROCESSES = 25000
 MAX_SESSIONS = 256
@@ -140,7 +142,7 @@ AGY_OPTIONAL = set()
 AGY_VARIADIC = set()
 AGY_BOOLEAN = set("-c --continue --dangerously-skip-permissions --disable-slash-commands --new-project -p --print --prompt --remote-agent --remote-control --sandbox -h --help -v --version".split())
 AGY_OTHER_CONTEXT = set("-p --print --prompt -h --help -v --version".split())
-AGY_OTHER_COMMANDS = set("acp agent agents changelog help install mcp mic-serve models plugin plugins remote-control update".split())
+AGY_OTHER_COMMANDS = set("acp agent agents changelog conversations help install mcp mic-serve models plugin plugins remote-control update usage".split())
 SUPPORTED_TOOLS = ("codex", "claude", "agy")
 
 
@@ -428,7 +430,8 @@ def observe_resolved(deadline=None):
     live = gs.list_sessions(deadline=deadline or time.monotonic() + DEADLINE_SECONDS)
     result = dict(live.observation, sessions=list(live), unresolved=live.unresolved)
     result['counters'] = dict(result['counters'], identity_resolution='bounded-cwd-start-metadata',
-                              uuidless_resolved=sum(row.get('anchor') in ('transcript', 'lsof-brain') for row in live))
+                              uuidless_resolved=sum(row.get('anchor') in ('transcript', 'lsof-brain', 'lsof-presence')
+                                                    for row in live))
     return result
 
 
@@ -593,7 +596,7 @@ def _cycle(state, observer):
             previous = read_manifest(latest)
             old_rows = canonical(previous['sessions'], mapping)
             old_unknown = canonical_unresolved(previous.get('unresolved', []))
-            old_layout = canonical_layout(previous.get('windows'))
+            old_layout = canonical_layout(previous.get('windows'), previous.get('terminal_inventory', []))
             if previous.get('kind') == AUTO_KIND and (
                 'canonical_inventory' in previous or 'canonical_unresolved' in previous
             ) and (
@@ -626,14 +629,14 @@ def _cycle(state, observer):
                         if row.get('membership') == 'retained-unverified'}
         old_retained_ids = {(row['tool'], row['sid']) for row in (previous or {}).get('sessions', [])
                             if row.get('membership') == 'retained-unverified'}
-        capture_budget = max(0.2, min(15.0, DEADLINE_SECONDS - (time.monotonic() - started) - 0.5))
-        windows = capture_window_structure(timeout=capture_budget)
+        windows = capture_window_structure(timeout=WINDOW_CAPTURE_SECONDS, running_only=True)
+        summary['window_capture'] = 'captured' if windows.get('captured') else 'unavailable'
         current_layout = None
         if windows.get('captured'):
-            windows = join_windows_to_sessions(windows, observed)
-            current_layout = canonical_layout(windows)
-        if time.monotonic() - started >= DEADLINE_SECONDS:
-            raise ValueError('observation deadline expired during window capture')
+            # Retained entries carry historical TTYs that may have been reused.
+            windows = join_windows_to_sessions(windows, result['sessions'])
+            current_layout = canonical_layout(windows, result.get('terminal_inventory', []))
+        summary['duration_seconds'] = time.monotonic() - started
         layout_unchanged = current_layout is None or (
             current_layout == old_layout and previous.get('window_tab_mapping') == 'known'
             and not previous.get('windows', {}).get('carried_forward'))
@@ -917,7 +920,7 @@ def _supervise(state, attempt):
     process = subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
                                text=True, start_new_session=True)
     try:
-        _, error = process.communicate(timeout=DEADLINE_SECONDS)
+        _, error = process.communicate(timeout=DEADLINE_SECONDS + WINDOW_CAPTURE_SECONDS + TELEMETRY_GRACE_SECONDS)
     except subprocess.TimeoutExpired:
         os.killpg(process.pid, signal.SIGKILL)
         process.communicate()

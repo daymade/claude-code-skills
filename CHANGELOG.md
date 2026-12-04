@@ -7,6 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **ghostty-use** (v1.20.2 → v1.20.3). Restore selected sessions and recorded shell tabs into a new window, batch Ghostty layout reads, and use indexed Antigravity presence handles to recover console session IDs. Document how to choose the recovery archive after a crash or reboot.
 - **skill-creator** (`daymade-skill` v1.84.20 → v1.84.21). Add an optional local-adapter pointer for explicitly authorized recurring stratified backtests and dual-blind release-gate loops while keeping built-in paired evaluation as the default fallback.
 - **skill-evolver** (`skill-evolver` v1.0.4 → v1.0.5). Align verification routing with the same optional local release-gate trainer adapter pointer without adding a default requirement.
 - **audio-router** (`daymade-audio` v1.65.20). Screen a source-bound Mandarin take for rushed openings before a phrase has been identified.

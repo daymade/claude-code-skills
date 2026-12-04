@@ -50,8 +50,6 @@ Use the read-only `install` plan for the currently requested definition and
 `status` for the loaded schedule. Install independently compares calendarinterval
 minutes with the requested definition and disk plist. Status exposes active and
 disk minutes plus match or unknown; unrelated event-trigger fields are not evidence.
-`install --every-minutes 5 --apply` is an explicit interval request, not a statement
-of the current default. The calendar uses `RunAtLoad` without `KeepAlive`.
 
 ### Upgrade an existing observer
 
@@ -98,14 +96,18 @@ ID capture; use the existing manual `snapshot` before a planned reboot when need
 Collection and scheduling add delay beyond the chosen interval; sleep or failed
 observations can postpone capture further.
 
-The supervisor bounds each observation and kills its process group on timeout.
+The [watcher](../scripts/ghostty_watch.py) defines the process and window
+capture deadlines and the supervisor's persistence grace period.
+The supervisor stops the worker group when its deadline expires.
 Failed observations exit nonzero. With Ghostty absent, stand down quietly and retain
 the backup. With Ghostty present but observation empty or failed, report unknown
 and retain the backup. A process graph and batched cwd query select candidate CLI
 processes. UUID-less identities use the shared bounded resolver in
 [ghostty_session.py](../scripts/ghostty_session.py) (cwd/start-time transcript
-verification for Claude/Codex; `lsof-brain` filtered by read-only
-`conversation_summaries.db` for `agy`); ambiguous or unindexed matches remain unresolved.
+verification for Claude/Codex; process-owned `presence/<UUID>.lock` and
+`brain/<UUID>` handles filtered by the read-only summary index for Antigravity
+CLI). Ambiguous or unindexed matches remain unresolved. GUI-only Antigravity
+conversations without a Ghostty TTY are outside the automatic snapshot.
 Do not replace this with an unrestricted history search or index refresh.
 
 ## Verify observation health
@@ -115,8 +117,9 @@ registration. Read `status` before and after a scheduled round: the launchd run
 count must advance and the last exit must be zero. Read a newly changed snapshot
 independently when one is expected. Read `status.last_cycle` (persisted in
 `watcher/last-cycle.json`) and `watcher/cycles.jsonl` as well: an unchanged successful round updates observation health without
-creating another snapshot archive. Failed rounds must report their own time and
-error without advancing `last_successful_observation_at`. Partial observations
+creating another snapshot archive. Read `last_cycle.window_capture` for layout
+capture status. Failed rounds must report their own time and error without
+advancing `last_successful_observation_at`. Partial observations
 advance `last_observed_at` and report identity failures; they do not claim complete
 coverage. Inventory statistics are computed in `status.latest_snapshot`, not
 persisted in cycle telemetry. The persisted event keeps lifecycle state, snapshot
@@ -132,8 +135,9 @@ background permissions, sleep/wake continuity or power savings.
 Compare the complete restore inventory by tool, session UUID, cwd, profile and
 actual shell-quoted reopen command, including the relevant profile-env prefix.
 Ignore PID, TTY, process order, activity timestamps and age. Independently compare
-the captured layout projection: native window/tab indexes, ordered session IDs and
-**tab-level** `title_override` values. Ignore automatic titles, selected state,
+the captured layout projection: native window/tab indexes, ordered session IDs,
+ordinary terminal working directories, and both tab and terminal title overrides.
+Ignore automatic titles, selected state,
 window/tab IDs and terminal metadata. A failed or unknown layout capture cannot
 create a layout diff. Automatic snapshots freeze their reopen command so a later
 profile-map edit cannot silently change that backup's restoration context. The
@@ -149,17 +153,11 @@ last useful backup. Each completed round records its result and coverage; failur
 detail also goes to bounded, timestamped stderr/error logs.
 
 The first scheduled observation upgrades a matching manual latest snapshot to
-an automatic manifest once. Later equal observations write health only. The default
-`latest.json` route points at the newest saved manifest; manual snapshot archives
-remain available. Restore selection and retry options follow the
-[canonical quick start](../SKILL.md#quick-start).
+an automatic manifest. After a crash or reboot, follow
+[archive selection](restore_mechanics.md#choose-the-recovery-archive-after-an-interruption).
 
-Each completed observation captures the Ghostty window/tab tree with tab titles,
-`name override` values and TTY-to-session anchors when authorized. A new manifest
-is published for either an inventory change or a layout-projection change, including
-setting, editing, clearing or reordering custom tab titles; equal observations
-write health only. On a publish whose current capture fails, the manifest carries
-forward the last captured tree with `carried_forward: true`, `capture_error` and
+On a publish whose current layout capture fails, the manifest carries forward
+the last captured tree with `carried_forward: true`, `capture_error` and
 `window_tab_mapping: unknown`; a later successful capture refreshes that provenance
 even when the layout itself is unchanged. The pre-reboot manual snapshot remains
 authoritative for changes after the last completed observation. The launchd runtime
@@ -212,17 +210,9 @@ recorded total is treated as an active-session count. For an activity cutoff,
 follow [time-window selection](session_liveness.md#select-recovery-candidates-by-a-time-window)
 through the history readers; do not add conversation-body activity scans to the observer.
 
-After reboot, restore recorded IDs using the ordinary route. Unresolved rows are
-not resumable sessions; use explicit indexed reconstruction and identity
-verification if their session IDs must be recovered. Partial snapshots may retain
-already-closed sessions conservatively; follow
-[current-set reconciliation](restore_mechanics.md#reconcile-the-current-wanted-set)
-before selecting or retrying them. For a captured tree, use
-[recorded tab layout restoration](restore_mechanics.md#restore-recorded-tab-order-and-titles).
-Automatic and manual inventories share the bounded UUID-less identity resolver in
-[ghostty_session.py](../scripts/ghostty_session.py); unresolved or ambiguous identities
-remain explicit partial coverage. Calendar observation also cannot capture a
-change that occurs and vanishes between scheduled rounds.
+For unresolved rows, use
+[indexed recovery candidate selection](session_liveness.md#select-recovery-candidates-by-a-time-window).
+A change that occurs and vanishes between scheduled rounds can escape capture.
 
 ## Recover observation failures
 

@@ -97,15 +97,14 @@ def list_sessions(resolve_uuidless=True, *, deadline=None, scope='ghostty',
     Anchor is a parsed resume/conversation UUID. A fork's argv UUID belongs to its parent.
     A fresh Claude/Codex TUI has no UUID
     on its command line, so with resolve_uuidless its sid is recovered from
-    transcript storage (session file born after process start, same cwd); a
-    UUID-less agy TUI is anchored fail-closed via open brain/<UUID> handles
-    filtered to top-level conversations in read-only conversation_summaries.db
-    (anchor='lsof-brain'). When
+    transcript storage (session file born after process start, same cwd).
+    _assign_agy_sessions defines the separate process-handle and index checks
+    for UUID-less Antigravity TUIs. When
     several UUID-less TUIs share one cwd bucket, candidates are assigned
     disjointly — one transcript per TUI, closest verified birth first — and
     anything ambiguous or left over lands in .unresolved rather than being
-    attributed to the wrong session or dropped silently (theft/collision probe
-    reproduced 2026-10-07). Manual and automatic callers share this resolution:
+    attributed to the wrong session or dropped silently. Manual and automatic
+    callers share this resolution:
     it reads a bounded set of per-cwd/day buckets or index metadata, never a history scan.
     """
     from ghostty_watch import observe, cli_identity, OPAQUE_REASON
@@ -138,12 +137,15 @@ def list_sessions(resolve_uuidless=True, *, deadline=None, scope='ghostty',
         # An unparseable command is evidence only, never a transcript selector.
         if row.get('reason') == OPAQUE_REASON or identity is None or identity[2] is None:
             unresolved.append(proc)
+        elif resolve_uuidless and row["tool"] == "agy" and scope == 'ghostty' and not preserve_duplicates:
+            # Antigravity is resolved by process-owned handles, independent of start time.
+            fresh.append(proc)
         elif resolve_uuidless:
             counters = observed.setdefault('counters', {})
             counters['process_start_calls'] = counters.get('process_start_calls', 0) + 1
             counters['commands'] = counters.get('commands', 0) + 1
             started = _proc_start(row['pid'], **({'deadline': deadline} if deadline is not None else {}))
-            if started is None:
+            if started is None and row["tool"] != "agy":
                 unresolved.append(dict(proc, reason='process start time unavailable'))
             else:
                 fresh.append(dict(proc, started=started))
@@ -165,10 +167,10 @@ def list_sessions(resolve_uuidless=True, *, deadline=None, scope='ghostty',
                 "anchor": proc.get("anchor", "transcript"), "transcript": proc["transcript"],
             }
             if preserve_duplicates:
-                seen[proc['sid']].update(pid=proc['pid'], process_started_epoch=proc['started'])
+                seen[proc['sid']].update(pid=proc['pid'], process_started_epoch=proc.get('started'))
             if scope == 'all-cli':
                 seen[proc['sid']].update(pid=proc['pid'], ppid=proc.get('ppid'),
-                                        process_started_epoch=proc['started'],
+                    process_started_epoch=proc.get('started'),
                                         ancestor_pids=proc.get('ancestor_pids', []),
                                         terminal_owner=proc.get('terminal_owner', 'unknown'))
         else:
@@ -496,11 +498,12 @@ def _agy_index_sets(app_data_dir):
         return None
 
 
-def _parse_agy_brain_handles(lsof_text, pids, app_data_dir):
-    """Map each PID to the set of brain/<UUID> directories it holds open."""
+def _parse_agy_handles(lsof_text, pids, app_data_dir, *, presence=False):
+    """Map each PID to its brain directory UUIDs or exact presence-lock UUIDs."""
+    directory = "presence" if presence else "brain"
     prefixes = {
-        str(Path(app_data_dir) / "brain") + os.sep,
-        str(Path(app_data_dir).resolve(strict=False) / "brain") + os.sep,
+        str(Path(app_data_dir) / directory) + os.sep,
+        str(Path(app_data_dir).resolve(strict=False) / directory) + os.sep,
     }
     handles = {pid: set() for pid in pids}
     current = None
@@ -515,7 +518,9 @@ def _parse_agy_brain_handles(lsof_text, pids, app_data_dir):
             for prefix in prefixes:
                 if path.startswith(prefix):
                     rest = path[len(prefix):]
-                    candidate = rest.split(os.sep, 1)[0]
+                    if presence and not rest.endswith(".lock"):
+                        break
+                    candidate = rest.removesuffix(".lock") if presence else rest.split(os.sep, 1)[0]
                     if UUID_RE.fullmatch(candidate):
                         handles[current].add(candidate)
                     break
@@ -523,7 +528,7 @@ def _parse_agy_brain_handles(lsof_text, pids, app_data_dir):
 
 
 def _assign_agy_sessions(procs, seen, *, deadline=None, counters=None):
-    """Anchor UUID-less Antigravity TUIs via open brain/<UUID> FDs filtered to top-level parents."""
+    """Anchor UUID-less Antigravity TUIs using process-owned, indexed top-level handles."""
     from ghostty_watch import run_bounded
 
     app_data_dir = _agy_app_data_dir()
@@ -550,16 +555,24 @@ def _assign_agy_sessions(procs, seen, *, deadline=None, counters=None):
             raise RecoveryError("observation deadline expired during Antigravity handle lookup: " + str(error)) from error
         return [dict(proc, reason="Antigravity open-handle inspection unavailable") for proc in procs]
 
-    handles = _parse_agy_brain_handles(output, pids, app_data_dir)
+    handles = _parse_agy_handles(output, pids, app_data_dir)
+    presence = _parse_agy_handles(output, pids, app_data_dir, presence=True)
     claims = defaultdict(list)
     per_pid_parents = {}
     per_pid_unindexed = {}
+    per_pid_presence = {}
     for proc in procs:
         open_uuids = handles.get(proc["pid"], set())
-        unindexed = sorted(u for u in open_uuids if u not in top_level and u not in known_subagents)
-        parents = sorted(u for u in open_uuids if u in top_level)
+        presence_ids = presence.get(proc["pid"], set())
+        unindexed = sorted((open_uuids | presence_ids) - top_level - known_subagents)
+        brain_parents = open_uuids & top_level
+        presence_parents = presence_ids & top_level
+        preferred = (len(presence_parents) == 1
+                     and (not brain_parents or presence_parents <= brain_parents))
+        parents = sorted(presence_parents if preferred else brain_parents | presence_parents)
         per_pid_unindexed[proc["pid"]] = unindexed
         per_pid_parents[proc["pid"]] = parents
+        per_pid_presence[proc["pid"]] = preferred
         for sid in parents:
             claims[sid].append(proc["pid"])
 
@@ -580,7 +593,7 @@ def _assign_agy_sessions(procs, seen, *, deadline=None, counters=None):
             else:
                 tpath = app_data_dir / "brain" / sid / ".system_generated" / "logs" / "transcript.jsonl"
                 out.append(dict(
-                    proc, sid=sid, anchor="lsof-brain",
+                    proc, sid=sid, anchor="lsof-presence" if per_pid_presence[proc["pid"]] else "lsof-brain",
                     transcript=str(tpath) if tpath.is_file() else None,
                 ))
     return out
@@ -889,7 +902,8 @@ def cmd_snapshot(args):
     windows = capture_window_structure()
     path = write_snapshot(sessions, args.out, expected_tabs=getattr(args, 'expected_tabs', None), windows=windows)
     unresolved = live.unresolved if isinstance(live, SessionList) else []
-    anchored = len([s for s in sessions if s.get("anchor") in ("transcript", "lsof-brain")])
+    metadata_anchors = ('transcript', 'lsof-brain', 'lsof-presence')
+    anchored = sum(s.get("anchor") in metadata_anchors for s in sessions)
     act = [s for s in sessions if s["status"].startswith("active")]
     print(f"captured {len(sessions)} sessions -> {path}")
     if isinstance(live, SessionList):
@@ -900,7 +914,7 @@ def cmd_snapshot(args):
                   f"tabs: {cov['tabs']}; tab↔session matched: {cov['sessions_matched']}; "
                   f"window/tab mapping: known")
             if cov['unmapped_tab_ttys']:
-                print(f"  unmapped tab ttys (tab without an AI session, kept with session:null): {cov['unmapped_tab_ttys']}")
+                print(f"  unmapped tab ttys (no AI session matched to this surface): {cov['unmapped_tab_ttys']}")
         else:
             print(f"  scope: {scope}; terminal surfaces: {len(live.terminal_inventory)}; "
                   f"other terminals: {len(live.other_terminals)}; "
@@ -908,9 +922,9 @@ def cmd_snapshot(args):
     if getattr(args, 'expected_tabs', None) is not None:
         print(f"  user-reported tabs: {args.expected_tabs}; not comparable to TTY/session counts")
     print(f"  active(<{ACTIVE_HOURS}h): {len(act)}   other: {len(sessions) - len(act)}   "
-          f"transcript-anchored: {anchored}")
+          f"metadata-anchored: {anchored}")
     for s in sessions:
-        mark = "~" if s.get("anchor") in ("transcript", "lsof-brain") else " "
+        mark = "~" if s.get("anchor") in metadata_anchors else " "
         print(f"  {s['tty']:<8} {s['tool']:<6} {s['profile']:<8} {s['status']:<20}{mark} "
               f"{s['sid'][:13]}  last={s['last_interaction'] or '???'}")
     if unresolved:
@@ -993,14 +1007,15 @@ def requested_sessions(doc, args, *, report_exclusions=True):
     return sessions
 
 
-def report_scope(doc):
+def report_scope(doc, *, include_shells=False):
     if doc.get('window_tab_mapping') == 'unknown':
         print(f"scope: {doc.get('scope', 'unspecified')}; "
               "window/tab membership and order are unverified")
     other, unknown = len(doc.get('other_terminals', [])), len(doc.get('unresolved', []))
     if other or unknown:
-        print(f"additional captured records: {other} other terminals, {unknown} unresolved TUIs; "
-              "AI session restore does not reopen these records")
+        message = ("eligible ordinary terminals reopen as empty shells"
+                   if include_shells else "AI session restore does not reopen these records")
+        print(f"additional captured records: {other} other terminals, {unknown} unresolved TUIs; {message}")
 
 
 def _discover_codex_sessions(args, known):
@@ -1348,6 +1363,124 @@ def _restore_layout_plan(doc, sessions):
     return ordered, {'order': [s['sid'] for s in ordered], 'titles': recorded['titles']}
 
 
+def _new_window_tabs(doc, sessions, commands, include_shells):
+    from ghostty_windows import ordinary_terminal_cwds, recorded_single_window_layout
+
+    selected = {row['sid']: row for row in sessions}
+    windows = doc.get('windows') or {}
+    layout = (recorded_single_window_layout(windows, set(selected))
+              if doc.get('window_tab_mapping') == 'known' and not windows.get('carried_forward')
+              else None)
+    if not layout or set(layout['order']) != set(selected):
+        if include_shells:
+            raise RecoveryError('shell restore requires one captured window with every selected session mapped')
+        return [dict(sid=sid, command=commands[sid], cwd=row.get('cwd'),
+                     tab_title='', terminal_title='', selected=False)
+                for sid, row in selected.items()]
+
+    shells = ordinary_terminal_cwds(doc.get('terminal_inventory', [])) if include_shells else {}
+    tabs = []
+    for tab in sorted(layout['window']['tabs'], key=lambda row: row['index']):
+        if len(tab['terminals']) != 1:
+            continue
+        term = tab['terminals'][0]
+        sid = (term.get('session') or {}).get('sid')
+        if sid in selected:
+            command, cwd = commands[sid], selected[sid].get('cwd')
+        elif not sid and (tty := os.path.basename(term.get('tty') or '')) in shells:
+            command, cwd = '', shells[tty]
+        else:
+            continue
+        tabs.append(dict(sid=sid, command=command, cwd=cwd, selected=tab.get('selected', False),
+                         tab_title=tab.get('title_override') or '',
+                         terminal_title=term.get('title_override') or ''))
+    return tabs
+
+
+def _restore_new_window(doc, sessions, commands, live, args):
+    from ghostty_windows import (capture_window_ids, capture_window_structure, open_restore_tab,
+                                 select_tab, supports_native_restore)
+
+    tabs = _new_window_tabs(doc, sessions, commands, args.include_shells)
+    live_ids = {row['sid'] for row in live}
+    conflicts = [row['sid'] for row in sessions if row['sid'] in live_ids]
+    if conflicts:
+        raise RecoveryError('already-open sessions in new-window selection; confirm before using --exclude: '
+                            + ' '.join(sid[:13] for sid in conflicts))
+    selected_tools = {row['tool'] for row in sessions}
+    ambiguous = [row for row in getattr(live, 'unresolved', []) if row['tool'] in selected_tools]
+    if ambiguous:
+        raise RecoveryError('resolve live session identities before creating a new window: '
+                            + ' '.join(f"{r['tool']} on {r['tty']}" for r in ambiguous))
+    for tab in tabs:
+        if not tab['command'] and (not tab['cwd'] or not os.path.isdir(tab['cwd'])):
+            raise RecoveryError('recorded shell directory unavailable: ' + str(tab['cwd']))
+    print(f"new window: {len(tabs)} tabs ({len(sessions)} sessions, {len(tabs) - len(sessions)} empty shells)",
+          flush=True)
+    if args.dry_run:
+        for tab in tabs:
+            print(tab['command'] or f"EMPTY SHELL {tab['cwd']}")
+        return 0
+    try:
+        before = capture_window_ids()
+        if not supports_native_restore():
+            raise RecoveryError('new-window restore requires Ghostty 1.4+ with AppleScript enabled')
+    except (OSError, subprocess.SubprocessError, ValueError) as error:
+        raise RecoveryError(f"new-window preflight could not bind Ghostty: {error}") from error
+
+    print("Keep keyboard and mouse untouched until tab creation and reconciliation finish.", flush=True)
+    window_id, tab_id, preferred = '', '', ''
+    created = []
+    bindings = {}
+    for tab in tabs:
+        try:
+            window_id, tab_id, tty = open_restore_tab(
+                tab['command'], cwd=tab['cwd'] if tab['cwd'] and os.path.isdir(tab['cwd']) else '',
+                window_id=window_id, selected_tab_id=tab_id, new_window=not window_id,
+                tab_title=tab['tab_title'], terminal_title=tab['terminal_title'],
+            )
+        except (OSError, subprocess.SubprocessError, ValueError) as error:
+            print(f"Stopped after {len(created)}/{len(tabs)} confirmed tab creations: {error}", file=sys.stderr)
+            print("Creation may have taken effect. Reconcile candidate windows and sessions before retrying.",
+                  file=sys.stderr)
+            break
+        created.append((tab_id, tty))
+        if tab['sid']:
+            bindings[tab['sid']] = os.path.basename(tty)
+        if tab['selected']:
+            preferred = tab_id
+        print(f"  [{len(created)}/{len(tabs)}] {tab['sid'][:13] if tab['sid'] else 'empty shell'}"
+              f" {tty} window={window_id} tab={tab_id}", flush=True)
+    if len(created) == len(tabs) and preferred and preferred != tab_id:
+        selection = select_tab(preferred, expected_window_id=window_id, expected_selected_tab_id=tab_id)
+        if not selection['selected']:
+            print("Original tab selection was not reapplied: " + selection['reason'], file=sys.stderr)
+    launched = [row for row in sessions if row['sid'] in bindings]
+    missing = reconcile(launched, args.reconcile_seconds, expected_ttys=bindings) if launched else []
+    current = capture_window_structure(running_only=True)
+    if len(created) != len(tabs) and current.get('captured'):
+        added = sorted(w['id'] for w in current['windows'] if w['id'] not in before)
+        print("New window IDs observed: " + (', '.join(added) if added else 'none'), file=sys.stderr)
+    window = next((w for w in current.get('windows', []) if w['id'] == window_id), None)
+    observed = window.get('tabs', []) if window else []
+    layout_ok = len(observed) == len(created) == len(tabs) and all(
+        entry['tab_id'] == tab_ref and len(entry['terminals']) == 1
+        and entry['terminals'][0]['tty'] == tty
+        and (entry['title_override'] or '') == target['tab_title']
+        and (entry['terminals'][0]['title_override'] or '') == target['terminal_title']
+        and (target['command'] or entry['terminals'][0].get('cwd') == target['cwd'])
+        for entry, target, (tab_ref, tty) in zip(observed, tabs, created)
+    )
+    if preferred and not any(tab['tab_id'] == preferred and tab['selected'] for tab in observed):
+        layout_ok = False
+    print(f"layout check: {len(observed)}/{len(tabs)} tabs, verified={layout_ok}")
+    print(f"auto-check: {len(launched) - len(missing)}/{len(sessions)} sessions observed on their assigned TTYs")
+    for row in missing:
+        print(f"  NOT OBSERVED {row['sid']} on {bindings[row['sid']]}")
+    print("Readable conversation history requires a separate Kimi observation.")
+    return 0 if layout_ok and not missing else 1
+
+
 def _restore_recorded_layout(plan, live_sessions, initiating_tab_id=None, last_pending_sid=None):
     """Reapply and independently verify tab layout after process reconciliation."""
     from ghostty_windows import (apply_recorded_tab_order, apply_tab_title_overrides,
@@ -1432,7 +1565,7 @@ def cmd_restore(args):
 
     doc = load_snapshot(args.snapshot)
     sel = requested_sessions(doc, args)
-    report_scope(doc)
+    report_scope(doc, include_shells=getattr(args, 'include_shells', False))
     if not sel and getattr(args, 'exclude', None):
         print("no requested sessions remain after explicit exclusions")
         return 0
@@ -1448,6 +1581,10 @@ def cmd_restore(args):
     commands = {s["sid"]: restore_cmd(s) for s in sel}
     live_rows = list_sessions(scope='all-cli')
     live = {s["sid"] for s in live_rows}
+    if getattr(args, 'new_window', False):
+        return _restore_new_window(doc, sel, commands, live_rows, args)
+    if getattr(args, 'include_shells', False):
+        raise RecoveryError('--include-shells requires --new-window')
     pending = [s for s in sel if s["sid"] not in live]
     print(f"selected {len(sel)} sessions; {len(sel) - len(pending)} already present; opening {len(pending)} missing")
     if layout_plan:
@@ -2006,6 +2143,9 @@ def main(argv=None):
     p3.add_argument("--exclude", nargs="+", type=nonempty, metavar="ID",
                     help="do not reopen these intentionally closed session IDs or unique prefixes")
     p3.add_argument("--dry-run", action="store_true")
+    p3.add_argument("--new-window", action="store_true", help="open the selected sessions in one fresh window")
+    p3.add_argument("--include-shells", action="store_true",
+                    help="with --new-window, also open empty shells for recorded ordinary terminals")
     p3.add_argument("--reconcile-seconds", type=bounded_seconds, default=10)
     p4 = sub.add_parser("reconstruct")
     p4.add_argument("--snapshot", type=nonempty, help="optional past snapshot; Codex discovery defaults to latest if present")
