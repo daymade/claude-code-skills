@@ -42,7 +42,13 @@ That warning is the signal — credentials would transit the proxy and Feishu's 
 
 ## Step 2: resolve wiki node → doc token
 
-A wiki `node_token` is a navigation pointer; fetching it as a doc fails. Resolve it:
+A wiki `node_token` points to the underlying object. On lark-cli 1.0.96+, resolve it with `--node-token`. Deprecated `--token` can print a notice to stdout before the JSON and break `json.loads()`.
+
+```bash
+lark-cli wiki +node-get --node-token '<node_token>' --profile '<profile>' --as user --format json
+```
+
+Read `.data.obj_token` and `.data.obj_type` directly. If the response nests the object under `.data.node`, use `.data.node.obj_token` and `.data.node.obj_type`. The raw command below returns the nested shape.
 
 ```bash
 lark-cli wiki spaces get_node --params '{"token":"<node_token>"}'
@@ -50,7 +56,7 @@ lark-cli wiki spaces get_node --params '{"token":"<node_token>"}'
 
 Returns `{"code":0,"data":{"node":{"node_token":"…","obj_token":"<DOC_TOKEN>","obj_type":"docx","node_type":"origin","has_child":false,…}}}`.
 
-- Use `.data.node.obj_token` with the handler selected by `.data.node.obj_type`: `docx` → Step 3; `sheet`/`sheets` → Step 4; `bitable` → the installed `lark-base` guide; `file`/`slides` → the installed `lark-drive`/slides guide. Only `docx` goes to Step 3's `docs +fetch`. `docs +fetch` on a non-docx `obj_type` fails with `3380002 Unsupported document type '…'. Only docx is supported.` — that error is evidence the wrong handler was selected, not a permission denial and not proof the source is unreadable.
+- Use the resolved `obj_token` with the handler selected by `obj_type`: `docx` → Step 3; `sheet`/`sheets` → Step 4; `bitable` → the installed `lark-base` guide; `file`/`slides` → the installed `lark-drive`/slides guide. Only `docx` goes to Step 3's `docs +fetch`. `docs +fetch` on a non-docx `obj_type` fails with `3380002 Unsupported document type '…'. Only docx is supported.` — that error is evidence the wrong handler was selected, not a permission denial and not proof the source is unreadable.
 - `has_child:false` on the entry node does **not** mean "no content" — a collection hub is typically a single docx whose *body* references many other docs (Step 5), not a multi-node wiki tree.
 - `code 131006 … node permission denied` → stop that route. If the user separately supplies an owner-exported DOCX, process it with Path B (docx-export-to-markdown.md); do not retry the denied operation through another transport.
 
@@ -111,6 +117,22 @@ trap - EXIT
 - **Keep stdout/stderr separate.** `stderr` may carry `[deprecated] docs +fetch with v1 API is deprecated` — harmless. Doing `2>/dev/null | jq` in one pipe produced a spurious `Exit code 5`; redirect to files and inspect instead.
 - **Never** reconstruct the body by reading and retyping it — `jq`/`pandoc` it to disk. pandoc only re-renders HTML structure (it does not rewrite prose), so the fidelity guarantee that makes Path A safer than any browser/LLM path still holds.
 - `--format json` is required so you parse one field deterministically.
+
+### Capture visual editing markup
+
+Plain Markdown or text exports, including `GET /open-apis/docx/v1/documents/<obj_token>/raw_content`, drop inline `background_color`, `text_color`, and `strikethrough`. When those styles carry editorial intent, capture the Docx block JSON.
+
+Before pagination, read `.data.document.revision_id` from `GET /open-apis/docx/v1/documents/<obj_token>`.
+
+- **With edit permission**, pass that revision as `document_revision_id` on every page. Feishu requires edit permission to read historical revisions.
+- **With read-only permission**, pass `document_revision_id=-1` on every page, as shown below. Read the metadata again after the final page. If either revision ID is missing or the IDs differ, mark the capture partial and restart from page one on retry.
+
+```bash
+lark-cli api GET '/open-apis/docx/v1/documents/<obj_token>/blocks' \
+  --profile '<profile>' --as user --params '{"page_size":500,"document_revision_id":-1}'
+```
+
+Save each page in order. While `.data.has_more` is `true`, include the returned `.data.page_token` as `page_token` in the next request. Keep `page_size=500` and the chosen `document_revision_id` throughout. Pagination ends when `.data.has_more` is `false`. A failed page request or missing continuation token leaves the capture partial.
 
 ## Step 4: spreadsheets
 

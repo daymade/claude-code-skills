@@ -10,10 +10,13 @@ does not identify the account that can read the source.
 
 ```bash
 export LARK_CLI_NO_PROXY=1
-cd <target-dir> && lark-cli minutes +detail --profile <profile> --as user \
-  --minute-tokens <tokenA>,<tokenB>,<tokenC> \
-  --transcript --output-dir ./out --overwrite
+minutes_dir="$(mktemp -d /tmp/lark-minutes.XXXXXX)" || exit 1
+(cd "$minutes_dir" && lark-cli minutes +detail --profile '<profile>' --as user \
+  --minute-tokens '<tokenA>,<tokenB>,<tokenC>' \
+  --transcript --output-dir ./out --overwrite)
 ```
+
+Always run `+detail --transcript` in an isolated staging directory outside the Git checkout. Transcript paths are relative to the working directory and default to `minutes/<minute_token>/transcript.txt`. Allow at least 180 seconds of command timeout for meetings of three hours or more.
 
 Each token writes **speaker labels + millisecond timestamps** into its own directory under `./out`. The command prints per-token progress and ends with `done: N total, N succeeded, N failed`, so a partial failure is visible instead of silent. Batch limit is **50 tokens per call** (enforced client-side: 51 → exit 2).
 
@@ -127,6 +130,8 @@ lark-cli auth login --profile <profile> --scope "minutes:minutes.transcript:expo
 One Minutes returning `permission deny` (e.g. code `2091005`) does **not** mean other Minutes in the same tenant are denied. Check each requested minute_token independently and retain each result. An accessible AI summary can satisfy a summary request, but it does not establish that the requested native transcript was captured; keep that transcript gap explicit.
 
 **Before you conclude a minute is out of reach, confirm you tried it under the right `--profile`.** Minutes are shared per-account, so a `2091005` frequently means "this identity cannot see it" rather than "nobody can" — measured: a document readable under one profile returned a permission error under two others on the same machine. Skipping on the strength of a default-profile failure discards minutes you could have fetched, and it does so quietly, because this section otherwise reads as permission to move on.
+
+The raw transcript endpoint can return `2091005 permission_denied` when raw export is disabled, even under the correct authorized profile. For a viewable minute, use the [official `minutes +detail --transcript` command](#start-here-minutes-detail-exports-transcripts-and-it-batches) under that same profile to retrieve the full native text transcript. If `+detail --transcript` also denies access or requires approval, stop and record the transcript as inaccessible. Do not submit access requests or bypass permissions.
 
 ## Never re-ASR
 

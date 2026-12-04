@@ -7,6 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **feishu-doc-scraper** (`feishu-doc-scraper` v1.14.1 → v1.14.2). Document same-profile `2091005` recovery via `minutes +detail --transcript` in an isolated staging directory (`>=180s` timeout for 3h+ meetings), `lark-cli 1.0.96+` `--node-token` and flat `.data.obj_token` parsing, and revision-safe paginated `/blocks` capture for visual editing markup.
 - **tunnel-doctor** (`tunnel-doctor` v1.18.6 → v1.18.7). Distinguish runner management SSH from the checkout consumer's route and verify recovery through the failed step.
 - **transcript-fixer** (`daymade-audio` v1.65.22 → v1.65.23). Verify action-changing uncertainties against the same source occurrence before handoff, re-anchor pending siblings after same-line edits, and recover missing cold-review results.
 - **prior-work-retrieval** (`daymade-claude-code` v5.3.39 → v5.3.40). Record verified manual source use when the index has no candidate and validate the receipt before dependent work.
