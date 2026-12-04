@@ -131,6 +131,12 @@ Determine which scenario applies:
 - A GitHub-origin `403` or `429` is not a transport symptom. Read `x-ratelimit-*`, `retry-after`, the error message and the authenticated identity first; back off or correct auth/permissions instead of reflexively switching tunnel route.
 - An unauthenticated request to a private repository API can return `404`; that is an identity/coverage result, not evidence that the run or repository object is absent.
 
+For a self-hosted Actions checkout stall, bind the exact run, failed step and
+assigned runner. Check management SSH, the job container's default proxy, and
+the authenticated repository fetch independently. A short API request or public
+ref read checks only that traffic. Use the runner owner's idle and queue checks
+before changing the guest, then retest the original failed step.
+
 **Key distinctions**:
 - SSH does NOT use `http_proxy`/`NO_PROXY` env vars. If SSH works but HTTP doesn't → Layer 2.
 - `curl` uses `http_proxy` env var, NOT the system proxy. Browser uses system proxy (set by VPN). If `curl` works but browser doesn't → Layer 3.
@@ -370,6 +376,11 @@ small bounded retry count for transient banner timeouts. Retries absorb a bad co
 window; they do not prove host health. Verify the original authenticated command (for
 example, `hostname; id -un`) and then the original workload. `tailscale nc` carries a TCP
 stream only; it does not establish UDP or arbitrary application connectivity.
+
+If the management path still fails, try an existing authorized jump host with
+a per-command SSH route and strict host-key checks for both hops. Confirm the
+original target's identity and read-only command. Verify the guest's proxy
+separately if the workload also failed.
 
 ### Step 2C: Fix System Proxy Bypass (Browser 503)
 
