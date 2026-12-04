@@ -189,7 +189,9 @@ failures when tests resolve them by relative path.
 
 In a sparse linked worktree:
 
-- For a new Skill directory, run `git sparse-checkout add /<new-skill-dir>` before `git add`.
+- Before `git add`, include the new Skill directory with
+  `git sparse-checkout add <new-skill-dir>` in cone mode or
+  `git sparse-checkout add /<new-skill-dir>` in non-cone mode.
 - Before running `quick_validate.py` on an edited Skill, hydrate its complete
   directory so relative reference checks can resolve their targets.
 - Run repository marketplace manifest checks against the committed tree to include

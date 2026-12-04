@@ -1188,10 +1188,12 @@ class UserRootMigrationTests(unittest.TestCase):
             "--quiet",
         ]
 
-    def _conflict_case(self, root: Path) -> tuple[Path, list[Path], list[str]]:
-        repo, manifest = self._marketplace(root, "aaa-conflict")
+    def _conflict_case(
+        self, root: Path, conflict_name: str = "aaa-conflict",
+    ) -> tuple[Path, list[Path], list[str]]:
+        repo, manifest = self._marketplace(root, conflict_name)
         self._skill(repo, "zzz-healthy")
-        names = ["aaa-conflict", "zzz-healthy"]
+        names = [conflict_name, "zzz-healthy"]
         self._register(repo, names)
         manifest.write_text(json.dumps({
             "schema_version": 2,
@@ -1322,6 +1324,78 @@ class UserRootMigrationTests(unittest.TestCase):
             self.assertEqual(os.readlink(collisions[0]), str(collisions[0]))
             self.assertEqual(os.readlink(collisions[1]), "../../repo/aaa-conflict")
             self.assertEqual(collisions[2].read_bytes(), b"user-owned content\n")
+
+    def test_main_preserves_case_aliases_of_refused_and_healthy_entries(self) -> None:
+        for apply in (False, True):
+            with self.subTest(apply=apply), tempfile.TemporaryDirectory() as raw:
+                root = Path(raw).resolve()
+                repo, hosts, args = self._conflict_case(root, "bbb-conflict")
+                worktree = repo / "worktree"
+                nested_skill = self._skill(worktree, "bbb-conflict")
+                (worktree / ".git").write_text("gitdir: ../.git/worktrees/example\n")
+                protected = {}
+                for host in hosts:
+                    for name, target in (
+                        ("bbb-conflict", nested_skill.source_dir),
+                        ("zzz-healthy", repo / "zzz-healthy"),
+                    ):
+                        uppercase = host / name.upper()
+                        uppercase.symlink_to(target)
+                        selected = host / name
+                        if not selected.is_symlink():
+                            # On case-sensitive filesystems, exercise the same
+                            # inode match through a hard link to the symlink.
+                            os.link(uppercase, selected, follow_symlinks=False)
+                        info = uppercase.lstat()
+                        self.assertEqual(info.st_ino, selected.lstat().st_ino)
+                        protected[uppercase] = (info.st_dev, info.st_ino, os.readlink(uppercase))
+
+                output = io.StringIO()
+                with contextlib.redirect_stdout(output), redirect_stderr(io.StringIO()):
+                    with self.assertRaisesRegex(RuntimeError, "bbb-conflict"):
+                        sync.main(args[:-2] + (["--apply"] if apply else []))
+
+                for path, before in protected.items():
+                    with self.subTest(path=path.name, host=path.parent.parent.name):
+                        info = path.lstat()
+                        self.assertEqual((info.st_dev, info.st_ino, os.readlink(path)), before)
+                        self.assertNotIn(f"skill {path.name}:", output.getvalue())
+                        self.assertFalse((path.parent / ".source-sync-backups").exists())
+
+    def test_main_refuses_missing_intermediate_targets_in_all_roots(self) -> None:
+        for apply in (False, True):
+            for normalized_name in ("aaa-conflict", "zzz-healthy"):
+                with (
+                    self.subTest(apply=apply, normalized_name=normalized_name),
+                    tempfile.TemporaryDirectory() as raw,
+                ):
+                    root = Path(raw).resolve()
+                    repo, hosts, args = self._conflict_case(root)
+                    broken = repo / "missing" / ".." / normalized_name
+                    for host in hosts:
+                        (host / "aaa-conflict").symlink_to(broken)
+                        (host / "stale-broken").symlink_to(broken)
+
+                    output = io.StringIO()
+                    with contextlib.redirect_stdout(output), redirect_stderr(io.StringIO()):
+                        with self.assertRaises(RuntimeError) as raised:
+                            sync.main(args[:-2] + (["--apply"] if apply else []))
+
+                    self.assertNotIn("skill stale-broken:", output.getvalue())
+                    for host in hosts:
+                        with self.subTest(host=host.parent.name):
+                            collision = host / "aaa-conflict"
+                            self.assertIn(str(collision), str(raised.exception))
+                            self.assertEqual(collision.readlink(), broken)
+                            self.assertFalse(collision.exists())
+                            self.assertEqual((host / "stale-broken").readlink(), broken)
+                            self.assertFalse((host / ".source-sync-backups").exists())
+                            if apply:
+                                self.assertEqual(
+                                    (host / "zzz-healthy").resolve(strict=True), repo / "zzz-healthy"
+                                )
+                            else:
+                                self.assertFalse((host / "zzz-healthy").is_symlink())
 
     def test_main_skips_a_name_no_checkout_registers_and_links_the_rest(self) -> None:
         """The manifest is written against the published marketplace; the checkout
@@ -1642,9 +1716,10 @@ class UserRootMigrationTests(unittest.TestCase):
             def inject_after_preflight(
                 pinned_root: sync.PinnedSkillRoot,
                 skills: dict[str, sync.SkillSource],
-            ) -> dict[str, sync.PinnedEntrySnapshot | None]:
+                protected_identities: set[tuple[int, int]],
+            ) -> dict[str, sync.PinnedEntrySnapshot | str | None]:
                 nonlocal injected
-                observed = original_preflight(pinned_root, skills)
+                observed = original_preflight(pinned_root, skills, protected_identities)
                 sync.create_pinned_symlink(
                     pinned_root,
                     "selected",

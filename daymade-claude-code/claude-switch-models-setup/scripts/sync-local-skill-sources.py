@@ -29,6 +29,7 @@ because unrelated writers do not share this process lock.
 from __future__ import annotations
 
 import argparse
+from collections.abc import Callable
 import ctypes
 from contextlib import ExitStack, contextmanager, nullcontext
 import fcntl
@@ -131,9 +132,17 @@ class PinnedSkillRoot:
 
 @dataclass(frozen=True)
 class PinnedEntrySnapshot:
-    signature: tuple[object, ...]
+    signature: tuple[int, int, int, int, str | None]
     is_symlink: bool
     absolute_link_target: Path | None
+
+    @property
+    def identity(self) -> tuple[int, int]:
+        return self.signature[0], self.signature[1]
+
+    @property
+    def raw_link_target(self) -> str | None:
+        return self.signature[4]
 
 
 @dataclass(frozen=True)
@@ -435,6 +444,39 @@ def entry_lstat_fd(fd: int, name: str) -> os.stat_result | None:
         return None
 
 
+def path_lstat(path: Path) -> os.stat_result | None:
+    try:
+        return path.lstat()
+    except (FileNotFoundError, NotADirectoryError):
+        return None
+
+
+def matches_selected_case_alias(
+    name: str,
+    identity: tuple[int, int],
+    desired_names: set[str],
+    lookup: Callable[[str], os.stat_result | None],
+) -> bool:
+    # Selected names are lowercase. Confirm a case match against the current
+    # directory entry so distinct names on case-sensitive volumes stay distinct.
+    folded = name.casefold()
+    if folded not in desired_names:
+        return False
+    selected = lookup(folded)
+    return selected is not None and (selected.st_dev, selected.st_ino) == identity
+
+
+def resolve_absolute_link_target(raw_target: str | None) -> Path | None:
+    if raw_target is None or not os.path.isabs(raw_target):
+        return None
+    try:
+        # Check the raw spelling before pathlib can normalize components.
+        os.stat(raw_target)
+        return Path(raw_target).resolve(strict=True)
+    except (OSError, RuntimeError):
+        return None
+
+
 def entry_signature(root: PinnedSkillRoot, name: str) -> tuple[object, ...] | None:
     snapshot = capture_entry_snapshot(root, name)
     return None if snapshot is None else snapshot.signature
@@ -449,7 +491,6 @@ def capture_entry_snapshot(
         return None
     link_target: str | None = None
     is_symlink = stat.S_ISLNK(current.st_mode)
-    absolute_link_target: Path | None = None
     if is_symlink:
         try:
             link_target = os.readlink(name, dir_fd=root.fd)
@@ -457,14 +498,6 @@ def capture_entry_snapshot(
             raise RuntimeError(
                 f"skill path changed while snapshotting: {root.path / name}"
             ) from exc
-        if os.path.isabs(link_target):
-            try:
-                absolute_link_target = Path(link_target).resolve(strict=False)
-            except (OSError, RuntimeError):
-                # A broken or looping foreign link is unowned. Preserve it and
-                # let selected-path validation fail only if its exact name is
-                # requested by the activation manifest.
-                absolute_link_target = None
     signature = (
         current.st_dev,
         current.st_ino,
@@ -475,15 +508,8 @@ def capture_entry_snapshot(
     return PinnedEntrySnapshot(
         signature=signature,
         is_symlink=is_symlink,
-        absolute_link_target=absolute_link_target,
+        absolute_link_target=resolve_absolute_link_target(link_target),
     )
-
-
-def absolute_entry_link_target(root: PinnedSkillRoot, name: str) -> Path | None:
-    snapshot = capture_entry_snapshot(root, name)
-    if snapshot is None or not snapshot.is_symlink:
-        return None
-    return snapshot.absolute_link_target
 
 
 def open_or_create_child_directory(parent_fd: int, name: str, display: Path) -> int:
@@ -1597,10 +1623,13 @@ def select_claude_direct_skills(
     selected = {}
     for name, skill in skills.items():
         existing = root / name
+        existing_target = None
         try:
-            existing_target = existing.resolve() if existing.is_symlink() else None
+            if existing.is_symlink():
+                existing.stat()
+                existing_target = existing.resolve(strict=True)
         except (OSError, RuntimeError):
-            existing_target = None
+            pass
         if existing_target is not None and existing_target == expected_skill_source_path(skill):
             # A direct skill is an independent route. Disabling its plugin may
             # deliberately avoid a duplicate, not disable this existing route.
@@ -1667,6 +1696,37 @@ def is_replaceable_skill_target(target: Path | None, source_roots: list[Path]) -
     return False
 
 
+def stale_managed_link_target(
+    raw_target: str, resolved: Path | None, source_roots: list[Path],
+) -> Path | None:
+    target = resolved
+    if target is None:
+        # A retired source may have disappeared. Only append a plain missing
+        # suffix to a real ancestor, without interpreting broken traversal.
+        if not os.path.isabs(raw_target) or {".", ".."}.intersection(raw_target.split(os.sep)):
+            return None
+        missing = Path(raw_target)
+        for ancestor in (missing, *missing.parents):
+            try:
+                ancestor.lstat()
+            except FileNotFoundError:
+                continue
+            except OSError:
+                return None
+            if ancestor == missing:
+                return None
+            try:
+                directory = ancestor.resolve(strict=True)
+                if directory.is_dir():
+                    target = directory / missing.relative_to(ancestor)
+            except (OSError, RuntimeError):
+                return None
+            break
+    if target is not None and any(target.is_relative_to(root.resolve()) for root in source_roots):
+        return target
+    return None
+
+
 def sync_skill_root(
     root: Path,
     skills: dict[str, SkillSource],
@@ -1685,17 +1745,17 @@ def sync_skill_root(
         if not os.path.lexists(configured):
             log(f"skill root missing: {configured}; would create")
         desired_names = set(skills)
+        protected_identities: set[tuple[int, int]] = set()
         for name, skill in sorted(skills.items()):
             dest = configured / name
-            if not create_missing and not (dest.exists() or dest.is_symlink()):
+            current = path_lstat(dest)
+            if current is None and not create_missing:
                 continue
+            if current is not None:
+                protected_identities.add((current.st_dev, current.st_ino))
             expected = expected_skill_source_path(skill)
-            if dest.is_symlink():
-                raw_target = os.readlink(dest)
-                try:
-                    target = Path(raw_target).resolve(strict=True) if os.path.isabs(raw_target) else None
-                except (OSError, RuntimeError):
-                    target = None
+            if current is not None and stat.S_ISLNK(current.st_mode):
+                target = resolve_absolute_link_target(os.readlink(dest))
                 if target == expected:
                     action = "already-linked"
                 elif is_replaceable_skill_target(target, source_roots):
@@ -1710,8 +1770,8 @@ def sync_skill_root(
                         f"unresolved symlink; refusing to replace it: {dest}",
                     )
                     continue
-            elif dest.exists():
-                kind = "directory" if dest.is_dir() else "file"
+            elif current is not None:
+                kind = "directory" if stat.S_ISDIR(current.st_mode) else "file"
                 record_skill_conflict(
                     root_conflicts, name,
                     f"selected agents Skill path is a real {kind}; refusing to "
@@ -1724,13 +1784,27 @@ def sync_skill_root(
                 log(f"{configured.name} skill {name}: {action}")
         if configured.is_dir() and not configured.is_symlink():
             for dest in sorted(configured.iterdir()):
-                if dest.name in desired_names or not dest.is_symlink():
+                if dest.name in desired_names:
+                    continue
+                current = path_lstat(dest)
+                if current is None or not stat.S_ISLNK(current.st_mode):
+                    continue
+                identity = current.st_dev, current.st_ino
+                if (
+                    identity in protected_identities
+                    or matches_selected_case_alias(
+                        dest.name, identity, desired_names, lambda name: path_lstat(configured / name)
+                    )
+                ):
                     continue
                 try:
-                    target = dest.resolve()
-                except (OSError, RuntimeError):
+                    raw_target = os.readlink(dest)
+                except OSError:
                     continue
-                if path_is_under(target, source_roots):
+                target = stale_managed_link_target(
+                    raw_target, resolve_absolute_link_target(raw_target), source_roots
+                )
+                if target is not None:
                     log(
                         f"{configured.name} skill {dest.name}: "
                         f"would prune stale managed symlink -> {target}"
@@ -1775,6 +1849,7 @@ def _sync_pinned_skill_root(
 ) -> None:
     root.assert_visible()
     desired_names = set(skills)
+    protected_identities: set[tuple[int, int]] = set()
     for name, skill in sorted(skills.items()):
         expected = expected_skill_source_path(skill)
         snapshot = capture_entry_snapshot(root, name)
@@ -1791,6 +1866,7 @@ def _sync_pinned_skill_root(
                 )
             continue
 
+        protected_identities.add(snapshot.identity)
         if not snapshot.is_symlink:
             current_mode = snapshot.signature[2]
             kind = "directory" if stat.S_ISDIR(int(current_mode)) else "file"
@@ -1828,15 +1904,28 @@ def _sync_pinned_skill_root(
     healthy_skills = unconflicted_skills(skills, conflicts)
     _verify_selected_skill_links_pinned(root, healthy_skills)
 
+    # Re-read names that may have been published or changed during sync. The
+    # no-follow lookup also captures the inode behind a case-insensitive alias.
+    for name in desired_names:
+        current = entry_lstat(root, name)
+        if current is not None:
+            protected_identities.add((current.st_dev, current.st_ino))
     for entry in sorted(os.scandir(root.fd), key=lambda item: item.name):
         name = entry.name
         if name in desired_names:
             continue
         snapshot = capture_entry_snapshot(root, name)
-        if snapshot is None or not snapshot.is_symlink:
+        if snapshot is None or snapshot.identity in protected_identities:
             continue
-        target = snapshot.absolute_link_target
-        if target is None or not path_is_under(target, source_roots):
+        if matches_selected_case_alias(
+            name, snapshot.identity, desired_names, lambda name: entry_lstat(root, name)
+        ):
+            continue
+        raw_target = snapshot.raw_link_target
+        if raw_target is None:
+            continue
+        target = stale_managed_link_target(raw_target, snapshot.absolute_link_target, source_roots)
+        if target is None:
             continue
         log(
             f"{root.path.name} skill {name}: prune stale managed symlink -> {target}"
@@ -1965,16 +2054,33 @@ def _report_stale_legacy_managed_links_pinned(
     root: PinnedSkillRoot,
     source_roots: list[Path],
     preserve_names: set[str] | None,
+    protected_identities: set[tuple[int, int]] | None = None,
 ) -> tuple[Path, ...]:
     stale: list[Path] = []
+    desired_names = preserve_names or set()
+    protected = set() if protected_identities is None else protected_identities
+    for name in desired_names:
+        current = entry_lstat(root, name)
+        if current is not None:
+            protected.add((current.st_dev, current.st_ino))
     for entry in sorted(os.scandir(root.fd), key=lambda item: item.name):
         name = entry.name
         if not entry.is_symlink():
             continue
-        if preserve_names is not None and name in preserve_names:
+        if name in desired_names:
             continue
-        target = absolute_entry_link_target(root, name)
-        if target is None or not path_is_under(target, source_roots):
+        snapshot = capture_entry_snapshot(root, name)
+        if snapshot is None or snapshot.identity in protected:
+            continue
+        if matches_selected_case_alias(
+            name, snapshot.identity, desired_names, lambda name: entry_lstat(root, name)
+        ):
+            continue
+        raw_target = snapshot.raw_link_target
+        if raw_target is None:
+            continue
+        target = stale_managed_link_target(raw_target, snapshot.absolute_link_target, source_roots)
+        if target is None:
             continue
         dest = root.path / name
         stale.append(dest)
@@ -2017,7 +2123,9 @@ def sync_legacy_codex_compat_links(
                 else:
                     log(f"legacy Codex skill root missing: {configured}; skip")
                 return
-            for name, entry in _preflight_pinned_legacy_compatibility(opened, skills).items():
+            protected_identities: set[tuple[int, int]] = set()
+            observed = _preflight_pinned_legacy_compatibility(opened, skills, protected_identities)
+            for name, entry in observed.items():
                 if isinstance(entry, str):
                     record_skill_conflict(root_conflicts, name, entry)
                 elif entry is None:
@@ -2029,6 +2137,7 @@ def sync_legacy_codex_compat_links(
                 opened,
                 source_roots,
                 preserve_names=set(skills),
+                protected_identities=protected_identities,
             )
     elif pinned_root is None:
         if skills and not os.path.lexists(configured):
@@ -2052,6 +2161,7 @@ def sync_legacy_codex_compat_links(
 def _preflight_pinned_legacy_compatibility(
     root: PinnedSkillRoot,
     skills: dict[str, SkillSource],
+    protected_identities: set[tuple[int, int]],
 ) -> dict[str, PinnedEntrySnapshot | str | None]:
     """Capture each destination or its refusal message before publication."""
     observed: dict[str, PinnedEntrySnapshot | str | None] = {}
@@ -2061,6 +2171,7 @@ def _preflight_pinned_legacy_compatibility(
         observed[name] = snapshot
         if snapshot is None:
             continue
+        protected_identities.add(snapshot.identity)
         expected = expected_skill_source_path(skill)
         if snapshot.is_symlink:
             if snapshot.absolute_link_target == expected:
@@ -2087,7 +2198,8 @@ def _sync_pinned_legacy_compatibility(
     conflicts: dict[str, str],
 ) -> None:
     root.assert_visible()
-    observed = _preflight_pinned_legacy_compatibility(root, skills)
+    protected_identities: set[tuple[int, int]] = set()
+    observed = _preflight_pinned_legacy_compatibility(root, skills, protected_identities)
     accepted_signatures: dict[str, tuple[object, ...]] = {}
     for name, skill in sorted(skills.items()):
         previous = observed[name]
@@ -2133,6 +2245,7 @@ def _sync_pinned_legacy_compatibility(
         root,
         source_roots,
         preserve_names=set(skills),
+        protected_identities=protected_identities,
     )
     _verify_selected_skill_links_pinned(root, unconflicted_skills(skills, conflicts))
     for name, signature in accepted_signatures.items():
