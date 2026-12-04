@@ -114,6 +114,7 @@ This does not conflict with any "Claude/Anthropic domains must use the proxy" ru
   lark-cli wiki spaces get_node --params '{"token":"<node_token>"}'
   # → .data.node.obj_token  and  .data.node.obj_type  (e.g. "docx")
   ```
+  For `wiki +node-get`, follow the [shortcut flags and response fields](references/lark-cli-api-extraction.md#step-2-resolve-wiki-node--doc-token).
   Then dispatch on the **actual `obj_type`** — never assume docx: `docx` → step 3 below; `sheet`/`sheets` → step 4 in the reference; `bitable` → the installed `lark-base` guide; `file`/`slides` → the installed `lark-drive`/slides guide. `docs +fetch` on a non-docx `obj_type` fails with `3380002 Unsupported document type '…'. Only docx is supported.` — that error is evidence the wrong handler was selected, not that the source is unreadable.
 - `…/docx/<doc_token>` — already a doc token, fetch directly.
 - `…/sheets/<token>` — spreadsheet, use the sheets commands (see reference).
@@ -124,6 +125,7 @@ This does not conflict with any "Claude/Anthropic domains must use the proxy" ru
 which owns the executable recipe, output naming, body-field selection and failure
 handling. The `source.html` / `source.md` names below refer to that document's own
 saved files, not shared filenames for the collection.
+For annotated documents, follow [capture visual editing markup](references/lark-cli-api-extraction.md#capture-visual-editing-markup).
 
 ⚠️ **On this pandoc branch, `pandoc -f html -t gfm` silently strips several of Feishu's custom embedded tags — verified against real documents, 2026-08-16/17, and the damage is worse the deeper you look:**
 - **whiteboard** (`<whiteboard token="…">`, an inline diagram block) vanishes with zero trace. Confirmed on a real document: 3 raw tags in `.data.document.content` → 0 trace in the pandoc-converted `source.md` (`grep -c whiteboard` found 3 hits in the raw HTML, 0 in the converted Markdown).

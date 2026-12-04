@@ -11,7 +11,7 @@ The responses below apply after selecting the source's authorized profile and id
 |---|---|---|---|
 | `131006` | `wiki spaces get_node` / `docs +fetch` | `node permission denied, user needs read permission` — the current token cannot read this wiki node | Hard server-side boundary. Stop. Path B: ask the permission holder to export `.docx` out-of-band. Do **not** try lark-cli/curl/browser bypasses. |
 | `99991679` | minutes transcript | export scope missing for the selected identity | Follow [Minutes scope handling](feishu-minutes-transcript.md#the-scope-and-the-99991679-error); a new grant is a separate authorized action. |
-| `2091005` | minutes transcript | the selected identity cannot read that minute | Retain the per-minute gap; an accessible AI summary does not establish transcript capture. Follow [per-minute permissions](feishu-minutes-transcript.md#permission-is-per-minute-not-per-tenant). |
+| `2091005` | raw Minutes transcript | raw transcript request denied | Follow [per-minute permissions](feishu-minutes-transcript.md#permission-is-per-minute-not-per-tenant). |
 | `0` | any | success | proceed |
 
 `131006` is a *Feishu-side* decision for the bound identity. Honor it and use the owner-export route; a different transport does not grant access.
