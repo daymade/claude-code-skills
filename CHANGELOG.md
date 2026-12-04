@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **transcript-fixer** (`daymade-audio` v1.65.22 → v1.65.23). Verify action-changing uncertainties against the same source occurrence before handoff, re-anchor pending siblings after same-line edits, and recover missing cold-review results.
+- **prior-work-retrieval** (`daymade-claude-code` v5.3.39 → v5.3.40). Record verified manual source use when the index has no candidate and validate the receipt before dependent work.
+
 - **claude-switch-models-setup** (`daymade-claude-code` v5.3.38 → v5.3.39). Route pinned launcher upgrades to the pin-update procedure and bind candidate previews to the deployed source repositories.
 
 - **claude-switch-models-setup** (`daymade-claude-code` v5.3.37 → v5.3.38). Preview source synchronization with the candidate helper before switching the active pin, then verify that the normal profile launcher reaches Claude Code.

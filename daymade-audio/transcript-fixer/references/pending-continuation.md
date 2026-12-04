@@ -25,6 +25,22 @@ For wrong-window, misleading component and evidence-interface cases, use the
 uses [its source-bound queue record](review_queue_dashboard.md#a-place-name-heard-again-in-the-same-recording);
 it does not authorize generic name classification or a bypass after refusal.
 
+Handle items that can change an edit, a quoted figure, an attribution, or a
+decision first. When the speaker is reading a display or the meeting replays a
+clip, locate that exact occurrence and read the relevant caption, meter, or
+table before cutting more audio. Use the tight and medium audio windows to
+resolve remaining ambiguity. A display can confirm a reference or clarify
+uncertain speech. When clearly audible speech and the display give different
+values, preserve the spoken value and record the display value with the media
+location. Leave a decision unresolved when the recorded evidence supports more
+than one interpretation.
+
+Apply supported changes in place through the review queue and read back the
+transcript before handing over remaining items. Record a confirmed original
+with `kept_original`. For remaining items that affect the reader's next action,
+give the timestamp, the consequence of the ambiguity, and the evidence needed
+to settle it.
+
 ## An explicit human verdict has arrived
 
 1. Read the actual answer together with its original question. Bind it to the

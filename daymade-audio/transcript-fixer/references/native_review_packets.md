@@ -195,6 +195,16 @@ valid results; retry only missing or failed assignments. Remove or replace an
 invalid result only after preserving evidence needed to diagnose it. Conflicting
 results for one segment require explicit reconciliation, not last-file-wins.
 
+Treat a reader's progress message as a status update. For a finished read,
+require its assigned result file to pass the segment checks in `check`.
+If a reader reports completion and its result is missing, use the
+[reader recovery procedure](native_second_pass.md#cold-review-adjudication-and-recovery).
+A replacement assignment should name only the
+missing packet, its exact output path, and the compact residual schema. For
+example, with one valid result and three readers' acknowledgements, retain the
+valid segment and recover the three missing results. Rerun `check` against the
+whole run before adjudication.
+
 Keep these states separate in the final handoff: independent review coverage,
 the exact-file queue's pending verdicts, and the owning repository's archival or
 publication state. A pushed file may still be a draft. Use current queue readbacks
