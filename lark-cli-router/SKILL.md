@@ -25,6 +25,9 @@ instead of copying their domain instructions into another static catalog.
   current task.
 - Do not bypass `lark-cli` with browser automation, raw `curl`, or guessed API
   contracts while the CLI or one of its embedded guides covers the task.
+- An explicitly authorized request for edit access to a known Minute follows
+  [the Minutes access-request route](references/auth-recovery.md#request-edit-access-to-a-minute),
+  including the scoped native-page branch when the CLI app lacks the request scope.
 
 ## Find an existing recording by date
 

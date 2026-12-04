@@ -242,3 +242,32 @@ with the same explicit `--profile` and `--as user`. Only that result establishes
 usable access to the requested resource. Keep unrelated scope gaps separate;
 permission denial stops that target/profile/identity route. When the user confirms consent, resume by
 reading the original flow and performing that target read as soon as the bound credentials are verified.
+
+## Request edit access to a Minute
+
+Use this route when the user explicitly asks to submit edit-access requests.
+Bind the requester using [source account binding](source-account-binding.md).
+Verify each Minute's canonical URL and owning tenant against the requested
+scope. Use the current Drive guide or `lark-cli schema drive.permission.members.auth`
+to check `type=minutes`, `action=edit` as the requester. A successful
+`data.auth_result=true` closes the item as already editable. A successful
+`false` identifies the items eligible for a request. A failed or missing read
+leaves the effective permission unknown.
+
+Read the installed guide with
+`lark-cli skills read lark-meeting/references/lark-minutes-apply-permission.md`.
+Use `minutes +apply-permission` as the requester. Check
+`minutes:permission:apply` at both the app and user layers. When the app has
+the scope and the user needs a grant, follow the authorized login recovery
+above. When the app lacks the scope, use the original Minute's native
+**Share → Request Edit Permission** entry if available to the same signed-in
+requester. Verify the displayed account, organization, Minute, requested role,
+and owner before confirming. The owner still decides whether to grant access.
+If the entry is unavailable or the platform denies the request, report the
+exact blocker for that item.
+
+Record a successful CLI response or native “Request sent” confirmation as
+submitted. Recheck effective edit access with the same requester to establish
+whether permission has taken effect. If submission was uncertain, reconcile
+the request state before retrying. A `false` edit check alone leaves the
+submission outcome unknown. Preserve per-item results in a partial batch.
