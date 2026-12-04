@@ -357,6 +357,14 @@ not guaranteed reversible. Cross-file action packs do not form a filesystem
 transaction. A successful retry records prior text without taking ownership of
 its earlier write, so a later `reopen` need not remove that prior text.
 
+When several pending rows share a line, apply their already-supported verdicts
+one at a time. After a file edit, read the next row's exact occurrence against
+the current line. If its recorded context changed, use `--reanchor-review` to
+bind the same occurrence, then retry that row's verdict and read back both the
+body and queue. For example, fixing a brand can change the stored context for a
+separate model-name row in the same sentence. That row still requires its own
+evidence and verdict.
+
 Stop dependent work on any nonzero exit or JSON `error`. A successful command
 after a shell newline can hide the resolve command's exit status. Chain dependent
 commands with `&&` or use a subprocess that checks the return code, then separately

@@ -276,6 +276,16 @@ uv run --no-project python scripts/prior_work.py complete \
   --session-id "$CODEX_SESSION_ID"
 ```
 
+Run `check --session-id "$CODEX_SESSION_ID"` immediately after `complete`.
+When the requested work depends on this retrieval, verify the receipt before
+starting that work. If the index returns no candidate but a required manual
+route leads to the original record, open it and verify the result there. For
+example, a meeting index can lead to a prior corrected transcript and its raw
+version at one Git commit. Compare the same utterance and the recorded method,
+then cite the exact source, method, and observed outcome in
+`--manual-complete`. Record decisions for the run's actual candidates and
+describe manually verified reuse and remaining coverage limits in the receipt.
+
 If none qualify, use `--no-reuse-reason` with the verified mismatch. “No hits”
 is not a reason; it is a retrieval observation and may require widening terms or
 resolving a failed carrier. A zero-candidate required carrier cannot be
