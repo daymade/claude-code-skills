@@ -116,9 +116,11 @@ the recovery window with Kimi. Match attempted sessions to their current
 terminal TTYs, including unresolved live sessions of the selected tools.
 An absent creation receipt is still an uncertain outcome. When the window
 or any attempted session cannot be bound, keep the current tabs available
-for inspection. Use the existing-window route only when Kimi verifies the
-recovery window and its selected tab, every attempted launch has been
-accounted for, and the chosen IDs are still wanted and verified absent.
+for inspection. Account for every attempted launch and select only wanted
+IDs verified absent. Immediately before an existing-window retry,
+[bring the recovery window forward and verify it with Kimi](#locate-already-open-recovered-tabs).
+Confirm it is frontmost and that the selected tab is the intended target.
+Stop if either binding is uncertain.
 
 Use the current window ID returned by Kimi to observe the recovery window.
 Verify [readable history](#verify-history-readiness-after-process-reconciliation)
