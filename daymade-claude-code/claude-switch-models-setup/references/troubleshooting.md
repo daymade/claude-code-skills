@@ -392,6 +392,14 @@ layouts as a version repair.
    ```
 
 3. Read back that profile's installed plugin record and its new cache directory.
+   Before repointing the live helpers, invoke the candidate
+   `scripts/sync-local-skill-sources.py` directly in its default dry-run mode.
+   Use the same activation manifest and Claude, agents, and legacy Codex roots
+   as the deployed invocation. Review its exit status and target conflicts.
+   Resolve conflicts through the [source owner](local-source-sync-architecture.md#host-specific-user-skill-activation)
+   before switching the helpers. The new launcher can propagate a refusal that
+   an older launcher reported while continuing to open the profile.
+
    **Identify the helper links by listing the symlinks actually in the config
    directory, not by reading the deployment set in `scripts/setup.sh`.** That set
    is what the installer creates; a machine can carry links beyond it, and every
@@ -420,7 +428,10 @@ layouts as a version repair.
    pass. Independently read back the helper targets, installation record, plist
    interpreter and scheduling fields, and a new success timestamp in the watcher
    log. Compare scheduling with the daemon implementation, not a copied interval
-   in prose. Repeat the target-specific fresh-host gate from `skill-governance`.
+   in prose. Run the normal affected profile entry point with `--version`
+   (for example, `csk --version` if that alias is configured). Require exit 0 and
+   the native Claude Code version after the launch banner. Repeat the
+   target-specific fresh-host gate from `skill-governance`.
 
 For an authorized one-shot source-link repair, preview before applying:
 
