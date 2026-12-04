@@ -5,7 +5,7 @@
 | Observed path | Observation and scope |
 |---|---|
 | `ghostty +new-window` CLI action | `+new-window is not supported on this platform` (verified) |
-| AppleScript tab dictionary | Ghostty 1.4.0 supports `new surface configuration from {...}` with `initial working directory` and `initial input` for the configured shell. `new tab in w` inserts to the right of the selected tab. `select tab` has no single-event atomic compare-and-select operation. The helper resolves the target tab, then rechecks the front window and selected tab immediately before selecting. Use window and tab IDs, terminal TTYs, tab-level `name override` and `move_tab:<relative-offset>` to restore and verify process bindings, titles and order. |
+| AppleScript tab dictionary | `select tab` has no single-event atomic compare-and-select operation. Use window and tab IDs, terminal TTYs, tab-level `name override` and `move_tab:<relative-offset>` to verify process bindings, titles and order. The [native adapter](../scripts/ghostty_windows.py) owns target checks. |
 | Kimi native AX observation | a later live probe exposed `AXTabGroup`, tab titles and selected `AXRadioButton` values; use these for observation, not as proof of a complete session-to-window map |
 | `AXUIElement` / `AXValue` readback & overflowed `AXTabGroup` | Ghostty `SurfaceView` backs `AXValue` with `cachedScreenContents` (`500 ms` TTL); reading `AXValue` within `500 ms` of synthetic or remote input can return stale pre-input text and trigger false-negative retries—wait `>500 ms` (e.g., `650 ms`) or cross-check `/dev/ttys*` `atime`. When native tabs overflow window width, `AXTabGroup` child indices shift as tabs scroll (and the visible button count can be smaller than total tabs); re-bind by tab title, window ID, or TTY/SID rather than reusing a prior round's numeric index. |
 | Kimi computer-use side-channel check of a snapshot | window titles carry `<task> | <project>`, matchable against each session's manifest cwd; tab titles carry no session id, so this proves recorded sessions are visibly real, never a per-ID map. Targetable-window listings can omit minimized/other-Space windows that the AX tree still names, and a window leaving the visible list says nothing about process liveness — re-run `check` after observing window changes instead of inferring loss (verified 2026-11-08: a window left the targetable list while every recorded session stayed present) |
@@ -49,8 +49,9 @@ script checks process presence, not Kimi availability or readable history.
    takeover and reconcile read-only. Native process-only restores return to the
    initiating tab after reconciliation if the restore window and last opened tab
    are still selected.
-3. The helper skips already-live IDs and checks new launches in short batches
-   before opening more tabs. Read the final `auto-check` against the full wanted
+3. In the default active-window route, the helper skips already-live IDs and
+   checks new launches in short batches before opening more tabs. Read the
+   final `auto-check` against the full wanted
    set. For native creation it also checks that each ID runs on the returned TTY.
    `--reconcile-seconds` sets the polling budget for each checkpoint and the
    final full-set check. An in-flight process inventory has its own deadline
@@ -70,12 +71,60 @@ script checks process presence, not Kimi availability or readable history.
 5. A host denial of Ghostty UI automation is a boundary, not a transport fault.
    Prepare the manifest and a user-run command; after the user runs it, reconcile
    read-only. Do not use osascript as an alternative to a denied UI tool.
-6. The ordinary batch helper opens missing sessions as tabs in the active window.
+6. The batch helper defaults to opening missing sessions as tabs in the active window.
    Apply the recorded-layout procedure below when the manifest supports it;
    otherwise retain session-list order and report that layout writes are skipped.
    Multi-window placement and split geometry remain outside this helper. Tell the
    user this boundary before a large restore. A separate switch workflow's
    explicit layout selection remains governed by that workflow.
+
+### Choose the recovery archive after an interruption
+
+For a crash or reboot, compare saved snapshot timestamps with the interruption
+time and inspect the coverage of the intended pre-interruption archive. On macOS,
+`sysctl -n kern.boottime` gives the current boot time for a reboot comparison.
+The observer can advance `latest.json` as soon as it saves a changed inventory
+after startup. Use the selected timestamped archive as an explicit `--snapshot`
+through preview, restore and verification. When the archive is missing or
+incomplete, follow [candidate selection](session_liveness.md#select-recovery-candidates-by-a-time-window)
+before filling gaps with verified IDs.
+
+### Restore into one new window
+
+Use the exact archive chosen for recovery. Run the first command to inspect the
+selection, then omit only `--dry-run` to open it.
+
+```bash
+python3 <skill-dir>/scripts/ghostty_session.py restore --snapshot <archive.json> --all --new-window --include-shells --dry-run
+```
+
+`--new-window` uses the native adapter to create a distinct window. Include
+ordinary shells only if the manifest contains a captured, single-window layout
+that maps every selected session, with the shell directories still present.
+A carried-forward layout cannot qualify. The script uses the recorded directory
+and titles to open each eligible empty shell. For session tabs alone, omit
+`--include-shells`. Saved raw commands are evidence only.
+
+The preflight stops on already-live selected IDs or unresolved live IDs of a
+selected tool. This prevents opening a second copy before identity can be checked.
+A dry run never opens the app. The helper reconciles the confirmed TTY bindings
+after the window's creation loop.
+
+After partial or unconfirmed creation, stop automated retry. Re-read the
+original archive with `check --snapshot <archive.json> --strict` and locate
+the recovery window with Kimi. Match attempted sessions to their current
+terminal TTYs, including unresolved live sessions of the selected tools.
+An absent creation receipt is still an uncertain outcome. When the window
+or any attempted session cannot be bound, keep the current tabs available
+for inspection. Account for every attempted launch and select only wanted
+IDs verified absent. Immediately before an existing-window retry,
+[bring the recovery window forward and verify it with Kimi](#locate-already-open-recovered-tabs).
+Confirm it is frontmost and that the selected tab is the intended target.
+Stop if either binding is uncertain.
+
+Use the current window ID returned by Kimi to observe the recovery window.
+Verify [readable history](#verify-history-readiness-after-process-reconciliation)
+after process reconciliation.
 
 ## Restore recorded tab order and titles
 

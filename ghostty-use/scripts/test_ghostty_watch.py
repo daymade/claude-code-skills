@@ -709,6 +709,22 @@ class SnapshotTest(unittest.TestCase):
         record = json.loads((self.latest.parent.parent / 'watcher' / 'last-cycle.json').read_text())
         self.assertIn('deploy', record)
 
+    def test_partial_snapshot_does_not_bind_archived_tty_to_a_new_shell(self):
+        live = session(S1)
+        old = session(S2, tty='ttys002')
+        self.run_cycle([live, old], capture=self.layout([live, old]))
+        observation_now = observation([live], [unknown()])
+        observation_now['terminal_inventory'] = [{'tty': 'ttys002', 'kind': 'other', 'cwd': '/tmp'}]
+        with mock.patch('ghostty_windows.capture_window_structure', return_value=self.layout([live, old])):
+            result = watch.cycle(self.state, lambda deadline: observation_now)
+        self.assertEqual(result['retained_unverified'], 1)
+        saved = json.loads(self.latest.read_text())
+        self.assertEqual(next(r['membership'] for r in saved['sessions'] if r['sid'] == S2),
+                         'retained-unverified')
+        tabs = saved['windows']['windows'][0]['tabs']
+        self.assertEqual(tabs[0]['terminals'][0]['session']['sid'], S1)
+        self.assertIsNone(tabs[1]['terminals'][0]['session'])
+
     def test_title_set_edit_and_clear_each_publish_once(self):
         rows = [session(S1)]
         first = self.layout(rows, {S1: 'Synthetic group'})

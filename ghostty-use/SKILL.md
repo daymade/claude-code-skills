@@ -59,8 +59,8 @@ Record the original terminal owner separately from the destination layout.
 | You just said / want | Run |
 |---|---|
 | Quitting for an update / reboot ("重启前保存会话") | `snapshot` |
-| Periodic backup, save only changes ("定期增量快照") | Read automatic-snapshots.md, then `ghostty_watch.py install --apply` |
-| Rebooted, want tabs back ("恢复之前的窗口") | Inspect snapshot coverage first. If absent, outdated or partial (unresolved TUIs or retained-unverified rows), follow [candidate selection](references/session_liveness.md#select-recovery-candidates-by-a-time-window) before reconstructing the selected manifest and restoring it |
+| Periodic backup, save only changes ("定期增量快照") | [Install, upgrade or verify the observer](references/automatic-snapshots.md) |
+| Rebooted, want tabs back ("恢复之前的窗口") | [Choose the recovery archive](references/restore_mechanics.md#choose-the-recovery-archive-after-an-interruption) |
 | "Which UU terminal sessions are open?" / "在 Ghostty 看 UU 会话" | [Read the live roster and attach](references/restore_mechanics.md#attach-live-terminal-sessions) when opening tabs is requested |
 | "Save the UU sessions before it quits" / "把 UU 会话搬到当前窗口的普通标签" | `snapshot-uu`, then [plan and verify the move](references/restore_mechanics.md#move-uu-sessions-to-ordinary-ghostty-tabs) |
 | "I can't find the restored sessions" / "我看不到这些会话" | [Locate the existing Ghostty tabs](references/restore_mechanics.md#locate-already-open-recovered-tabs) and identify their windows before considering another restore |
@@ -115,6 +115,9 @@ python3 <skill-dir>/scripts/ghostty_session.py restore --snapshot <manifest.json
 # Carry the selected --only/--exclude options into this preview, then omit --dry-run to execute.
 ```
 
+When the user requests a new window, follow [new-window restore](references/restore_mechanics.md#restore-into-one-new-window)
+and choose whether to include recorded ordinary shells.
+
 Without `--all`, manual manifests select active sessions only; automatic manifests
 select their recorded set. Use `--all` to include waiting/quota/dead/stale/unknown rows.
 
@@ -138,9 +141,10 @@ terminal surfaces, with tab titles, `name override`, per-surface TTY/PID/cwd)
 through the Ghostty scripting dictionary when available; window/tab mapping
 then reads known in the report and manifest, unknown on fallback. If the user supplies a tab count, record it with `snapshot --expected-tabs <N>`;
 do not use matching session/TTY totals as proof of current-window coverage.
-State the window/tab coverage boundary before the update: `unmapped_tab_ttys`
-are plain-shell tabs kept with `session: null`; `sessions_without_tab` are
-headless or already-closed sessions. An empty observation
+Use the [per-surface identity check](references/session_liveness.md#resolve-artifacts-and-identity)
+for an unmatched TTY. It can belong to an ordinary terminal or to an unresolved
+or duplicate AI process. `sessions_without_tab` records session TTYs absent from
+the captured tree. An empty observation
 refuses to replace the previous backup. Non-AI commands and unresolved argv are
 evidence, not instructions to execute automatically.
 Use `restore --dry-run` to preview the reopen commands without GUI actions.
@@ -237,10 +241,11 @@ inspection.
   per TUI; an undecidable race (equidistant claims) refuses to the unresolved
   section rather than guessing. For Antigravity (`agy`), argv selectors
   (`--conversation`, `-r`, `--resume`) anchor directly; UUID-less `agy` TUIs are
-  anchored (`lsof-brain`) via open `~/.gemini/antigravity-cli/brain/<UUID>`
-  handles filtered to top-level conversations (`nesting_depth == 0`) in read-only
-  `conversation_summaries.db`, failing closed to unresolved when the index is
-  unavailable or multiple/colliding parent handles appear. Live TUIs matching
+  anchored via process-owned `presence/<UUID>.lock` or `brain/<UUID>` handles
+  in the Antigravity CLI data directory. Candidates must match top-level rows in
+  the read-only summary database. A unique compatible presence handle can
+  disambiguate multiple brain directories. A conflicting, unindexed or shared
+  identity stays unresolved. Live TUIs matching
   neither way are persisted as unresolved rows and printed in the snapshot
   report — visible, never silently dropped.
 - **Liveness**: last timestamp read from the *content* of the session file — not
@@ -292,10 +297,10 @@ user-local data outside the skill bundle; no default mapping ships.
 | `check` says present but tab looks empty | another live process already claimed that session id (e.g. resumed in another tab) |
 | Legacy restore cannot send keystrokes | [Restore protocol](references/restore_mechanics.md#the-working-protocol) |
 | a brand-new tab is missing from the session list | a fresh TUI has no argv UUID and its transcript file appears with its first message; until then it shows under unresolved live TUIs. A late first message can fall outside the upper window defined by `FIRST_WRITE_WINDOW_SECONDS` and the candidate filters in [the resolver](scripts/ghostty_session.py) |
-| an obviously active session still shows as unresolved | replay the resolver against the real inputs instead of guessing: `python3 -I` + importlib to load `scripts/ghostty_session.py`, then call `_claude_candidates(cwd, process_start_epoch)` (or `_codex_candidates`), or `_assign_agy_sessions` for `agy` (inspect open `brain/<UUID>` handles via `lsof` and `conversation_summaries.db` read-only indexing). Empty candidates for Claude/Codex point at the filter layer — birth window, or `_head_cwd` identity verification failing closed on its shared `MAX_IDENTITY_HEAD_BYTES` head budget or a foreign sessionId — not at multi-TUI assignment. `_head_cwd(path, expected_sid=sid)` returning None while `_head_cwd(path)` returns a cwd isolates expected-identity/bounded-head verification; inspect the head to distinguish budget overflow from a foreign, missing, or invalid sessionId |
+| an obviously active session still shows as unresolved | Inspect the actual inputs to the [identity resolver](scripts/ghostty_session.py). For Claude or Codex, check transcript birth time and the expected ID in the bounded transcript head before inspecting multi-TUI assignment. For Antigravity CLI, review the [recorded anchor rules](#what-manual-snapshot-records-per-session) and check the TUI's open handles and read-only index evidence. |
 | a long-open TUI stays unresolved with no transcript of its own | nothing born in its start window means no fresh-TUI anchor: either the tab was never used, or it resumed an older session inside the TUI whose rollout predates the process start (outside the fresh-TUI window by design). Both are correct unresolved behavior — establish which before treating it as a defect |
-| `osascript` targeting Ghostty hangs or pops an Automation TCC modal from a remote shell | unapproved remote terminal hosts (e.g., `uuyc-mux` or another remote-access shell) trigger a blocking macOS Automation consent prompt even on direct `tell application "Ghostty"`; use native Swift `CGWindowListCopyWindowInfo` + `AXUIElement` for read-only inspection and wrap required `osascript` calls with `timeout` (see [native observation boundary](references/restore_mechanics.md#current-native-observation-boundary)) |
-| remote desktop or synthetic Unicode input is silently dropped in some Ghostty tabs while sibling tabs work | a Ghostty tab with an active uncommitted CJK IME preedit (`markedText`) silently swallows `CGEventKeyboardSetUnicodeString` (`keyCode=0`) events while clean tabs keep accepting them; switch the macOS input source to `com.apple.keylayout.ABC` (or clear the tab's preedit) before remote/synthetic input and restore afterward. For AX readback after input, wait `>500 ms` to clear Ghostty's `AXValue` cache (see [native observation boundary](references/restore_mechanics.md#current-native-observation-boundary)) |
+| `osascript` targeting Ghostty hangs or pops an Automation TCC modal from a remote shell | Check Automation permission for the invoking app under the [restore protocol](references/restore_mechanics.md#the-working-protocol). Stop input while consent is blocked and use the [Ghostty observation channel](#ghostty-interaction-channel) to inspect the window. |
+| remote desktop or synthetic Unicode input is silently dropped in some Ghostty tabs while sibling tabs work | An uncommitted CJK IME preedit can swallow synthetic Unicode events. Switch to the ABC input source or clear the preedit before input, then restore the previous input source. Follow the [AX readback guidance](references/restore_mechanics.md#current-native-observation-boundary). |
 
 ## One-shot helper terminals and original sessions
 

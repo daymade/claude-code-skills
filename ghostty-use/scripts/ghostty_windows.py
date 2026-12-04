@@ -11,6 +11,7 @@ import math
 import os
 import re
 import subprocess
+from urllib.parse import unquote
 
 OSASCRIPT = "osascript"
 
@@ -20,13 +21,21 @@ on run argv
   set expectedWindow to item 2 of argv
   set expectedTab to item 3 of argv
   set restoreCwd to item 4 of argv
+  set createWindow to (item 5 of argv is "new-window")
+  set tabTitle to item 6 of argv
+  set terminalTitle to item 7 of argv
   tell application "Ghostty"
-    if restoreCwd is "" then
+    if restoreLine is "" then
+      set cfg to new surface configuration from {initial working directory:restoreCwd}
+    else if restoreCwd is "" then
       set cfg to {initial input:(restoreLine & linefeed)}
     else
       set cfg to new surface configuration from {initial working directory:restoreCwd, initial input:(restoreLine & linefeed)}
     end if
-    if (count of windows) is 0 then
+    if createWindow then
+      set w to new window with configuration cfg
+      set t to selected tab of w
+    else if (count of windows) is 0 then
       if expectedWindow is not "" or expectedTab is not "" then error "Restore window was closed"
       set w to new window with configuration cfg
       set t to selected tab of w
@@ -44,6 +53,11 @@ on run argv
       end try
       delay 0.05
     end repeat
+    -- A title failure must not hide the binding for a tab that already started.
+    try
+      if tabTitle is not "" then set name override of t to tabTitle
+      if terminalTitle is not "" then set name override of focused terminal of t to terminalTitle
+    end try
     return (id of w) & linefeed & (id of t) & linefeed & surfaceTTY
   end tell
 end run
@@ -62,10 +76,14 @@ def supports_native_restore(timeout=8):
     return tuple(map(int, version.groups())) >= (1, 4)
 
 
-def open_restore_tab(command, *, cwd="", window_id="", selected_tab_id="", timeout=12):
+def open_restore_tab(command, *, cwd="", window_id="", selected_tab_id="", timeout=12,
+                     new_window=False, tab_title="", terminal_title=""):
     """Open a native tab with startup input, returning the exact tab and TTY."""
+    if new_window and (window_id or selected_tab_id):
+        raise ValueError("new window cannot target an existing window or tab")
     result = subprocess.run(
-        [OSASCRIPT, "-e", _RESTORE_TAB_APPLESCRIPT, "--", command, window_id, selected_tab_id, cwd],
+        [OSASCRIPT, "-e", _RESTORE_TAB_APPLESCRIPT, "--", command, window_id, selected_tab_id,
+         cwd, "new-window" if new_window else "", tab_title, terminal_title],
         capture_output=True, text=True, timeout=timeout,
     )
     if result.returncode:
@@ -94,48 +112,61 @@ end tell
     selected = result.stdout.strip()
     return selected if result.returncode == 0 and selected else None
 
+
+def capture_window_ids(timeout=8):
+    """Read stable native window IDs, including an empty list when Ghostty is absent."""
+    script = """
+if application "Ghostty" is not running then return ""
+tell application "Ghostty" to set windowIDs to id of every window
+set AppleScript's text item delimiters to linefeed
+return windowIDs as text
+"""
+    result = subprocess.run([OSASCRIPT, "-e", script], capture_output=True, text=True, timeout=timeout)
+    if result.returncode:
+        raise ValueError(_applescript_error(result, "Ghostty window ID capture failed"))
+    return set(result.stdout.splitlines()) - {""}
+
 _WINDOW_STRUCTURE_APPLESCRIPT = """
 on run
   set tabCh to character id 9
   set nl to linefeed
-  set out to ""
+  set out to "GHOSTTY-LAYOUT-2" & nl
   tell application "Ghostty"
-    repeat with w in windows
-      set out to out & "WINDOW" & tabCh & (id of w) & tabCh & (name of w) & nl
-      repeat with t in tabs of w
-        set selF to "false"
-        try
-          if selected of t then set selF to "true"
-        end try
-        set ovr to ""
-        try
-          set ovr to (name override of t)
-        end try
-        set out to out & "TAB" & tabCh & (id of w) & tabCh & (id of t) & tabCh & (index of t) & tabCh & selF & tabCh & ovr & tabCh & (name of t) & nl
-        repeat with tm in terminals of t
-          set tovr to ""
-          try
-            set tovr to (name override of tm)
-          end try
-          set tcwd to ""
-          try
-            set tcwd to (working directory of tm)
-          end try
-          set tp to ""
-          try
-            set tp to ((pid of tm) as text)
-          end try
-          set tt to ""
-          try
-            set tt to (tty of tm)
-          end try
-          set out to out & "TERM" & tabCh & (id of t) & tabCh & (id of tm) & tabCh & tt & tabCh & tp & tabCh & tcwd & tabCh & tovr & tabCh & (name of tm) & nl
+    repeat with w in (get windows)
+      set wp to (get properties of w)
+      set wid to id of wp
+      set out to out & "WINDOW" & tabCh & wid & tabCh & my fieldText(name of wp) & nl
+      repeat with t in (get tabs of w)
+        set tp to (get properties of t)
+        set tid to id of tp
+        set out to out & "TAB" & tabCh & wid & tabCh & tid & tabCh & (index of tp) & tabCh & (selected of tp) & tabCh & my fieldText(name override of tp) & tabCh & my fieldText(name of tp) & nl
+        repeat with tm in (get terminals of t)
+          set mp to (get properties of tm)
+          set out to out & "TERM" & tabCh & tid & tabCh & (id of mp) & tabCh & (tty of mp) & tabCh & (pid of mp) & tabCh & my fieldText(working directory of mp) & tabCh & my fieldText(name override of mp) & tabCh & my fieldText(name of mp) & nl
         end repeat
       end repeat
     end repeat
   end tell
   return out
 end run
+
+on fieldText(value)
+  if value is missing value then return ""
+  set value to my replaceText(value as text, "%", "%25")
+  set value to my replaceText(value, tab, "%09")
+  set value to my replaceText(value, linefeed, "%0A")
+  return my replaceText(value, return, "%0D")
+end fieldText
+
+on replaceText(value, needle, replacement)
+  set savedDelimiters to AppleScript's text item delimiters
+  set AppleScript's text item delimiters to needle
+  set chunks to text items of value
+  set AppleScript's text item delimiters to replacement
+  set resultText to chunks as text
+  set AppleScript's text item delimiters to savedDelimiters
+  return resultText
+end replaceText
 """
 
 _TERMINAL_COMMAND_APPLESCRIPT = """
@@ -228,8 +259,13 @@ def _to_int(value, default=None):
 def parse_window_structure(text):
     """Parse WINDOW/TAB/TERM tab-separated lines into the manifest windows block."""
     windows, tabs, terms = [], {}, {}
-    for line in text.splitlines():
+    marker = "GHOSTTY-LAYOUT-2\n"
+    escaped = text.startswith(marker)
+    lines = text.removeprefix(marker).split('\n') if escaped else text.splitlines()
+    for line in lines:
         parts = line.split("\t")
+        if escaped:
+            parts = [unquote(field) for field in parts]
         kind = parts[0] if parts else ""
         if kind == "WINDOW" and len(parts) >= 3:
             windows.append({"id": parts[1], "name": parts[2]})
@@ -281,8 +317,8 @@ def join_windows_to_sessions(windows, sessions):
     Mutates ``windows`` in place and is not idempotent (repeat calls grow
     ``unmapped_tab_ttys``); call once per parsed capture.
 
-    unmapped_tab_ttys: tab TTYs with no snapshot session (plain shells).
-    sessions_without_tab: snapshot sessions with no tab (headless or closed).
+    unmapped_tab_ttys: captured surfaces without a session match by TTY.
+    sessions_without_tab: session TTYs absent from the captured surfaces.
     """
     tty_to_session = {}
     for entry in sessions:
@@ -312,28 +348,43 @@ def join_windows_to_sessions(windows, sessions):
     return windows
 
 
-def canonical_layout(windows):
+def ordinary_terminal_cwds(inventory):
+    """Return working directories recorded for surfaces outside the AI inventory."""
+    return {os.path.basename(row['tty']): row['cwd'] for row in inventory
+            if row.get('kind') == 'other' and row.get('tty') and row.get('cwd')}
+
+
+def canonical_layout(windows, inventory=()):
     """Return the change-only layout projection, or None when capture is unknown.
 
     Window/tab IDs, TTYs, PIDs, automatic titles and selection are deliberately
-    excluded. Only mapped session order, native indexes and tab-level custom
-    titles affect the automatic-backup change predicate.
+    excluded. Compare mapped sessions and recorded ordinary surfaces in tab order.
     """
     if not isinstance(windows, dict) or not windows.get("captured"):
         return None
+    shells = ordinary_terminal_cwds(inventory)
     rows = []
     try:
         for window_index, window in enumerate(windows["windows"], 1):
             for tab in window["tabs"]:
                 sids = [(term.get("session") or {}).get("sid") for term in tab["terminals"]]
                 sids = [sid for sid in sids if isinstance(sid, str) and sid]
-                if not sids:
+                cwd = [shells[tty] for term in tab["terminals"]
+                       if (tty := os.path.basename(term.get('tty') or '')) in shells
+                       and not term.get('session')]
+                if not sids and not cwd:
                     continue
                 title = tab.get("title_override") or ""
                 if not isinstance(title, str):
                     raise ValueError("tab title override must be text")
-                rows.append({"window": window_index, "tab": int(tab["index"]),
-                             "sessions": sids, "title_override": title})
+                row = {"window": window_index, "tab": int(tab["index"]),
+                       "sessions": sids, "title_override": title}
+                if cwd:
+                    row['ordinary_cwds'] = cwd
+                surface_titles = [term.get('title_override') or '' for term in tab['terminals']]
+                if any(surface_titles):
+                    row['terminal_title_overrides'] = surface_titles
+                rows.append(row)
     except (KeyError, TypeError, AttributeError) as error:
         raise ValueError("invalid captured window layout") from error
     return rows

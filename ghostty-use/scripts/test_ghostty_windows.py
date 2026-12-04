@@ -128,9 +128,10 @@ class NativeRestoreTests(unittest.TestCase):
                                                  selected_tab_id='previous', timeout=9),
                              ('win-1', 'tab-a', '/dev/ttys001'))
         self.assertEqual(run.call_args_list, [
-            mock.call([gw.OSASCRIPT, '-e', gw._RESTORE_TAB_APPLESCRIPT, '--', command, '', '', ''],
+            mock.call([gw.OSASCRIPT, '-e', gw._RESTORE_TAB_APPLESCRIPT, '--', command, '', '', '', '', '', ''],
                       capture_output=True, text=True, timeout=12),
-            mock.call([gw.OSASCRIPT, '-e', gw._RESTORE_TAB_APPLESCRIPT, '--', command, 'win-1', 'previous', cwd],
+            mock.call([gw.OSASCRIPT, '-e', gw._RESTORE_TAB_APPLESCRIPT, '--', command,
+                       'win-1', 'previous', cwd, '', '', ''],
                       capture_output=True, text=True, timeout=9),
         ])
         script = gw._RESTORE_TAB_APPLESCRIPT
@@ -140,6 +141,17 @@ class NativeRestoreTests(unittest.TestCase):
                       'initial input:(restoreLine & linefeed)}', script)
         self.assertIn('new window with configuration cfg', script)
         self.assertIn('new tab in w with configuration cfg', script)
+
+    def test_new_window_can_open_empty_shell_without_startup_input(self):
+        result = subprocess.CompletedProcess([], 0, stdout="new-window\ntab-a\n/dev/ttys001\n", stderr="")
+        with mock.patch.object(gw.subprocess, 'run', return_value=result) as run:
+            self.assertEqual(gw.open_restore_tab('', cwd='/fixture', new_window=True,
+                                                 tab_title='Shell', terminal_title='Surface'),
+                             ('new-window', 'tab-a', '/dev/ttys001'))
+        self.assertEqual(run.call_args.args[0][-7:],
+                         ['', '', '', '/fixture', 'new-window', 'Shell', 'Surface'])
+        with self.assertRaisesRegex(ValueError, 'existing window'):
+            gw.open_restore_tab('', cwd='/fixture', new_window=True, window_id='existing-window')
 
     def test_native_open_refuses_an_error_or_unusable_binding_with_cwd(self):
         for code, stdout, stderr, reason in (
@@ -200,6 +212,32 @@ class NativeRestoreTests(unittest.TestCase):
 
 
 class LayoutProjectionTests(unittest.TestCase):
+    def test_escaped_layout_preserves_controls_and_literal_percent_codes(self):
+        raw = ("GHOSTTY-LAYOUT-2\nWINDOW\tw\tWindow\n"
+               "TAB\tw\ttab\t1\ttrue\tcustom%09title%0Aend\tname%250A\n"
+               "TERM\ttab\tsurface\t/dev/ttys001\t1\t/tmp/a%0Db\t%2525\tTerminal\n")
+        window = gw.parse_window_structure(raw)['windows'][0]
+        tab = window['tabs'][0]
+        self.assertEqual(tab['title_override'], 'custom\ttitle\nend')
+        self.assertEqual(tab['title'], 'name%0A')
+        self.assertEqual(tab['terminals'][0]['cwd'], '/tmp/a\rb')
+        self.assertEqual(tab['terminals'][0]['title_override'], '%25')
+
+    def test_projection_detects_last_ordinary_tab_and_its_working_directory(self):
+        block = joined_layout()
+        previous = gw.canonical_layout(block, [])
+        last = copy.deepcopy(block['windows'][0]['tabs'][-1])
+        last['index'] += 1
+        last['terminals'] = [dict(tty='/dev/ttys099', session=None)]
+        block['windows'][0]['tabs'].append(last)
+        inventory = [dict(kind='other', tty='ttys099', cwd='/tmp')]
+        expected = gw.canonical_layout(block, inventory)
+        self.assertEqual(len(expected), len(previous) + 1)
+        self.assertEqual(expected[-1]['ordinary_cwds'], ['/tmp'])
+        self.assertEqual(gw.canonical_layout(block, []), previous)
+        inventory[0]['cwd'] = '/home'
+        self.assertNotEqual(gw.canonical_layout(block, inventory), expected)
+
     def test_projection_ignores_ephemeral_metadata_but_detects_title_and_order(self):
         block = joined_layout()
         baseline = gw.canonical_layout(block)
@@ -210,6 +248,9 @@ class LayoutProjectionTests(unittest.TestCase):
         changed['windows'][0]['tabs'][0]['title'] = 'different automatic title'
         changed['windows'][0]['tabs'][0]['terminals'][0]['pid'] = '999'
         self.assertEqual(gw.canonical_layout(changed), baseline)
+        changed['windows'][0]['tabs'][0]['terminals'][0]['title_override'] = 'Renamed surface'
+        self.assertNotEqual(gw.canonical_layout(changed), baseline)
+        changed['windows'][0]['tabs'][0]['terminals'][0]['title_override'] = block['windows'][0]['tabs'][0]['terminals'][0]['title_override']
         changed['windows'][0]['tabs'][0]['title_override'] = 'Renamed'
         self.assertNotEqual(gw.canonical_layout(changed), baseline)
         reordered = copy.deepcopy(block)

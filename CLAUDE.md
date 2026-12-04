@@ -845,11 +845,11 @@ them instead of restating volatile protocol facts.
 For terminal snapshots, recovery, or finding restored tabs the user cannot see, start with
 the [`ghostty-use` decision tree](ghostty-use/SKILL.md#entry-decision-tree).
 
-To reopen explicit Antigravity conversation IDs with an optional shell alias, [reconstruct the recovery manifest](ghostty-use/SKILL.md#no-suitable-snapshot-reconstruct-the-recovery-manifest) using [ghostty_session.py](ghostty-use/scripts/ghostty_session.py) and [ghostty_windows.py](ghostty-use/scripts/ghostty_windows.py) as the executable authorities.
-
-For an authorized batch restore, follow [the restore protocol](ghostty-use/references/restore_mechanics.md#the-working-protocol)
-and check [history readiness](ghostty-use/references/restore_mechanics.md#verify-history-readiness-after-process-reconciliation)
-before reporting that the conversations are ready to read.
+After a crash or reboot, [select the archive](ghostty-use/references/restore_mechanics.md#choose-the-recovery-archive-after-an-interruption)
+before following the [restore protocol](ghostty-use/references/restore_mechanics.md#the-working-protocol).
+Use [Kimi for Ghostty observation](ghostty-use/SKILL.md#ghostty-interaction-channel)
+and verify [history readiness](ghostty-use/references/restore_mechanics.md#verify-history-readiness-after-process-reconciliation)
+before reporting restored conversations as ready to read.
 
 For one-shot helper exits or attribution of an exited terminal, enter
 [helper terminals and original sessions](ghostty-use/SKILL.md#one-shot-helper-terminals-and-original-sessions).

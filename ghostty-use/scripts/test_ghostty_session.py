@@ -1041,6 +1041,73 @@ class RecoveryWorkflowTest(unittest.TestCase):
         self.assertEqual(result["discovery"]["rejected"][0]["sid"], S_CODEX)
 
 
+class NewWindowRestoreTest(unittest.TestCase):
+    def test_opens_fresh_native_window_then_verifies_its_tab_and_session(self):
+        import types
+
+        session = {'sid': S_CODEX, 'cwd': '/tmp', 'tool': 'codex'}
+        command = 'codex resume ' + S_CODEX
+        options = types.SimpleNamespace(include_shells=False, dry_run=False, reconcile_seconds=2)
+        observed = {'windows': [{'id': 'old-window', 'tabs': []}, {'id': 'new-window', 'tabs': [
+            {'tab_id': 'new-tab', 'title_override': '', 'selected': True,
+             'terminals': [{'tty': '/dev/ttys012', 'title_override': '', 'cwd': '/tmp'}]},
+        ]}]}
+        with mock.patch('ghostty_windows.supports_native_restore', return_value=True), \
+             mock.patch('ghostty_windows.capture_window_ids', return_value={'old-window'}), \
+             mock.patch('ghostty_windows.open_restore_tab',
+                        return_value=('new-window', 'new-tab', '/dev/ttys012')) as opener, \
+             mock.patch('ghostty_windows.capture_window_structure', return_value=observed), \
+             mock.patch.object(gs, 'reconcile', return_value=[]) as reconcile, \
+             redirect_stdout(io.StringIO()):
+            self.assertEqual(gs._restore_new_window({}, [session], {S_CODEX: command}, gs.SessionList(), options), 0)
+            with self.assertRaisesRegex(gs.RecoveryError, 'already-open'):
+                gs._restore_new_window({}, [session], {S_CODEX: command}, gs.SessionList([session]), options)
+            ambiguous = gs.SessionList(unresolved=[{'tool': 'codex', 'tty': 'ttys019'}])
+            with self.assertRaisesRegex(gs.RecoveryError, 'resolve live session identities'):
+                gs._restore_new_window({}, [session], {S_CODEX: command}, ambiguous, options)
+        opener.assert_called_once_with(command, cwd='/tmp', window_id='', selected_tab_id='',
+                                       new_window=True, tab_title='', terminal_title='')
+        reconcile.assert_called_once_with([session], 2, expected_ttys={S_CODEX: 'ttys012'})
+
+    def test_unconfirmed_first_creation_reports_possible_window_without_replay(self):
+        import types
+
+        session = {'sid': S_CODEX, 'cwd': '/tmp', 'tool': 'codex'}
+        options = types.SimpleNamespace(include_shells=False, dry_run=False, reconcile_seconds=2)
+        windows = {'captured': True, 'windows': [{'id': 'original'}, {'id': 'possibly-created'}]}
+        with mock.patch('ghostty_windows.supports_native_restore', return_value=True), \
+             mock.patch('ghostty_windows.capture_window_ids', return_value={'original'}), \
+             mock.patch('ghostty_windows.open_restore_tab', side_effect=ValueError('no TTY receipt')) as opener, \
+             mock.patch('ghostty_windows.capture_window_structure', return_value=windows), \
+             redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()) as error:
+            self.assertEqual(gs._restore_new_window({}, [session], {S_CODEX: 'codex resume ' + S_CODEX},
+                                                    gs.SessionList(), options), 1)
+        self.assertEqual(opener.call_count, 1)
+        self.assertIn('New window IDs observed: possibly-created', error.getvalue())
+
+    def test_restores_only_recorded_shells_and_requested_sessions(self):
+        def tab(index, tty, sid=None):
+            return dict(index=index, selected=index == 2, title_override=f'Tab {index}', terminals=[
+                dict(tty=f'/dev/{tty}', title_override='', session=dict(sid=sid) if sid else None),
+            ])
+        doc = {'window_tab_mapping': 'known', 'windows': {'captured': True, 'windows': [
+            {'id': 'original', 'tabs': [tab(1, 'ttys001'), tab(2, 'ttys002', S_CODEX),
+                                       tab(3, 'ttys003')]},
+        ]}, 'terminal_inventory': [
+            {'tty': 'ttys001', 'kind': 'other', 'cwd': '/tmp'},
+            {'tty': 'ttys003', 'kind': 'ai', 'cwd': '/tmp'},
+        ]}
+        sessions = [{'sid': S_CODEX, 'cwd': '/tmp'}]
+        commands = {S_CODEX: 'codex resume ' + S_CODEX}
+        rows = gs._new_window_tabs(doc, sessions, commands, True)
+        self.assertEqual([(r['sid'], r['command'], r['tab_title'], r['selected']) for r in rows],
+                         [(None, '', 'Tab 1', False), (S_CODEX, commands[S_CODEX], 'Tab 2', True)])
+        self.assertEqual(len(gs._new_window_tabs(doc, sessions, commands, False)), 1)
+        doc['windows']['carried_forward'] = True
+        with self.assertRaisesRegex(gs.RecoveryError, 'one captured window'):
+            gs._new_window_tabs(doc, sessions, commands, True)
+
+
 class AgyReconstructionTest(unittest.TestCase):
     def setUp(self):
         stack = ExitStack()
@@ -2284,6 +2351,24 @@ class AgySessionTest(unittest.TestCase):
         self.assertIn("multiple top-level", by_pid[102]["reason"])
         self.assertNotIn("sid", by_pid[103])
         self.assertIn("no top-level", by_pid[103]["reason"])
+
+    def test_agy_presence_resolves_a_primary_handle_without_using_a_conflicting_id(self):
+        brain = self.app_dir / 'brain'
+        presence = self.app_dir / 'presence'
+        pids = [101, 102, 103]
+        output = '\n'.join([
+            'p101', f'n{brain / S_HEALTHY / "logs"}', f'n{brain / S_CODEX / "logs"}',
+            f'n{presence / (S_HEALTHY + ".lock")}',
+            'p102', f'n{brain / S_PROSE / "logs"}', f'n{presence / (S_CODEX + ".lock")}',
+            'p103', f'n{presence / (S_DEAD + ".lock")}',
+        ])
+        with mock.patch.object(gs, 'AGY_APP_DATA_DIR_OVERRIDE', str(self.app_dir)), \
+             mock.patch('ghostty_watch.run_bounded', return_value=output):
+            rows = gs._assign_agy_sessions([{'pid': pid} for pid in pids], seen={})
+        self.assertEqual(len(rows), 3)
+        self.assertEqual((rows[0]['sid'], rows[0]['anchor']), (S_HEALTHY, 'lsof-presence'))
+        self.assertIn('multiple top-level', rows[1]['reason'])
+        self.assertIn('no top-level', rows[2]['reason'])
 
     def test_assign_agy_sessions_overlap_unindexed_corrupt_db_and_deadline(self):
         brain = self.app_dir / "brain"
