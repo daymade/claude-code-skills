@@ -120,8 +120,11 @@ Rules:
   `main`; a misspelled or retired name repeats the warning until the manifest is
   corrected. A link the checkout registered earlier and no longer does is pruned
   like any other stale managed link, into `.source-sync-backups/`.
-- The syncer creates and verifies the selected links in `~/.agents/skills`
-  before changing any managed legacy links in `~/.codex/skills`.
+- The syncer creates and verifies non-conflicted links in `~/.agents/skills`
+  before changing managed legacy links in `~/.codex/skills`.
+  Selected-path conflicts leave those entries untouched and are reported per Skill.
+  Dry runs show the remaining planned links, and apply passes sync and verify
+  healthy links across all roots. Both exit non-zero if any path was refused.
 - `legacy_codex_compat_skills` is optional. When present it must be an array;
   explicit JSON `null` is invalid. Its names must be a duplicate-free subset of
   `active_skills`. Marketplace expansion does not satisfy this subset rule: even

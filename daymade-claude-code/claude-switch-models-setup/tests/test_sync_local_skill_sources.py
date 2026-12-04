@@ -8,6 +8,7 @@ from contextlib import contextmanager, redirect_stderr
 import os
 from pathlib import Path
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -1186,6 +1187,141 @@ class UserRootMigrationTests(unittest.TestCase):
             "--apply",
             "--quiet",
         ]
+
+    def _conflict_case(self, root: Path) -> tuple[Path, list[Path], list[str]]:
+        repo, manifest = self._marketplace(root, "aaa-conflict")
+        self._skill(repo, "zzz-healthy")
+        names = ["aaa-conflict", "zzz-healthy"]
+        self._register(repo, names)
+        manifest.write_text(json.dumps({
+            "schema_version": 2,
+            "active_skills": names,
+            "active_marketplaces": ["daymade-skills"],
+            "claude_active_marketplaces": ["daymade-skills"],
+            "legacy_codex_compat_skills": names,
+        }), encoding="utf-8")
+        hosts = [root / host / "skills" for host in ("claude", "agents", "codex")]
+        for host in hosts:
+            host.mkdir(parents=True)
+        return repo, hosts, self._main_args(root, repo, manifest)
+
+    def test_main_isolates_foreign_symlinks_in_all_roots(self) -> None:
+        with tempfile.TemporaryDirectory() as raw:
+            root = Path(raw).resolve()
+            repo, hosts, args = self._conflict_case(root)
+            target = self._skill(root / "worktree", "aaa-conflict").source_dir
+            collisions = [host / "aaa-conflict" for host in hosts]
+            for path in collisions:
+                path.symlink_to(target)
+            before = [(path.lstat().st_ino, os.readlink(path)) for path in collisions]
+
+            warnings = io.StringIO()
+            with (
+                redirect_stderr(warnings),
+                mock.patch.object(
+                    sync, "verify_selected_skill_links", wraps=sync.verify_selected_skill_links
+                ) as verify,
+                mock.patch.object(
+                    sync, "verify_legacy_links_match_agents", wraps=sync.verify_legacy_links_match_agents
+                ) as verify_pair,
+            ):
+                with self.assertRaises(RuntimeError) as raised:
+                    sync.main(args)
+
+            verified = {call.args[0]: set(call.args[1]) for call in verify.call_args_list}
+            for host in hosts[:2]:
+                self.assertEqual(verified.get(host), {"zzz-healthy"})
+            verify_pair.assert_called_once()
+            self.assertEqual(set(verify_pair.call_args.args[2]), {"zzz-healthy"})
+            for host, collision in zip(hosts, collisions):
+                self.assertIn(str(collision), str(raised.exception))
+                self.assertIn(str(collision), warnings.getvalue())
+                self.assertTrue((host / "zzz-healthy").is_symlink())
+                self.assertEqual((host / "zzz-healthy").resolve(strict=True), repo / "zzz-healthy")
+                self.assertFalse((host / ".source-sync-backups").exists())
+            self.assertEqual(
+                [(path.lstat().st_ino, os.readlink(path)) for path in collisions], before
+            )
+
+    def test_main_isolates_real_directory_without_skipping_same_name_in_other_roots(self) -> None:
+        with tempfile.TemporaryDirectory() as raw:
+            root = Path(raw).resolve()
+            repo, hosts, args = self._conflict_case(root)
+            collision = hosts[1] / "aaa-conflict"
+            collision.mkdir()
+            marker = collision / "SKILL.md"
+            marker.write_bytes(b"user-owned content\n")
+            inode = collision.stat().st_ino
+
+            with redirect_stderr(io.StringIO()), self.assertRaises(RuntimeError) as raised:
+                sync.main(args)
+
+            self.assertEqual(
+                str(raised.exception),
+                "selected agents Skill path is a real directory; refusing to "
+                f"replace it: {collision}",
+            )
+            self.assertFalse(collision.is_symlink())
+            self.assertEqual(collision.stat().st_ino, inode)
+            self.assertEqual(marker.read_bytes(), b"user-owned content\n")
+            self.assertFalse((hosts[1] / ".source-sync-backups").exists())
+            for host in hosts:
+                self.assertEqual((host / "zzz-healthy").resolve(strict=True), repo / "zzz-healthy")
+            for host in (hosts[0], hosts[2]):
+                self.assertEqual((host / "aaa-conflict").resolve(strict=True), repo / "aaa-conflict")
+
+    def test_main_preserves_nested_checkout_and_unresolved_targets_inside_managed_repo(self) -> None:
+        with tempfile.TemporaryDirectory() as raw:
+            root = Path(raw).resolve()
+            repo, hosts, args = self._conflict_case(root)
+            worktree = repo / "worktree"
+            nested_skill = self._skill(worktree, "aaa-conflict")
+            (worktree / ".git").write_text("gitdir: ../.git/worktrees/example\n", encoding="utf-8")
+            collisions = {
+                hosts[0] / "aaa-conflict": nested_skill.source_dir,
+                hosts[1] / "aaa-conflict": repo / "missing-source",
+            }
+            for path, target in collisions.items():
+                path.symlink_to(target)
+
+            with redirect_stderr(io.StringIO()), self.assertRaises(RuntimeError) as raised:
+                sync.main(args)
+
+            for path, target in collisions.items():
+                self.assertIn(str(path), str(raised.exception))
+                self.assertEqual(Path(os.readlink(path)), target)
+                self.assertFalse((path.parent / ".source-sync-backups").exists())
+                self.assertEqual(
+                    (path.parent / "zzz-healthy").resolve(strict=True), repo / "zzz-healthy"
+                )
+
+    def test_main_dry_run_reports_all_refusals_and_healthy_plans(self) -> None:
+        with tempfile.TemporaryDirectory() as raw:
+            root = Path(raw).resolve()
+            _, hosts, args = self._conflict_case(root)
+            collisions = [host / "aaa-conflict" for host in hosts]
+            collisions[0].symlink_to(collisions[0])
+            collisions[1].symlink_to("../../repo/aaa-conflict")
+            collisions[2].write_bytes(b"user-owned content\n")
+            before = [sorted(host.iterdir()) for host in hosts]
+            result = subprocess.run(
+                [sys.executable, "-B", str(SCRIPT), *args[:-2]],
+                capture_output=True, text=True, check=False,
+            )
+            self.assertEqual(result.returncode, 1)
+            failure = result.stderr.splitlines()[-1]
+            self.assertTrue(failure.startswith("RuntimeError:"))
+            for host, collision in zip(hosts, collisions):
+                self.assertIn(str(collision), failure)
+                self.assertTrue(any(
+                    line.startswith("WARN:") and str(collision) in line
+                    for line in result.stderr.splitlines()
+                ))
+                self.assertIn(f"create link {host / 'zzz-healthy'} ->", result.stdout)
+            self.assertEqual([sorted(host.iterdir()) for host in hosts], before)
+            self.assertEqual(os.readlink(collisions[0]), str(collisions[0]))
+            self.assertEqual(os.readlink(collisions[1]), "../../repo/aaa-conflict")
+            self.assertEqual(collisions[2].read_bytes(), b"user-owned content\n")
 
     def test_main_skips_a_name_no_checkout_registers_and_links_the_rest(self) -> None:
         """The manifest is written against the published marketplace; the checkout

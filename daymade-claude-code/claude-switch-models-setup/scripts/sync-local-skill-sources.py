@@ -1597,7 +1597,11 @@ def select_claude_direct_skills(
     selected = {}
     for name, skill in skills.items():
         existing = root / name
-        if existing.is_symlink() and existing.resolve() == expected_skill_source_path(skill):
+        try:
+            existing_target = existing.resolve() if existing.is_symlink() else None
+        except (OSError, RuntimeError):
+            existing_target = None
+        if existing_target is not None and existing_target == expected_skill_source_path(skill):
             # A direct skill is an independent route. Disabling its plugin may
             # deliberately avoid a duplicate, not disable this existing route.
             selected[name] = skill
@@ -1628,6 +1632,41 @@ def select_claude_direct_skills(
     return selected
 
 
+def record_skill_conflict(conflicts: dict[str, str], name: str, message: str) -> None:
+    conflicts[name] = message
+    warn(message)
+
+
+def raise_skill_conflicts(*conflict_sets: dict[str, str]) -> None:
+    messages = [message for conflicts in conflict_sets for message in conflicts.values()]
+    if messages:
+        # Keep all refusals on the final stderr line for the daemon recorder.
+        raise RuntimeError("; ".join(messages))
+
+
+def unconflicted_skills(
+    skills: dict[str, SkillSource], conflicts: dict[str, str],
+) -> dict[str, SkillSource]:
+    return {name: skill for name, skill in skills.items() if name not in conflicts}
+
+
+def is_replaceable_skill_target(target: Path | None, source_roots: list[Path]) -> bool:
+    if target is None:
+        return False
+    try:
+        resolved = target.resolve(strict=True)
+    except (OSError, RuntimeError):
+        return False
+    managed_roots = {root.resolve() for root in source_roots}
+    for path in (resolved, *resolved.parents):
+        if path in managed_roots:
+            return True
+        if os.path.lexists(path / ".git"):
+            # A nested checkout has its own ownership, even inside a managed repo.
+            return False
+    return False
+
+
 def sync_skill_root(
     root: Path,
     skills: dict[str, SkillSource],
@@ -1636,7 +1675,11 @@ def sync_skill_root(
     apply: bool,
     create_missing: bool,
     pinned_root: PinnedSkillRoot | None = None,
+    *,
+    conflicts: dict[str, str] | None = None,
 ) -> None:
+    """Sync a root, optionally deferring its path refusals to the caller."""
+    root_conflicts = {} if conflicts is None else conflicts
     configured = absolute_without_symlink_resolution(root)
     if not apply:
         if not os.path.lexists(configured):
@@ -1649,29 +1692,32 @@ def sync_skill_root(
             expected = expected_skill_source_path(skill)
             if dest.is_symlink():
                 raw_target = os.readlink(dest)
-                target = (
-                    Path(raw_target).resolve(strict=False)
-                    if os.path.isabs(raw_target)
-                    else None
-                )
+                try:
+                    target = Path(raw_target).resolve(strict=True) if os.path.isabs(raw_target) else None
+                except (OSError, RuntimeError):
+                    target = None
                 if target == expected:
                     action = "already-linked"
-                elif target is not None and path_is_under(target, source_roots):
+                elif is_replaceable_skill_target(target, source_roots):
                     action = (
                         "would backup existing managed-source symlink; "
                         f"link -> {expected}"
                     )
                 else:
-                    raise RuntimeError(
+                    record_skill_conflict(
+                        root_conflicts, name,
                         "selected agents Skill path is a third-party, relative, or "
-                        f"unresolved symlink; refusing to replace it: {dest}"
+                        f"unresolved symlink; refusing to replace it: {dest}",
                     )
+                    continue
             elif dest.exists():
                 kind = "directory" if dest.is_dir() else "file"
-                raise RuntimeError(
+                record_skill_conflict(
+                    root_conflicts, name,
                     f"selected agents Skill path is a real {kind}; refusing to "
-                    f"replace it: {dest}"
+                    f"replace it: {dest}",
                 )
+                continue
             else:
                 action = f"would create link {dest} -> {expected}"
             if action != "already-linked":
@@ -1689,9 +1735,7 @@ def sync_skill_root(
                         f"{configured.name} skill {dest.name}: "
                         f"would prune stale managed symlink -> {target}"
                     )
-        return
-
-    if pinned_root is None:
+    elif pinned_root is None:
         with pin_skill_root(
             configured,
             label="skill root",
@@ -1706,15 +1750,19 @@ def sync_skill_root(
                 source_roots,
                 stamp,
                 create_missing,
+                root_conflicts,
             )
-        return
-    _sync_pinned_skill_root(
-        pinned_root,
-        skills,
-        source_roots,
-        stamp,
-        create_missing,
-    )
+    else:
+        _sync_pinned_skill_root(
+            pinned_root,
+            skills,
+            source_roots,
+            stamp,
+            create_missing,
+            root_conflicts,
+        )
+    if conflicts is None:
+        raise_skill_conflicts(root_conflicts)
 
 
 def _sync_pinned_skill_root(
@@ -1723,6 +1771,7 @@ def _sync_pinned_skill_root(
     source_roots: list[Path],
     stamp: str,
     create_missing: bool,
+    conflicts: dict[str, str],
 ) -> None:
     root.assert_visible()
     desired_names = set(skills)
@@ -1735,46 +1784,49 @@ def _sync_pinned_skill_root(
             log(f"{root.path.name} skill {name}: create link {root.path / name} -> {expected}")
             try:
                 create_pinned_symlink(root, name, expected)
-            except FileExistsError as exc:
-                raise RuntimeError(
-                    f"skill path appeared during sync; refusing to replace it: {root.path / name}"
-                ) from exc
+            except FileExistsError:
+                record_skill_conflict(
+                    conflicts, name,
+                    f"skill path appeared during sync; refusing to replace it: {root.path / name}",
+                )
             continue
 
         if not snapshot.is_symlink:
             current_mode = snapshot.signature[2]
             kind = "directory" if stat.S_ISDIR(int(current_mode)) else "file"
-            raise RuntimeError(
+            record_skill_conflict(
+                conflicts, name,
                 f"selected agents Skill path is a real {kind}; refusing to "
-                f"replace it: {root.path / name}"
+                f"replace it: {root.path / name}",
             )
+            continue
         if snapshot.absolute_link_target == expected:
             continue
-        if (
-            snapshot.absolute_link_target is None
-            or not path_is_under(snapshot.absolute_link_target, source_roots)
-        ):
-            raise RuntimeError(
+        if not is_replaceable_skill_target(snapshot.absolute_link_target, source_roots):
+            record_skill_conflict(
+                conflicts, name,
                 "selected agents Skill path is a third-party, relative, or "
-                f"unresolved symlink; refusing to replace it: {root.path / name}"
+                f"unresolved symlink; refusing to replace it: {root.path / name}",
             )
+            continue
         action = "backup existing managed-source symlink"
         log(f"{root.path.name} skill {name}: {action}; link -> {expected}")
-        backup = move_pinned_entry_to_backup(
-            root,
-            name,
-            stamp,
-            snapshot.signature,
-        )
+        try:
+            backup = move_pinned_entry_to_backup(root, name, stamp, snapshot.signature)
+        except EntryChangedAndRestored as exc:
+            record_skill_conflict(conflicts, name, str(exc))
+            continue
         try:
             create_pinned_symlink(root, name, expected)
-        except FileExistsError as exc:
-            raise RuntimeError(
+        except FileExistsError:
+            record_skill_conflict(
+                conflicts, name,
                 "skill path appeared after backup; refusing to replace it; "
-                f"previous entry retained at {backup}: {root.path / name}"
-            ) from exc
+                f"previous entry retained at {backup}: {root.path / name}",
+            )
 
-    _verify_selected_skill_links_pinned(root, skills)
+    healthy_skills = unconflicted_skills(skills, conflicts)
+    _verify_selected_skill_links_pinned(root, healthy_skills)
 
     for entry in sorted(os.scandir(root.fd), key=lambda item: item.name):
         name = entry.name
@@ -1804,7 +1856,7 @@ def _sync_pinned_skill_root(
             continue
         log(f"{root.path.name} skill {name}: pruned link retained at {backup}")
 
-    _verify_selected_skill_links_pinned(root, skills)
+    _verify_selected_skill_links_pinned(root, healthy_skills)
     root.assert_visible()
 
 
@@ -1833,7 +1885,7 @@ def verify_selected_skill_links(
     skills: dict[str, SkillSource],
     pinned_root: PinnedSkillRoot | None = None,
 ) -> None:
-    """Fail before legacy work unless every selected user link is live."""
+    """Require every supplied user link to be live and exact."""
     if pinned_root is not None:
         _verify_selected_skill_links_pinned(pinned_root, skills)
         return
@@ -1940,9 +1992,12 @@ def sync_legacy_codex_compat_links(
     stamp: str,
     apply: bool,
     pinned_root: PinnedSkillRoot | None = None,
+    *,
+    conflicts: dict[str, str] | None = None,
 ) -> None:
     """Keep a bounded legacy link set without replacing user-owned real paths."""
     del stamp
+    root_conflicts = {} if conflicts is None else conflicts
     configured = absolute_without_symlink_resolution(root)
     if not apply:
         with pin_skill_root(
@@ -1962,15 +2017,20 @@ def sync_legacy_codex_compat_links(
                 else:
                     log(f"legacy Codex skill root missing: {configured}; skip")
                 return
-            _preflight_pinned_legacy_compatibility(opened, skills)
+            for name, entry in _preflight_pinned_legacy_compatibility(opened, skills).items():
+                if isinstance(entry, str):
+                    record_skill_conflict(root_conflicts, name, entry)
+                elif entry is None:
+                    log(
+                        f"legacy Codex compatibility {name}: would create link "
+                        f"{configured / name} -> {expected_skill_source_path(skills[name])}"
+                    )
             _report_stale_legacy_managed_links_pinned(
                 opened,
                 source_roots,
                 preserve_names=set(skills),
             )
-        return
-
-    if pinned_root is None:
+    elif pinned_root is None:
         if skills and not os.path.lexists(configured):
             log(f"legacy Codex skill root missing: {configured}; create")
         with pin_skill_root(
@@ -1982,16 +2042,19 @@ def sync_legacy_codex_compat_links(
             if opened is None:
                 log(f"legacy Codex skill root missing: {configured}; skip")
                 return
-            _sync_pinned_legacy_compatibility(opened, skills, source_roots)
-        return
-    _sync_pinned_legacy_compatibility(pinned_root, skills, source_roots)
+            _sync_pinned_legacy_compatibility(opened, skills, source_roots, root_conflicts)
+    else:
+        _sync_pinned_legacy_compatibility(pinned_root, skills, source_roots, root_conflicts)
+    if conflicts is None:
+        raise_skill_conflicts(root_conflicts)
 
 
 def _preflight_pinned_legacy_compatibility(
     root: PinnedSkillRoot,
     skills: dict[str, SkillSource],
-) -> dict[str, PinnedEntrySnapshot | None]:
-    observed: dict[str, PinnedEntrySnapshot | None] = {}
+) -> dict[str, PinnedEntrySnapshot | str | None]:
+    """Capture each destination or its refusal message before publication."""
+    observed: dict[str, PinnedEntrySnapshot | str | None] = {}
     for name, skill in sorted(skills.items()):
         dest = root.path / name
         snapshot = capture_entry_snapshot(root, name)
@@ -2002,14 +2065,15 @@ def _preflight_pinned_legacy_compatibility(
         if snapshot.is_symlink:
             if snapshot.absolute_link_target == expected:
                 continue
-            raise RuntimeError(
+            observed[name] = (
                 "legacy Codex compatibility path points to an unexpected target; "
                 f"refusing to replace it: {dest} -> "
                 f"{snapshot.absolute_link_target}; expected {expected}"
             )
+            continue
         current_mode = snapshot.signature[2]
         kind = "directory" if stat.S_ISDIR(int(current_mode)) else "file"
-        raise RuntimeError(
+        observed[name] = (
             f"legacy Codex compatibility path is a real {kind}; "
             f"refusing to replace it: {dest}"
         )
@@ -2020,31 +2084,39 @@ def _sync_pinned_legacy_compatibility(
     root: PinnedSkillRoot,
     skills: dict[str, SkillSource],
     source_roots: list[Path],
+    conflicts: dict[str, str],
 ) -> None:
     root.assert_visible()
     observed = _preflight_pinned_legacy_compatibility(root, skills)
     accepted_signatures: dict[str, tuple[object, ...]] = {}
     for name, skill in sorted(skills.items()):
-        expected = expected_skill_source_path(skill)
         previous = observed[name]
+        if isinstance(previous, str):
+            record_skill_conflict(conflicts, name, previous)
+            continue
+        expected = expected_skill_source_path(skill)
         if previous is not None:
             current = capture_entry_snapshot(root, name)
             if current is None or current.signature != previous.signature:
-                raise RuntimeError(
+                record_skill_conflict(
+                    conflicts, name,
                     "legacy Codex compatibility path changed after preflight; "
-                    f"refusing to accept it: {root.path / name}"
+                    f"refusing to accept it: {root.path / name}",
                 )
+                continue
             accepted_signatures[name] = previous.signature
             continue
         dest = root.path / name
         log(f"legacy Codex compatibility {name}: create link {dest} -> {expected}")
         try:
             published_signature = create_pinned_symlink(root, name, expected)
-        except FileExistsError as exc:
-            raise RuntimeError(
+        except FileExistsError:
+            record_skill_conflict(
+                conflicts, name,
                 "legacy Codex compatibility path appeared during sync; "
-                f"refusing to replace or accept it: {dest}"
-            ) from exc
+                f"refusing to replace or accept it: {dest}",
+            )
+            continue
         created = capture_entry_snapshot(root, name)
         if (
             created is None
@@ -2062,7 +2134,7 @@ def _sync_pinned_legacy_compatibility(
         source_roots,
         preserve_names=set(skills),
     )
-    _verify_selected_skill_links_pinned(root, skills)
+    _verify_selected_skill_links_pinned(root, unconflicted_skills(skills, conflicts))
     for name, signature in accepted_signatures.items():
         current = capture_entry_snapshot(root, name)
         if current is None or current.signature != signature:
@@ -2410,6 +2482,9 @@ def main(argv: list[str]) -> int:
     )
 
     stamp = time.strftime("%Y%m%d-%H%M%S")
+    claude_conflicts: dict[str, str] = {}
+    agents_conflicts: dict[str, str] = {}
+    legacy_conflicts: dict[str, str] = {}
     lock_context = sync_lock(args.claude_dir) if args.apply else nullcontext()
     with lock_context:
         with ExitStack() as root_stack:
@@ -2475,10 +2550,17 @@ def main(argv: list[str]) -> int:
                         raise RuntimeError(f"Claude personal skill root unavailable: {claude_root}")
                 else:
                     claude_pinned = None
-                sync_skill_root(claude_root, claude_skills, claude_source_roots,
-                                stamp, args.apply, create_missing=True, pinned_root=claude_pinned)
+                sync_skill_root(
+                    claude_root, claude_skills, claude_source_roots,
+                    stamp, args.apply, create_missing=True, pinned_root=claude_pinned,
+                    conflicts=claude_conflicts,
+                )
                 if args.apply:
-                    verify_selected_skill_links(claude_root, claude_skills, pinned_root=claude_pinned)
+                    verify_selected_skill_links(
+                        claude_root,
+                        unconflicted_skills(claude_skills, claude_conflicts),
+                        pinned_root=claude_pinned,
+                    )
                     assert_selected_skill_sources(claude_candidates)
             if not args.skip_agents and (not args.apply or agents_pinned is not None):
                 assert_selected_skill_sources(active_skills)
@@ -2490,11 +2572,12 @@ def main(argv: list[str]) -> int:
                     args.apply,
                     create_missing=True,
                     pinned_root=agents_pinned,
+                    conflicts=agents_conflicts,
                 )
                 if args.apply:
                     verify_selected_skill_links(
                         agents_root,
-                        active_skills,
+                        unconflicted_skills(active_skills, agents_conflicts),
                         pinned_root=agents_pinned,
                     )
                     assert_selected_skill_sources(active_skills)
@@ -2534,6 +2617,7 @@ def main(argv: list[str]) -> int:
                     stamp,
                     args.apply,
                     pinned_root=codex_pinned,
+                    conflicts=legacy_conflicts,
                 )
                 assert_selected_skill_sources(legacy_compat_skills)
             elif args.apply and not args.skip_codex:
@@ -2542,7 +2626,7 @@ def main(argv: list[str]) -> int:
             if args.apply and not args.skip_agents and agents_pinned is not None:
                 verify_selected_skill_links(
                     agents_root,
-                    active_skills,
+                    unconflicted_skills(active_skills, agents_conflicts),
                     pinned_root=agents_pinned,
                 )
                 assert_selected_skill_sources(active_skills)
@@ -2555,9 +2639,10 @@ def main(argv: list[str]) -> int:
                 verify_legacy_links_match_agents(
                     agents_pinned,
                     codex_pinned,
-                    legacy_compat_skills,
+                    unconflicted_skills(legacy_compat_skills, agents_conflicts | legacy_conflicts),
                 )
 
+    raise_skill_conflicts(claude_conflicts, agents_conflicts, legacy_conflicts)
     if not args.apply:
         log("Dry-run only. Re-run with --apply to make these changes.")
     return 0

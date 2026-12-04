@@ -174,6 +174,13 @@ third-party cold bundles merely to explain why they exist on disk.
 
 ### Case: stale deployment-worktree symlinks or a worktree holding `main`
 
+If a newly merged Skill is missing from `~/.agents/skills/` or `~/.claude/skills/`
+after the source updates, first check
+`~/Library/Logs/claude-switch-models-setup/source-sync.failures.log` (or the active
+source-sync error log). Check whether a foreign or worktree symlink refusal for
+another Skill aborted or flagged the pass before investigating Git pull state or
+host caches. Preserve active feature-worktree symlinks until their owners reconcile them.
+
 When a PR has merged to `origin/main` yet `~/.agents/skills/<name>` or
 `~/.claude/skills/<name>` still serves older content, check for two common
 local drift states before blaming the host cache:
