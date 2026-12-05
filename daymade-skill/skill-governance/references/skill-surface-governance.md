@@ -61,8 +61,10 @@ Mutation rules:
 - Do not add names to `exclude_skills` as a workaround for foreign or worktree
   symlink refusals; excluding a conflicted entry silently freezes it at a stale
   revision. If a temporary worktree pin is intentionally required during an
-  experiment, track it with an explicit ISO-8601 expiry (`expires_at`) so
-  scheduled drift checks flag expired pins automatically.
+  experiment, track it in a separate drift-checker allowlist with an explicit
+  ISO-8601 expiry (`expires_at`) — not inside `codex-active-skills.json`, whose
+  v3 schema rejects unknown keys — so scheduled drift checks flag expired pins
+  automatically.
 - Inspect `~/.agents/skills` and `~/.claude/skills` for non-symlink real
   directories that collide with managed canonical Skill names; stale copies
   silently shadow canonical updates and can keep a Skill active even after its
@@ -84,12 +86,14 @@ claude plugin list --json
 git -C <canonical-source> status -sb
 ```
 
-For Codex source-backed activation, inspect the explicit manifest and direct
-links rather than counting all directories recursively:
+For source-backed activation, inspect the explicit manifest plus direct
+symlinks and non-symlink real directories across user Skill roots rather than
+counting directories recursively:
 
 ```bash
 jq . ~/.config/claude-switch-models-setup/codex-active-skills.json
-find ~/.agents/skills -mindepth 1 -maxdepth 1 -type l -print
+find ~/.agents/skills ~/.claude/skills -mindepth 1 -maxdepth 1 -type l -print 2>/dev/null
+find ~/.agents/skills ~/.claude/skills -mindepth 1 -maxdepth 1 -type d -print 2>/dev/null
 ```
 
 Record:
