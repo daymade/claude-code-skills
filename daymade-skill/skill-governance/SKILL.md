@@ -127,6 +127,14 @@ targets, identical copies, real drift, and invalid state.
 - Preserve Claude plugin scope. Verify replacements before retiring old
   identities.
 - Never use direct cache copying as installation or source sync.
+- Never add conflicted Skills to `exclude_skills` to silence foreign or worktree
+  symlink refusals. `exclude_skills` is for deliberate deactivation; hiding a
+  conflicted entry freezes it on a stale target. Resolve ownership, or track a
+  short-lived experiment with an explicit expiring pin allowlist.
+- Audit real-directory shadow copies in `~/.agents/skills` and `~/.claude/skills`.
+  A non-symlink directory carrying a managed canonical Skill's name blocks
+  source-backed updates and can bypass an explicit Claude plugin disable; retire
+  stale copies by recoverable move plus manifest.
 - Do not enforce “one cache version”. Current Claude Code owns orphan-version
   grace for running sessions; manual cache removal is exceptional repair only.
 - Do not use blind marketplace remove-then-add. Removing the last scoped

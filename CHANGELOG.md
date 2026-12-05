@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **skill-governance** (`daymade-skill` v1.84.22 → v1.84.23). Prohibit using `exclude_skills` to silence worktree or foreign-symlink refusals, require explicit expiring pin allowlists for temporary worktree pins, and require auditing non-symlink real directories shadowing managed canonical skills or bypassing explicit Claude plugin disables.
+- **claude-switch-models-setup** (`daymade-claude-code` v5.3.40 → v5.3.41). Clarify in `local-source-sync-architecture.md` that `exclude_skills` is strictly for deliberate host-level deactivation and must never be used to hide symlink or real-directory ownership conflicts.
+- **macos-watchdog** (`daymade-macos` v1.34.49 → v1.34.50). Document multi-tick state-deserialization testing (including initial `null` notification timestamps), argv-based `osascript` notification dispatch to prevent `-2741` syntax errors on multi-line/quoted payloads, and preserving prior fingerprints on failed delivery.
 - **macos-watchdog** (`daymade-macos` v1.34.48 → v1.34.49). Schedule sibling `StartCalendarInterval` jobs past shared-lock worst-case finish windows rather than start times, and avoid unnecessary login-shell/system-Python wrappers around authorized interpreters that shift launchd TCC attribution on external volumes.
 - **tunnel-doctor** (v1.18.10). Compare macOS system proxy exceptions in memory and use native logs to verify which Shadowrocket domain rule matched.
 - **tunnel-doctor** (v1.18.9). Document remote-home SSH operands and route mounted SMB copies to the storage workflow.
