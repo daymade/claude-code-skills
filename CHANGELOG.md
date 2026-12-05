@@ -7,6 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **transcript-fixer** (`daymade-audio` v1.65.23 → v1.65.24). Report complete per-ID coverage for batch re-anchoring while preserving exit-code compatibility, and refuse distance-only re-anchoring when an original-only context matches multiple occurrences.
 - **lark-cli-router** (`lark-cli-router` v1.0.17 → v1.0.18). Resolve the operator's standing Minute edit-request policy from the declared registry before either submission route.
 - **skill-governance** (`daymade-skill` v1.84.23 → v1.84.24). Align the §3 bounded-baseline `find` commands with the §2 real-directory shadow-copy audit across `~/.agents/skills` and `~/.claude/skills`, and clarify that expiring pin allowlists (`expires_at`) live in a separate drift-checker file rather than inside `codex-active-skills.json`.
 - **macos-cleaner** (`daymade-macos` v1.34.50 → v1.35.0). Export a searchable offline disk usage tree with volume totals, size-sorted directories, and visible scan gaps.

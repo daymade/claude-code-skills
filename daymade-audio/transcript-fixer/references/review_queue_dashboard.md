@@ -413,6 +413,13 @@ uv run scripts/fix_transcription.py --reanchor-review <id> [<id>...]
 uv run scripts/fix_transcription.py --reanchor-review <id> --reanchor-root <dir-with-transcripts>
 ```
 
+Batch `--json` returns `complete`, `requested_ids`, `reanchored` and `failed`.
+`complete=true` requires no failures, the requested success count, and exactly
+the requested success-ID set. Any failure adds `error: "reanchor_failed"`.
+Partial success retains exit 0 for compatibility; only an all-failed batch exits
+2. Machine callers must inspect these fields and per-ID coverage, not treat exit
+0 as proof that every item moved.
+
 Drift repair checks current disk state and fails closed:
 **context/line drift** (file edited since enqueue — re-locates `original` in
 the file, preferring lines that still match the RECORDED context snippet over
@@ -424,6 +431,14 @@ is itself refused if `original` is not in it). After an occurrence anchor is ref
 the guard's context check passes and `A`/`W`/CLI resolve proceed normally
 (explicit action packs get their `file_edit` path rewritten to the new file).
 The refusal messages themselves name this command.
+
+A recorded context that merely repeats the original text supplies no
+occurrence-discriminating information. If that text has multiple current
+matches, re-anchor refuses to choose by distance from the stale line hint;
+close/re-enqueue the intended occurrence with its full verbatim line or other
+occurrence-bound context. A unique short match still repairs normally, and a
+richer recorded context retains the existing exact-context disambiguation.
+The identical-bytes path-only move below remains unchanged.
 
 For an explicitly selected slot, re-anchor can also replay successful recorded
 neighbouring queue edits on the same file and hinted line. Both old occurrence
