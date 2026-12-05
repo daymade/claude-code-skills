@@ -3,6 +3,37 @@
 Keep logical length, path allocation, native private allocation and proposed
 actions separate. Neither existing CLI entry deletes data or authorizes cleanup.
 
+## Interactive disk tree
+
+Use this entry when the user needs to see where the disk space went and open
+individual branches. Bind the authorized scan root before running it. For a
+whole startup Data volume use `/System/Volumes/Data`; use an exact directory
+when the request is narrower.
+
+```bash
+python3 -B scripts/disk_tree.py --root /System/Volumes/Data --depth 5 \
+  --language zh --output "<approved-output-directory>/disk-usage.html"
+```
+
+Use Python 3.9 or newer and macOS with `/usr/bin/du --libxo json`. Use the
+ordinary read-only diagnosis below on hosts where the latter is unavailable.
+Select English by omitting `--language zh`.
+Use an existing output directory and a new HTML filename. Open the HTML in a
+browser to expand folders, search scanned paths, or jump to Library and workspace
+when present. Deliver the local file link and the largest decision-relevant
+branches in text if the user cannot open HTML.
+
+The scan reads directory metadata and stays on the selected filesystem. Depth
+limits displayed levels; totaling each branch still requires traversing it.
+The volume header is a `df` reading for the filesystem containing the scan
+root. Directory values are allocated bytes attributed to paths; APFS clones
+and hard links across independently scanned branches can share blocks. Use the
+header for free space and treat the tree as a guide to selecting exact paths
+for follow-up. Exit 2 produces a usable partial report, with affected branches
+marked by a lower bound or unknown size. Increase `--timeout` or narrow the
+root if more coverage is needed. Exit 1 means the command failed to deliver a
+usable report.
+
 ## Observe exact files without another scan
 
 Run from the installed skill directory on the target host:

@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Disk usage tree</title>
+<style>
+:root { color-scheme:light; font: 15px/1.5 system-ui,sans-serif; color:#203044; background:#f3f6fa; }
+* { box-sizing:border-box; }
+main { max-width:1160px; margin:auto; padding:30px 22px 46px; }
+h1 { font-size:28px; margin:0 0 4px; color:#142033; }
+p { margin:0; }
+#scope,#status,.note { color:#526279; }
+.metrics { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px; margin:18px 0; }
+.metric,.tree { background:white; border:1px solid #d9e1eb; border-radius:9px; }
+.metric { padding:12px 16px; }
+.metric span { display:block; color:#526279; }
+.metric strong { font-size:22px; font-variant-numeric:tabular-nums; }
+#status { margin-bottom:12px; }
+nav { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:10px; }
+button,input { font:inherit; color:inherit; }
+nav button,input { border:1px solid #becbda; border-radius:6px; background:white; padding:6px 10px; }
+input { min-width:180px; flex:1; }
+#selection { margin:8px 0; color:#526279; overflow-wrap:anywhere; }
+.tree { overflow:hidden; }
+.header,.row { display:grid; grid-template-columns:minmax(0,1fr) 106px 106px; gap:10px; align-items:center; padding:6px 13px; }
+.header { background:#e8eef6; color:#354863; font-weight:600; }
+.row { width:100%; border:0; background:white; text-align:left; border-top:1px solid #ecf0f4; cursor:pointer; }
+.row:hover,.row[aria-current="true"] { background:#eaf3ff; }
+.row:focus-visible,nav button:focus-visible,input:focus-visible { outline:2px solid #1763bd; outline-offset:-2px; }
+.name { display:flex; gap:6px; align-items:center; padding-left:calc(var(--depth) * 16px); min-width:0; }
+.name span:last-child { overflow-wrap:anywhere; }
+.arrow { width:14px; flex:none; color:#365f88; }
+.size,.share { text-align:right; font-variant-numeric:tabular-nums; }
+.note { margin-top:12px; font-size:13px; }
+@media(max-width:620px) { .header,.row { grid-template-columns:minmax(0,1fr) 86px; } .share { display:none; } }
+</style>
+</head>
+<body>
+<main>
+  <h1 id="title"></h1>
+  <p id="scope"></p>
+  <div class="metrics" id="metrics"></div>
+  <p id="status"></p>
+  <nav id="actions"><input id="query" type="search"></nav>
+  <p id="selection" aria-live="polite"></p>
+  <div class="tree">
+    <div class="header"><span id="directory"></span><span class="size" id="size"></span><span class="share" id="share"></span></div>
+    <div id="rows"></div>
+  </div>
+  <p class="note" id="note"></p>
+  <noscript>Enable JavaScript to expand the offline directory tree.</noscript>
+</main>
+<script type="application/json" id="disk-data">__DISK_TREE_DATA__</script>
+<script>
+'use strict';
+const el = id => document.getElementById(id);
+const data = JSON.parse(el('disk-data').textContent);
+const zh = data.language === 'zh';
+const label = (en, cn) => zh ? cn : en;
+const make = (tag, className, text) => {
+  const node = document.createElement(tag);
+  node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+};
+const format = (n, lowerBound = false) => {
+  if (n === null) return label('Unknown', '未知');
+  const decimal = value => (lowerBound ? Math.floor(value * 10) / 10 : value).toFixed(1);
+  if (n >= 1e9) return decimal(n / 1e9) + ' GB';
+  if (n >= 1e6) return decimal(n / 1e6) + ' MB';
+  if (n < 1000) return n + ' B';
+  return (lowerBound ? Math.floor(n / 1e3) : Math.ceil(n / 1e3)) + ' KB';
+};
+const allocation = node => (node.partial && node.bytes !== null ? '≥ ' : '') + format(node.bytes,node.partial);
+
+document.documentElement.lang = data.language === 'zh' ? 'zh-CN' : 'en';
+document.title = el('title').textContent = label('Disk usage tree', '硬盘占用目录树');
+el('scope').textContent = data.scope + ' · ' + new Date(data.generated).toLocaleString();
+el('status').textContent = data.tree.partial ?
+  label('Partial scan · ≥ marks a measured lower bound.', '盘点未完整 · ≥ 表示已测到的下界。') :
+  label('Scan complete for the selected volume and scope.', '已完成所选卷和范围的盘点。');
+el('directory').textContent = label('Directory', '目录');
+el('size').textContent = label('Allocated', '目录记账');
+el('share').textContent = label('Share of parent', '占父级');
+el('note').textContent = label(
+  'The header shows volume usage from df. Directory allocation can count shared APFS blocks more than once. Small directories below 1 MB may be folded into their parent.',
+  '顶部是 df 读到的卷占用。目录记账可能重复计算 APFS 共享块。小于 1 MB 的目录可能计入父级。');
+for (const [key, title] of [['total',label('Volume capacity','卷容量')],
+  ['used',label('Used on volume','本卷实占')],['available',label('Available','可用空间')]]) {
+  const card = make('div','metric');
+  card.append(make('span','',title),make('strong','',format(data.volume[key])));
+  el('metrics').append(card);
+}
+
+const index = new Map();
+function visit(node, parent, depth) {
+  node.parent = parent;
+  node.depth = depth;
+  index.set(node.path,node);
+  for (const child of node.children) visit(child,node,depth+1);
+}
+visit(data.tree,null,0);
+const query = el('query');
+query.placeholder = label('Search directories','搜索已盘点目录');
+query.setAttribute('aria-label',query.placeholder);
+let selected, expanded;
+
+function row(node, search) {
+  const button = make('button','row');
+  button.type = 'button';
+  button.title = node.path;
+  button.dataset.path = node.path;
+  button.setAttribute('aria-current',String(node === selected));
+  if (!search && node.children.length) button.setAttribute('aria-expanded',String(expanded.has(node)));
+  const name = make('span','name');
+  name.style.setProperty('--depth',search ? 0 : node.depth);
+  name.append(make('span','arrow',!search && node.children.length ? (expanded.has(node) ? '▾' : '›') : ''),
+              make('span','',search ? node.path : node.name));
+  const percent = node.parent && !node.parent.partial && node.parent.bytes && !node.partial && node.bytes !== null ?
+    (100 * node.bytes / node.parent.bytes).toFixed(1) + '%' : '—';
+  button.append(name,make('span','size',allocation(node)),
+                make('span','share',percent));
+  button.addEventListener('click',() => {
+    if (search) { navigate(node); return; }
+    selected = node;
+    if (expanded.has(node)) expanded.delete(node); else expanded.add(node);
+    render();
+    [...el('rows').children].find(item => item.dataset.path === node.path)?.focus();
+  });
+  return button;
+}
+
+function render() {
+  const fragment = document.createDocumentFragment();
+  const term = query.value.trim().toLowerCase();
+  if (term) {
+    const matches = [...index.values()].filter(node => node.path.toLowerCase().includes(term));
+    matches.sort((a,b) => (b.bytes || 0) - (a.bytes || 0));
+    for (const node of matches.slice(0,100)) fragment.append(row(node,true));
+    el('selection').textContent = matches.length + label(' matches',' 项匹配') +
+      (matches.length > 100 ? label(' · showing 100',' · 显示前 100 项') : '');
+  } else {
+    function append(node) {
+      fragment.append(row(node,false));
+      if (expanded.has(node)) for (const child of node.children) append(child);
+    }
+    append(data.tree);
+    el('selection').textContent = selected.path + ' · ' + allocation(selected);
+  }
+  el('rows').replaceChildren(fragment);
+}
+
+function navigate(node) {
+  selected = node;
+  expanded = new Set();
+  for (let current = node; current; current = current.parent) expanded.add(current);
+  query.value = '';
+  render();
+}
+
+for (const [path,title] of [[data.tree.path,label('Scan root','整盘 / 扫描根')],
+                            [data.home+'/Library','Library'],[data.home+'/workspace','workspace']]) {
+  const node = index.get(path);
+  if (!node) continue;
+  const button = make('button','',title);
+  button.type = 'button';
+  button.addEventListener('click',() => navigate(node));
+  el('actions').insertBefore(button,query);
+}
+query.addEventListener('input',render);
+navigate(index.get(data.home) || data.tree);
+</script>
+</body>
+</html>
