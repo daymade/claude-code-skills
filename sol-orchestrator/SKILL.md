@@ -108,16 +108,18 @@ checkout. Use a new run ID for subsequent independent runs.
 4. **Review and rework.** Call `sol_diff` for the run or an individual worker.
    Read `owned_changed_files`, `sibling_owned_files`, `preexisting_dirty_files`,
    and `out_of_scope_files`. Inspect `post_completion_head_drift` on the worker
-   diff before attributing later commits. Treat disappeared pre-existing tracked
-   edits as out-of-scope changes even when Git reports a clean worktree.
+   diff before attributing later commits. Check whether HEAD preserves the bytes
+   of pre-existing tracked edits. Treat lost edits as out of scope even when Git
+   reports a clean worktree.
    Verify actual patches and run the relevant checks. When
    `verification_mode: "external_probe"` applies, read
    back the live consumer before accepting. Use `sol_resume` with concrete
    feedback to reuse the worker's `codex_session_id`. Read per-turn
    `cache_hit_pct` from reported usage. Use `sol_cancel` to stop a worker and
    inspect partial changes before assigning the slice again. Cancellation verifies
-   the recorded process start identity before signaling. For an older live run
-   that lacks that identity, wait for the existing turn to finish.
+   the recorded process start identity before signaling. If a live process's
+   identity cannot be verified, keep its write scope reserved and check its
+   status again before assigning overlapping work.
 
 Override the worker model with `model` / `--model` (for example,
 `gpt-6.2-sol` when available in the active account). Spawn precedence is

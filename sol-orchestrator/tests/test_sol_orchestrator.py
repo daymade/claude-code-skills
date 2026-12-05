@@ -1413,6 +1413,56 @@ class SolOrchestratorTest(unittest.TestCase):
         self.assertIn("no recorded process identity", result["note"])
         self.assertFalse(engine._read_json(path).get("cancel_requested"))
 
+    def _write_live_worker_record(self, run_id):
+        path = self._write_run_record(run_id, "running", pid=os.getpid())
+        state = engine._read_json(path)
+        state.update(runner_identity="recorded", workdir=str(self.repo_dir), owned_paths=["src/"])
+        engine._atomic_write_json(path, state)
+        return path
+
+    def test_unavailable_process_identity_keeps_live_write_reservation(self) -> None:
+        path = self._write_live_worker_record("unavailable")
+        with (patch.object(engine, "process_identity", return_value=None),
+              patch.object(engine, "_launch_runner") as launch):
+            with self.assertRaisesRegex(ValueError, "Owned path collision"):
+                engine.spawn_worker(
+                    "Overlapping work", str(self.repo_dir), "next",
+                    run_id="second", owned_paths=["src/a.py"], state_dir=self.state_dir,
+                )
+            self.assertEqual(engine.get_status("unavailable", state_dir=self.state_dir)["workers"][0]["status"], "running")
+        launch.assert_not_called()
+        self.assertEqual(engine._read_json(path)["runner_pid"], os.getpid())
+
+    def test_unavailable_process_identity_refuses_cancel_without_clearing_live_pid(self) -> None:
+        path = self._write_live_worker_record("unavailable")
+        with (patch.object(engine, "process_identity", return_value=None),
+              patch.object(engine, "_terminate_pgrp") as terminate,
+              patch.object(engine, "_kill_pgrp") as kill):
+            result = engine.cancel_worker("unavailable", "worker", state_dir=self.state_dir)
+
+        terminate.assert_not_called()
+        kill.assert_not_called()
+        self.assertEqual(result["status"], "running")
+        self.assertIn("Cancellation refused", result["note"])
+        state = engine._read_json(path)
+        self.assertEqual(state["runner_pid"], os.getpid())
+        self.assertEqual(state["runner_identity"], "recorded")
+        self.assertFalse(state.get("cancel_requested"))
+
+    def test_mismatched_process_identity_releases_write_reservation(self) -> None:
+        path = self._write_live_worker_record("reused")
+        with (patch.object(engine, "process_identity", return_value="replacement"),
+              patch.object(engine, "_launch_runner", return_value=(os.getpid(), "replacement"))):
+            result = engine.spawn_worker(
+                "Overlapping work", str(self.repo_dir), "next",
+                run_id="second", owned_paths=["src/a.py"], state_dir=self.state_dir,
+            )
+        self.assertEqual(result["status"], "running")
+        state = engine._read_json(path)
+        self.assertEqual(state["status"], "failed")
+        self.assertEqual(state["error_class"], "runner_exited_unexpectedly")
+        self.assertIsNone(state["runner_pid"])
+
     def test_runs_json_flag_preserves_output(self) -> None:
         self._write_run_record("live", "running", pid=os.getpid())
         self._write_run_record("finished", "completed")
@@ -1860,7 +1910,7 @@ class SolOrchestratorTest(unittest.TestCase):
     def test_reverted_preexisting_tracked_edits_are_out_of_scope(self) -> None:
         path = self.repo_dir / "README.md"
         original = path.read_bytes()
-        git = ["git", "-C", str(self.repo_dir)]
+        git = ["git", "-C", str(self.repo_dir), "-c", "user.name=Test", "-c", "user.email=test@example.invalid"]
         for staged in (False, True):
             with self.subTest(staged=staged):
                 run_id = f"reverted-{staged}"
@@ -1879,6 +1929,7 @@ class SolOrchestratorTest(unittest.TestCase):
                 path.write_bytes(original)
                 if staged:
                     subprocess.run(git + ["add", "README.md"], check=True)
+                    subprocess.run(git + ["commit", "-qm", "Unrelated checkpoint", "--allow-empty"], check=True)
                 self.assertEqual(subprocess.check_output(git + ["status", "--porcelain"]), b"")
                 after = engine.diff_worker(run_id, "worker", state_dir=self.state_dir)
                 self.assertEqual(after["changed_files"], ["README.md"])
@@ -1887,6 +1938,61 @@ class SolOrchestratorTest(unittest.TestCase):
                 self.assertEqual(after["preexisting_dirty_files"], [])
                 aggregate = engine.diff_run(run_id, include_patches=False, state_dir=self.state_dir)
                 self.assertEqual(aggregate["verdict"], "out_of_scope_detected")
+
+    def test_committed_preexisting_tracked_edits_are_preserved(self) -> None:
+        path = self.repo_dir / "README.md"
+        git = ["git", "-C", str(self.repo_dir), "-c", "user.name=Test", "-c", "user.email=test@example.invalid"]
+        for label, content, stage, sandbox in (
+            ("staged", b"Staged pending work\n", True, "workspace-write"),
+            ("unstaged", b"Unstaged pending work\n", False, "read-only"),
+            ("large", b"Large pending work\x00" * 20000, False, "read-only"),
+        ):
+            with self.subTest(label=label):
+                path.write_bytes(content)
+                if stage:
+                    subprocess.run(git + ["add", "--", "README.md"], check=True)
+                engine.spawn_worker(
+                    "Observe without changing files", str(self.repo_dir), "worker", run_id=label,
+                    sandbox=sandbox, owned_paths=["README.md"] if stage else None,
+                    state_dir=self.state_dir,
+                )
+                engine.wait_workers(label, mode="all", state_dir=self.state_dir)
+                subprocess.run(git + ["add", "--", "README.md"], check=True)
+                subprocess.run(git + ["commit", "-qm", "Preserve pending edits"], check=True)
+                self.assertEqual(subprocess.check_output(git + ["status", "--porcelain"]), b"")
+                after = engine.diff_worker(label, "worker", state_dir=self.state_dir)
+                self.assertTrue(after["post_completion_head_drift"])
+                self.assertEqual(after["preexisting_dirty_files"], ["README.md"])
+                self.assertEqual(after["out_of_scope_files"], [])
+                self.assertEqual(after["owned_changed_files"], [])
+                self.assertEqual(after["diff"], "")
+                run = engine.diff_run(label, include_patches=False, state_dir=self.state_dir)
+                self.assertEqual(run["verdict"], "clean_to_accept")
+                self.assertEqual(run["all_changed_files"], [])
+
+    def test_commit_of_only_one_dirty_layer_does_not_hide_lost_edits(self) -> None:
+        path = self.repo_dir / "README.md"
+        git = ["git", "-C", str(self.repo_dir), "-c", "user.name=Test", "-c", "user.email=test@example.invalid"]
+        staged, unstaged = b"Staged edit\n", b"Different unstaged edit\n"
+        for preserved in (unstaged, staged):
+            with self.subTest(preserved=preserved):
+                path.write_bytes(staged)
+                subprocess.run(git + ["add", "--", "README.md"], check=True)
+                path.write_bytes(unstaged)
+                self.assertEqual(subprocess.check_output(git + ["status", "--porcelain"]), b"MM README.md\n")
+                run_id = f"partial-{preserved == staged}"
+                engine.spawn_worker(
+                    "Observe without changing files", str(self.repo_dir), "worker",
+                    run_id=run_id, owned_paths=["README.md"], state_dir=self.state_dir,
+                )
+                engine.wait_workers(run_id, mode="all", state_dir=self.state_dir)
+                path.write_bytes(preserved)
+                subprocess.run(git + ["add", "--", "README.md"], check=True)
+                subprocess.run(git + ["commit", "-qm", "Preserve one edit"], check=True)
+                self.assertEqual(subprocess.check_output(git + ["status", "--porcelain"]), b"")
+                after = engine.diff_worker(run_id, "worker", state_dir=self.state_dir)
+                self.assertEqual(after["out_of_scope_files"], ["README.md"])
+                self.assertEqual(after["preexisting_dirty_files"], [])
 
     def test_owned_path_collision_and_cancel(self) -> None:
         spawned = engine.spawn_worker(

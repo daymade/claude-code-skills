@@ -40,22 +40,29 @@ def _macos_pidinfo():
 
 
 def process_identity(pid: int) -> Optional[str]:
-    """Return a live process's OS start identity, or None if it cannot be verified."""
+    """Return a start identity, None if unavailable, or raise ProcessLookupError for an exited process."""
     try:
         if _PLATFORM == "darwin":
             info = _ProcBSDInfo()
             size = ctypes.sizeof(info)
             read = _macos_pidinfo()(pid, _PROC_PIDTBSDINFO, 0, ctypes.byref(info), size)
-            if read == size and info.pid == pid and info.status != _SZOMB and info.start_seconds:
-                return f"darwin:{info.start_seconds}:{info.start_microseconds}"
+            if read == size and info.pid == pid:
+                if info.status == _SZOMB:
+                    raise ProcessLookupError(pid)
+                if info.start_seconds:
+                    return f"darwin:{info.start_seconds}:{info.start_microseconds}"
         elif _PLATFORM.startswith("linux"):
             # The comm field is parenthesized and can itself contain spaces or ')'.
             stat = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8", errors="replace")
             fields = stat.rpartition(")")[2].split()
-            if len(fields) > 19 and fields[0] not in ("Z", "X", "x") and fields[19].isdigit():
+            if fields and fields[0] in ("Z", "X", "x"):
+                raise ProcessLookupError(pid)
+            if len(fields) > 19 and fields[19].isdigit():
                 boot_id = Path("/proc/sys/kernel/random/boot_id").read_text(encoding="ascii").strip()
                 if boot_id:
                     return f"linux:{boot_id}:{fields[19]}"
-    except OSError:
+    except ProcessLookupError:
+        raise
+    except (OSError, AttributeError):
         pass
     return None

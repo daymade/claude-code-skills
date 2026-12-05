@@ -159,16 +159,28 @@ def _local_processes(state: dict[str, Any]) -> list[tuple[int, Optional[str]]]:
     return processes
 
 
-def _recorded_process_alive(pid: int, identity: Optional[str]) -> bool:
-    if identity is None:
-        # Keep older live runs visible and reserved. Their PIDs cannot authorize a signal.
-        return _pid_alive(pid)
-    _reap_detached_procs()
-    return process_identity(pid) == identity
+def _capture_process_identity(pid: int) -> Optional[str]:
+    try:
+        return process_identity(pid)
+    except ProcessLookupError:
+        return None
+
+
+def _process_identity_match(pid: int, identity: Optional[str]) -> Optional[bool]:
+    """True for a verified live match, False for exit/reuse, None for a live unverified PID."""
+    if identity is not None:
+        _reap_detached_procs()
+        try:
+            current = process_identity(pid)
+        except ProcessLookupError:
+            return False
+        if current is not None:
+            return current == identity
+    return None if _pid_alive(pid) else False
 
 
 def _worker_alive(state: dict[str, Any]) -> bool:
-    return any(_recorded_process_alive(*process) for process in _local_processes(state))
+    return any(_process_identity_match(*process) is not False for process in _local_processes(state))
 
 
 def _clear_worker_processes(state: dict[str, Any]) -> None:
@@ -871,7 +883,7 @@ def _launch_runner(
             env=_sanitized_child_env(),
         )
         # Capture while this child is still owned and before another thread can reap it.
-        identity = process_identity(proc.pid)
+        identity = _capture_process_identity(proc.pid)
         with _DETACHED_LOCK:
             _DETACHED_PROCS.append(proc)
         return proc.pid, identity
@@ -992,7 +1004,7 @@ def _run_turn_entry(state_dir: Path, run_id: str, worker_name: str, turn_num: in
                         "SOL_TURN": str(turn_num),
                     }),
                 )
-                cur.update(codex_pid=codex_proc.pid, codex_identity=process_identity(codex_proc.pid))
+                cur.update(codex_pid=codex_proc.pid, codex_identity=_capture_process_identity(codex_proc.pid))
                 cur["updated_at"] = utc_now()
                 _atomic_write_json(state_path, cur)
 
@@ -1815,9 +1827,14 @@ def cancel_worker(
         if current["status"] != "running" and not (current["status"] == "cancelled" and processes):
             return {**receipt, "note": f"Worker already in terminal state ({current['status']})."}
 
-        verified = [(pid, identity) for pid, identity in processes if identity is not None]
-        if not verified and _worker_alive(current):
-            return {**receipt, "note": "Worker PIDs have no recorded process identity. Cancellation refused."}
+        matches = [(pid, identity, _process_identity_match(pid, identity)) for pid, identity in processes]
+        verified = [(pid, identity) for pid, identity, match in matches if match is True]
+        if not verified and any(match is None for _, _, match in matches):
+            if any(identity is not None for _, identity, _ in matches):
+                note = "Live worker process identity could not be verified. Cancellation refused."
+            else:
+                note = "Worker PIDs have no recorded process identity. Cancellation refused."
+            return {**receipt, "note": note}
 
         now = utc_now()
         _record_local_cancel_request(current, turns[-1] if turns else {}, now)
@@ -1826,16 +1843,16 @@ def cancel_worker(
 
     # Keep the recorded identities through escalation. A PID can change owners after SIGTERM.
     for pid, identity in verified:
-        if _recorded_process_alive(pid, identity):
+        if _process_identity_match(pid, identity) is True:
             _terminate_pgrp(pid)
     deadline = time.monotonic() + 5.0
-    while time.monotonic() < deadline and any(_recorded_process_alive(*proc) for proc in verified):
+    while time.monotonic() < deadline and any(_process_identity_match(*proc) is True for proc in verified):
         time.sleep(0.2)
     for pid, identity in verified:
-        if _recorded_process_alive(pid, identity):
+        if _process_identity_match(pid, identity) is True:
             _kill_pgrp(pid)
     deadline = time.monotonic() + 1.0
-    while time.monotonic() < deadline and any(_recorded_process_alive(*proc) for proc in verified):
+    while time.monotonic() < deadline and any(_process_identity_match(*proc) is True for proc in verified):
         time.sleep(0.05)
 
     with _run_lock(rdir, create=False):

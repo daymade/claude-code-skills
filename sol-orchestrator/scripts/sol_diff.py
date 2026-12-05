@@ -114,15 +114,74 @@ def _stat_fingerprint(
                 rec["symlink_target"] = os.readlink(fp)
             except OSError:
                 pass
-        elif fp.is_file() and st.st_size <= _FINGERPRINT_HASH_MAX_BYTES:
+        elif fp.is_file():
             try:
-                rec["sha256"] = hashlib.sha256(fp.read_bytes()).hexdigest()
-            except OSError:
+                if st.st_size <= _FINGERPRINT_HASH_MAX_BYTES:
+                    rec["sha256"] = hashlib.sha256(fp.read_bytes()).hexdigest()
+                elif len(xy) == 2 and xy != "??" and xy[1] != " ":
+                    # Git hashes large tracked worktree edits without loading them into Python.
+                    blob = subprocess.run(
+                        ["git", "-C", str(git_root), "hash-object", "--no-filters", "--", repo_rel],
+                        capture_output=True, timeout=10,
+                    )
+                    if blob.returncode == 0:
+                        rec["worktree_blob_sha"] = blob.stdout.decode("ascii").strip()
+            except (OSError, subprocess.TimeoutExpired):
                 pass
         return rec
     except OSError:
         rec["missing"] = True
         return rec
+
+
+def _head_preserves_dirty_edit(
+    git_root: Path, base_sha: Optional[str], head_sha: Optional[str], repo_rel: str, fingerprint: dict[str, Any],
+) -> bool:
+    """Verify that HEAD changed this path and retained its recorded dirty content."""
+    xy = fingerprint["xy"]
+    if not head_sha or head_sha == base_sha or not isinstance(xy, str) or len(xy) != 2:
+        return False
+
+    git = ["git", "-C", str(git_root), "--literal-pathspecs"]
+    try:
+        entry = subprocess.run(
+            git + ["ls-tree", "--full-tree", "--long", "-z", head_sha, "--", repo_rel],
+            capture_output=True, timeout=10,
+        )
+        meta, _, name = entry.stdout.partition(b"\t")
+        fields = meta.split()
+        if entry.returncode or name != os.fsencode(repo_rel) + b"\0" or len(fields) != 4 or fields[1] != b"blob":
+            return False
+        mode, _, oid, size = fields
+        head_blob = oid.decode("ascii")
+        if xy[0] != " " and head_blob != fingerprint.get("index_sha"):
+            return False
+        if xy[1] != " ":
+            symlink_target = fingerprint.get("symlink_target")
+            if (mode == b"120000") != isinstance(symlink_target, str):
+                return False
+            if "worktree_blob_sha" in fingerprint:
+                if head_blob != fingerprint["worktree_blob_sha"]:
+                    return False
+            else:
+                digest = fingerprint.get("sha256")
+                if isinstance(symlink_target, str):
+                    digest = hashlib.sha256(os.fsencode(symlink_target)).hexdigest()
+                if not digest or int(size) > _FINGERPRINT_HASH_MAX_BYTES:
+                    return False
+                blob = subprocess.run(git + ["cat-file", "blob", head_blob], capture_output=True, timeout=10)
+                if blob.returncode or hashlib.sha256(blob.stdout).hexdigest() != digest:
+                    return False
+        if base_sha:
+            # The same bytes in the base tree are insufficient evidence of a commit of the edit.
+            delta = subprocess.run(
+                git + ["diff", "--quiet", "--no-ext-diff", "--no-textconv", base_sha, head_sha, "--", repo_rel],
+                capture_output=True, timeout=10,
+            )
+            return delta.returncode == 1
+        return True
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return False
 
 
 def _capture_dirty_snapshot(
@@ -378,10 +437,11 @@ def diff_worker(
             if p not in changed_repo:
                 changed_repo.append(p)
 
-    # 3. A path can disappear from git status after its spawn-time edits are lost.
+    # 3. Clean status can mean a dirty path was committed or its spawn-time edits were lost.
     baseline_dirty = state.get("baseline_dirty_snapshot") if isinstance(state.get("baseline_dirty_snapshot"), dict) else {}
     deleted_untracked_repo: set[str] = set()
     vanished_tracked_repo: set[str] = set()
+    preserved_tracked_repo: set[str] = set()
     for base_rp, base_fp in baseline_dirty.items():
         if not isinstance(base_fp, dict) or not base_fp.get("xy") or base_rp in xy_by_repo:
             continue
@@ -390,6 +450,8 @@ def diff_worker(
                 continue
             deleted_untracked_repo.add(base_rp)
             porcelain_lines.append(f"D? {base_rp} (deleted pre-existing untracked)")
+        elif _head_preserves_dirty_edit(git_root, base_sha, head_sha, base_rp, base_fp):
+            preserved_tracked_repo.add(base_rp)
         else:
             vanished_tracked_repo.add(base_rp)
             porcelain_lines.append(f"!! {base_rp} (pre-existing tracked changes disappeared)")
@@ -486,14 +548,21 @@ def diff_worker(
         if repo_rel in vanished_tracked_repo:
             out_of_scope.append(wd_rel)
             continue
+        if repo_rel in preserved_tracked_repo:
+            preexisting_dirty.append(wd_rel)
+            preexisting_repo_set.add(repo_rel)
+            continue
         if repo_rel not in committed_repo and repo_rel not in deleted_untracked_repo and repo_rel in baseline_dirty:
             cur_xy = xy_by_repo.get(repo_rel, "")
             cur_fp = stat_fingerprint(git_root, repo_rel, cur_xy, index_shas)
             base_fp = baseline_dirty[repo_rel]
-            if isinstance(base_fp, dict) and cur_fp == base_fp:
-                preexisting_dirty.append(wd_rel)
-                preexisting_repo_set.add(repo_rel)
-                continue
+            if isinstance(base_fp, dict):
+                if "worktree_blob_sha" not in base_fp:
+                    cur_fp.pop("worktree_blob_sha", None)
+                if cur_fp == base_fp:
+                    preexisting_dirty.append(wd_rel)
+                    preexisting_repo_set.add(repo_rel)
+                    continue
         if is_read_only:
             if sibling_repo_owned and _path_in_owned(repo_rel, sibling_repo_owned):
                 sibling_owned.append(wd_rel)
