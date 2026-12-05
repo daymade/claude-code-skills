@@ -35,7 +35,7 @@ A ticket for a deferred actionable background failure is a **durable responsibil
 
 Distinguish delivery stages separately: **attempted** → **API or transport accepted** → **recipient consumed**. Recipient consumption needs its own receipt; an API acceptance does not establish that anyone saw or processed the message.
 
-- **Failed attempts do not consume the successful-delivery cooldown** — the cool-down protects the channel after a delivered message; suppressing the retry because delivery failed turns a working watchdog into a silent one.
+- **Failed attempts do not consume the successful-delivery cooldown** — the cool-down protects the channel after a delivered message; suppressing the retry because delivery failed turns a working watchdog into a silent one. Neither advance the incident fingerprint nor overwrite `last_notified_at` when delivery fails, and test stateful notifiers across multi-tick sequences (including reading back initial `null` timestamps after a healthy first run) so tick-2 deserialization bugs cannot hide behind a passing single-run test.
 - **Unknown sends retain their identity and must not auto-replay** — an unacknowledged send is reconciled explicitly, not blindly re-sent, or one transport hiccup multiplies into repeat pages.
 - **Recovery pairs to the prior accepted failure** — old or unknown successes do not clear a current incident; a recovery notice means nothing unless the failure notice it answers actually reached the channel.
 
@@ -93,7 +93,7 @@ When active issue cardinality exceeds drain capacity:
 - State is read live when composing the message, never frozen at watchdog-authoring time (see `quiet-watchdog-patterns.md` Pattern 1 — a fixed "still broken" template kept lying for 2h after the system healed).
 - Include the environment fingerprint that lets a human correlate later: for network watchdogs, gateway + local IP (SSIDs are unreadable on modern macOS); for thermal ones, the top process at that moment.
 - End with the one action the human can take, or say explicitly "no action needed — auto-retry at HH:MM."
-- For local `osascript` notifications, inspect a delivered card in Notification Center on the target Mac. Distinct watchdogs can appear under `Script Editor`; an `osascript` exit code does not establish the user-visible app name.
+- For local `osascript` notifications, pass dynamic title and body as `argv` (`osascript -e 'on run argv' -e 'display notification (item 2 of argv) with title (item 1 of argv)' -e 'end run' -- "$title" "$body"`) after collapsing newlines rather than interpolating into an AppleScript string literal (multi-line stderr or quotes break string interpolation with `-2741`), and inspect a delivered card in Notification Center on the target Mac. Distinct watchdogs can appear under `Script Editor`; an `osascript` exit code does not establish the user-visible app name.
 - When the displayed app name is generic, put the watcher or monitored service in the notification title so the reader can identify its log without opening the card.
 
 ## Local notifications are not visible

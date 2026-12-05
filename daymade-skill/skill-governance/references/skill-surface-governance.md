@@ -58,6 +58,15 @@ Mutation rules:
 - Never infer that a short, old, duplicated, or hidden Skill has no value. Read
   its scripts, references, assets, and unique behavior first.
 - Prefer reversible moves with a manifest over deletion.
+- Do not add names to `exclude_skills` as a workaround for foreign or worktree
+  symlink refusals; excluding a conflicted entry silently freezes it at a stale
+  revision. If a temporary worktree pin is intentionally required during an
+  experiment, track it with an explicit ISO-8601 expiry (`expires_at`) so
+  scheduled drift checks flag expired pins automatically.
+- Inspect `~/.agents/skills` and `~/.claude/skills` for non-symlink real
+  directories that collide with managed canonical Skill names; stale copies
+  silently shadow canonical updates and can keep a Skill active even after its
+  Claude plugin is explicitly disabled.
 - Do not hand-edit Claude plugin cache content as a sync mechanism.
 - Do not normalize Claude's cache to one version. Current Claude Code keeps
   versioned entries during its orphan grace period so running sessions can
