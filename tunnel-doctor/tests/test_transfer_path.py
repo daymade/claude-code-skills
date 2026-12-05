@@ -5,8 +5,9 @@ from pathlib import Path
 import tempfile
 import subprocess
 import sys
+from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'scripts'))
 import transfer_path as t
 
@@ -34,6 +35,36 @@ class TransferPath(unittest.TestCase):
     def test_missing_proof_blocked(self):
         with tempfile.TemporaryDirectory() as folder, patch.object(t,'STATE',Path(folder)):
             self.assertEqual(t.evaluate(self.event('rsync -a host:/x /tmp/x'))['code'],2)
+
+    def test_codex_local_and_read_only_commands_need_no_workdir_lookup(self):
+        commands = (
+            "rsync -rt /Volumes/Camera/DCIM/ /Volumes/Home/camera/",
+            "ssh nas /bin/sh -s <<'NAS'\nps -e -o pid,comm | awk '/scan|rsync|backup/'\nNAS",
+            "rsync -an nas:/data /tmp/data",
+        )
+        lookup = Mock(return_value=None)
+        with patch.dict(sys.modules, {"codex_workdir": SimpleNamespace(lookup=lookup)}):
+            for command in commands:
+                with self.subTest(command=command):
+                    self.assertEqual(t.preflight(command, "/tmp")["status"], "not-required")
+                    self.assertEqual(t.evaluate(dict(self.event(command), turn_id="turn"))["code"], 0)
+        lookup.assert_not_called()
+
+    def test_codex_remote_copy_still_needs_workdir_and_proof(self):
+        event = dict(self.event("scp -r ./archive nas:/backups"), turn_id="turn")
+        lookup = Mock()
+        with tempfile.TemporaryDirectory() as folder, patch.object(t, "STATE", Path(folder)):
+            with patch.dict(sys.modules, {"codex_workdir": SimpleNamespace(lookup=lookup)}):
+                for cwd in (None, "", "relative"):
+                    with self.subTest(cwd=cwd):
+                        lookup.return_value = cwd
+                        result = t.evaluate(event)
+                        self.assertEqual(result["code"], 2)
+                        self.assertIn("copy working directory is unknown", result["stderr"])
+                lookup.return_value = folder
+                result = t.evaluate(event)
+                self.assertEqual(result["code"], 2)
+                self.assertIn("missing preflight", result["stderr"])
 
     def test_proof_validation_axes(self):
         cmd='rsync -a host:/x /tmp/x';items=[dict(host='host')];config={'hostname':['host']}

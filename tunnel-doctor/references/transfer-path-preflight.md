@@ -3,6 +3,9 @@
 Apply this before an SSH rsync/scp copy of a directory, a remote source of unknown
 size, or local regular files above the executable owner's small-copy limit. Read-only SSH queries, dry
 runs, loopback copies and known small local uploads do not require a bulk preflight.
+An existing SMB mount appears as a local filesystem path to the copy command
+and uses the mount's own identity and write checks. A `not-required` result
+for such a command needs no transfer-path proof.
 
 Bind the exact command, working directory, SSH identity/options, current local
 network and observation time. A Tailscale address is a logical destination. Its
