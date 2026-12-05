@@ -95,3 +95,4 @@ python-unittest  scrapling-skill/tests
 python-unittest  marketplace-health-check/tests
 python-unittest  youtube-downloader/tests
 python-unittest  ai-quota-calibrator/tests
+python-unittest  sol-orchestrator/tests

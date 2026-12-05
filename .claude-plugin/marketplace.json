@@ -6,7 +6,7 @@
   },
   "metadata": {
     "description": "Professional Claude Code and Codex skills marketplace — production-ready skills spanning GitHub and git operations (including current-base contributor PR review), document conversion and generation (Markdown, PDF, PPTX, DOCX), diagram and UI-design extraction, the full audio pipeline (ASR transcription, TTS, transcript correction, meeting minutes), financial and investment-research data, web scraping and content capture, security/PII tooling and secure repomix packaging, macOS and iOS development, CLI demo and terminal automation, evidence-backed HTML reports, data-analysis, and data-visualization judgment, prompt and skill engineering, product growth diagnosis, deep research and fact-checking, QA and LLM-evaluation infrastructure, internationalization, network/Tailscale and remote-desktop diagnostics, local inter-agent messaging, Claude Code operations and permission triage, technology selection and build-vs-buy decisions, and model-aware Codex workstation setup. Suite plugins bundle related skills under shared namespaces, including the StepFun StepAudio 2.5 audio family. See the Available Skills list in the README for the authoritative per-skill breakdown.",
-    "version": "3.31.0"
+    "version": "3.32.0"
   },
   "plugins": [
     {
@@ -1463,6 +1463,22 @@
         "calibration",
         "额度",
         "配额"
+      ]
+    },
+    {
+      "name": "sol-orchestrator",
+      "description": "Coordinates parallel local Codex CLI workers from an orchestrator such as Antigravity or Claude Code. Use for delegated implementation, disjoint workspaces, independent Git review, warm Codex resume, or an Antigravity /swarm bridge. Supports stdio MCP and a standalone CLI.",
+      "source": "./sol-orchestrator",
+      "strict": false,
+      "version": "1.0.0",
+      "category": "developer-tools",
+      "keywords": [
+        "codex",
+        "antigravity",
+        "mcp",
+        "orchestration",
+        "swarm",
+        "parallel-workers"
       ]
     }
   ]
