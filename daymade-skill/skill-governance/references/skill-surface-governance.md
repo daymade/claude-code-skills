@@ -63,7 +63,7 @@ Mutation rules:
   revision. If a temporary worktree pin is intentionally required during an
   experiment, track it in a separate drift-checker allowlist with an explicit
   ISO-8601 expiry (`expires_at`) — not inside `codex-active-skills.json`, whose
-  schema rejects unknown keys — so scheduled drift checks flag expired pins
+  v3 schema rejects unknown keys — so scheduled drift checks flag expired pins
   automatically.
 - Inspect `~/.agents/skills` and `~/.claude/skills` for non-symlink real
   directories that collide with managed canonical Skill names; stale copies
