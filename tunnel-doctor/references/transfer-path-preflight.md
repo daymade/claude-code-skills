@@ -50,13 +50,12 @@ proof files or disable the gate to resolve an unknown.
 
 ## Coverage and recovery
 
-The executable supports one SSH remote per literal rsync/scp command. ProxyJump,
-ProxyCommand, SSH multiplexing, rsync-daemon transport and ambiguous DNS remain
-unknown; select an inspectable existing connection or use the owning network
-operator to establish that route. Do not invent a new credential or weaken SSH
-trust. Opaque scripts, arbitrary SSH streams, SMB and dynamically built tool
-arguments are outside this gate's verified interception. Use this same evidence
-sequence manually there; loading this Skill does not install a hook.
+The executable supports one SSH remote per literal rsync/scp command, including
+the `host:` home-directory form. ProxyJump, ProxyCommand, SSH multiplexing,
+rsync-daemon transport and ambiguous DNS remain unknown. Choose an inspectable
+existing connection or ask the owning network operator to establish the route.
+For SSH copies expressed as opaque scripts, raw streams or dynamic arguments,
+collect identity and path evidence manually for the actual consumer.
 
 If prerequisites are unavailable, report the missing observation and use existing
 platform tools to collect identity, LAN comparison, current underlay and a bounded

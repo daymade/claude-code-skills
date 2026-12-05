@@ -7,7 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-- **tunnel-doctor** (`tunnel-doctor` v1.18.7 → v1.18.8). Classify copy endpoints before requiring a Codex working directory so mounted-share copies and read-only commands can proceed. SSH copies still require the matching preflight.
+- **tunnel-doctor** (v1.18.9). Document remote-home SSH operands and route mounted SMB copies to the storage workflow.
+- **tunnel-doctor**. Classify copy endpoints before resolving the Codex working directory.
 - **lark-cli-router** (`lark-cli-router` v1.0.16 → v1.0.17). Check current Minute edit access, document the same-account native request when the CLI app lacks the scope, and verify effective access after submission.
 - **feishu-doc-scraper** (`feishu-doc-scraper` v1.14.1 → v1.14.2). Document same-profile `2091005` recovery via `minutes +detail --transcript` in an isolated staging directory (`>=180s` timeout for 3h+ meetings), `lark-cli 1.0.96+` `--node-token` and flat `.data.obj_token` parsing, and revision-safe paginated `/blocks` capture for visual editing markup.
 - **tunnel-doctor** (`tunnel-doctor` v1.18.6 → v1.18.7). Distinguish runner management SSH from the checkout consumer's route and verify recovery through the failed step.
