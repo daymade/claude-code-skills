@@ -110,6 +110,16 @@ After confirming no active investigation needs the logs, move exact named files/
 
 **Note**: macOS automatically rotates logs, manual deletion rarely needed
 
+### App-Private Transfer / Kernel Logs under ~/Library/Application Support
+
+**What it is**: Rotating diagnostic logs stored inside desktop sync or cloud-drive client data directories (for example `~/Library/Application Support/com.baidu.BaiduNetdisk-mac/BaiduYunKernel/Data/*_kernel.log`), which can accumulate gigabytes outside `~/Library/Logs`.
+
+**Safety**: 🟡 **Diagnostic history inside an application-support root; inspect exact log files only**
+
+**Impact**: Loss of historical transfer debug logs; removing the parent application-support directory would destroy client state and settings.
+
+**Cleanup and recurrence check**: Never target the parent `Application Support` directory. After confirming active transfers are idle and no investigation needs the historical logs, propose only exact rotated log files via the recoverable Finder Trash path. Separately verify the client's active download and cache destination across its real preferences/transfer state (GUI settings, `NSOSPLastRootDirectory` plist bookmark, and transfer DB) rather than trusting a single historical kernel cache DB alone, so future downloads target an external volume when intended.
+
 ## Application Data
 
 ### ~/Library/Application Support
