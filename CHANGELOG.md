@@ -7,6 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **tunnel-doctor** (v1.18.10). Compare macOS system proxy exceptions in memory and use native logs to verify which Shadowrocket domain rule matched.
 - **tunnel-doctor** (v1.18.9). Document remote-home SSH operands and route mounted SMB copies to the storage workflow.
 - **tunnel-doctor**. Classify copy endpoints before resolving the Codex working directory.
 - **lark-cli-router** (`lark-cli-router` v1.0.16 → v1.0.17). Check current Minute edit access, document the same-account native request when the CLI app lacks the scope, and verify effective access after submission.
