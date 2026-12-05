@@ -52,11 +52,25 @@ ADOPTION (the write-back half of the mirror; added after the 2026-09-03 loss inc
 settings.json only — main never learns the key, so the replace-style mirror above then
 wipes it from every profile (and eventually from the active one too). Every "my skills
 disappeared" report traced back to this. The sync therefore ADOPTS first: before
-mirroring, each profile's enabledPlugins is scanned for keys main lacks; keys whose
+mirroring, each active profile's enabledPlugins is scanned for keys main lacks; keys whose
 value is consistent across profiles are written back into main's settings.json (atomic,
 other keys preserved), then mirrored everywhere. Keys whose value CONFLICTS across
 profiles are not adopted and are preserved per-profile until resolved manually —
 never silently overwritten.
+
+UNINSTALL & ARCHIVE SAFETY
+--------------------------
+When <base>/plugins/installed_plugins.json exists, adoption and per-profile conflict
+preservation are gated on it: only keys currently installed in the shared registry are
+eligible to be adopted back into main or preserved per-profile. Keys absent from both
+main's enabledPlugins and installed_plugins.json (for example after `claude plugin
+uninstall` on main, or a ghost-enable in a profile) are NOT adopted back into main and
+are pruned from sibling profiles instead of resurrecting the uninstalled plugin. Main-
+owned keys in <base>/settings.json remain authoritative. If installed_plugins.json does
+not exist yet (fresh setup), legacy adoption/preservation applies; if it exists but is
+unreadable or malformed, the sync fails closed (exit 2) without writing. Dot-prefixed
+directories under PROFILES_DIR (such as .archived-profiles) are skipped everywhere,
+matching sync-profile-settings.py.
 
 Usage:
     python3 claude-plugins-sync.py            # apply
@@ -85,6 +99,7 @@ BASE = Path(os.environ.get("CLAUDE_BASE_DIR", str(Path.home() / ".claude")))
 BASE_PLUGINS = BASE / "plugins"
 PROFILES_DIR = Path(os.environ.get("CLAUDE_PROFILES_DIR", str(Path.home() / ".claude-profiles")))
 KM = "known_marketplaces.json"
+INSTALLED_PLUGINS = "installed_plugins.json"
 SETTINGS = "settings.json"
 MARKER = "/plugins/marketplaces/"
 MIGRATE_REAL_SHARED_ITEMS = {"installed_plugins.json", "plugin-catalog-cache.json"}
@@ -202,6 +217,23 @@ def shared_item_names():
     return names
 
 
+def _iter_profile_dirs(target: str | None = None):
+    """Yield active profile directories under PROFILES_DIR.
+
+    Skips non-directories, hidden dot-prefixed entries (such as .archived-profiles,
+    matching sync-profile-settings.py), and BASE itself. When target is set
+    (--profile <name>), yields only that active profile directory.
+    """
+    if not PROFILES_DIR.is_dir():
+        return
+    for profile_dir in sorted(PROFILES_DIR.iterdir()):
+        if not profile_dir.is_dir() or profile_dir.name.startswith(".") or profile_dir == BASE:
+            continue
+        if target and profile_dir.name != target:
+            continue
+        yield profile_dir
+
+
 def _merge_entries(entries: dict, d):
     if isinstance(d, dict):
         for name, entry in d.items():
@@ -232,18 +264,15 @@ def collect_canonical():
         raise ValueError(f"{BASE_PLUGINS / KM}: expected a marketplace object with object entries")
     _merge_entries(entries, canonical)
     # profiles: supplementary — tolerate unreadable ones
-    if PROFILES_DIR.is_dir():
-        for pd in sorted(PROFILES_DIR.iterdir()):
-            if not pd.is_dir():
-                continue
-            f = pd / "plugins" / KM
-            if not f.exists():
-                continue
-            try:
-                with open(f, encoding="utf-8") as fh:
-                    _merge_entries(entries, json.load(fh))
-            except (json.JSONDecodeError, OSError):
-                continue
+    for pd in _iter_profile_dirs():
+        f = pd / "plugins" / KM
+        if not f.exists():
+            continue
+        try:
+            with open(f, encoding="utf-8") as fh:
+                _merge_entries(entries, json.load(fh))
+        except (json.JSONDecodeError, OSError):
+            continue
     return entries
 
 
@@ -371,19 +400,52 @@ def read_default_enabled_plugins():
     return enabled
 
 
+def read_installed_plugin_ids() -> set[str] | None:
+    """Read currently installed plugin IDs from <base>/plugins/installed_plugins.json.
+
+    Returns None only when the registry file genuinely does not exist (fresh setup with
+    no installed plugins), preserving legacy adoption/preservation behavior. If the path
+    exists (including as a dangling symlink) but cannot be read or violates the expected
+    schema, raises OSError / JSONDecodeError / ValueError so the caller fails closed
+    rather than pruning or resurrecting enabledPlugins from partial state.
+    """
+    installed_path = BASE_PLUGINS / INSTALLED_PLUGINS
+    try:
+        os.lstat(installed_path)
+    except FileNotFoundError:
+        return None
+    with open(installed_path, encoding="utf-8") as fh:
+        data = json.load(fh)
+    if not isinstance(data, dict):
+        raise ValueError(f"{installed_path}: root must be an object")
+    plugins = data.get("plugins")
+    if not isinstance(plugins, dict):
+        raise ValueError(f"{installed_path}: plugins must be an object")
+    installed: set[str] = set()
+    for plugin_id, records in plugins.items():
+        if not isinstance(plugin_id, str):
+            raise ValueError(f"{installed_path}: plugin key must be a string")
+        if isinstance(records, list):
+            if any(not isinstance(item, dict) for item in records):
+                raise ValueError(f"{installed_path}: plugin {plugin_id!r} records must be objects")
+            if records:
+                installed.add(plugin_id)
+        elif isinstance(records, dict):
+            if records:
+                installed.add(plugin_id)
+        else:
+            raise ValueError(f"{installed_path}: plugin {plugin_id!r} must be a list or object")
+    return installed
+
+
 def _iter_profile_settings(skip: str | None):
-    """Yield (profile_dir, parsed settings.json) for every readable profile.
+    """Yield (profile_dir, parsed settings.json) for every readable active profile.
 
     Malformed/unreadable profile settings are tolerated (skip + warn) — same posture as
-    collect_canonical() toward profile known_marketplaces.json. The default profile is
-    excluded via its path; `skip` optionally narrows to one profile name (--profile)."""
-    if not PROFILES_DIR.is_dir():
-        return
-    for profile_dir in sorted(PROFILES_DIR.iterdir()):
-        if not profile_dir.is_dir() or profile_dir == BASE:
-            continue
-        if skip and profile_dir.name != skip:
-            continue
+    collect_canonical() toward profile known_marketplaces.json. Hidden dot-directories
+    and the default profile are excluded via _iter_profile_dirs(); `skip` optionally
+    narrows to one profile name (--profile)."""
+    for profile_dir in _iter_profile_dirs(skip):
         f = profile_dir / SETTINGS
         if not f.exists():
             continue
@@ -399,16 +461,24 @@ def _iter_profile_settings(skip: str | None):
         yield profile_dir, settings
 
 
-def adopt_profile_only_enabled_keys(default_enabled: dict, skip: str | None) -> bool:
+def adopt_profile_only_enabled_keys(
+    default_enabled: dict,
+    skip: str | None,
+    installed_ids: set[str] | None = None,
+) -> bool:
     """Write back enabledPlugins keys that only profile settings contain (main lacks).
 
     `claude plugin install/enable` writes into the ACTIVE profile's settings.json only;
     the replace-style mirror would then erase those keys from every profile. Adoption
-    closes that hole. A key is adopted only when its value is IDENTICAL in every profile
-    that has it; conflicting keys are left alone (and preserved per-profile by
+    closes that hole. When `installed_ids` is provided (from installed_plugins.json),
+    only currently installed plugin IDs are eligible — uninstalled orphan keys are
+    skipped rather than resurrected into main (and pruned from sibling profiles by
+    write_profile_settings). A key is adopted only when its value is IDENTICAL in every
+    profile that has it; conflicting keys are left alone (and preserved per-profile by
     write_profile_settings) so an explicit enable/disable is never silently overwritten.
     Returns True when main's settings.json was rewritten. No-ops in --dry-run."""
     observed = {}  # key -> {value: [profile names]}  (value order-independent)
+    skipped_uninstalled: set[str] = set()
     for _pd, settings in _iter_profile_settings(skip):
         enabled = settings.get("enabledPlugins")
         if enabled is None:
@@ -419,7 +489,17 @@ def adopt_profile_only_enabled_keys(default_enabled: dict, skip: str | None) -> 
         for key, value in enabled.items():
             if key in default_enabled:
                 continue  # main already owns the key; main wins (existing merge rule)
+            if installed_ids is not None and key not in installed_ids:
+                skipped_uninstalled.add(key)
+                continue  # uninstalled/ghost plugin -> do not resurrect into main
             observed.setdefault(key, {}).setdefault(bool(value), []).append(_pd.name)
+
+    if skipped_uninstalled:
+        verb = "would skip" if DRY else "skipped"
+        log(
+            f"  [default] {verb} {len(skipped_uninstalled)} uninstalled profile-only "
+            f"enabledPlugins key(s): {', '.join(sorted(skipped_uninstalled))}"
+        )
 
     adopted, conflicts = [], []
     for key, by_value in observed.items():
@@ -461,15 +541,22 @@ def _write_default_enabled_plugins(default_enabled: dict, adopted: list) -> bool
     return True
 
 
-def write_profile_settings(config_dir: Path, default_enabled: dict):
+def write_profile_settings(
+    config_dir: Path,
+    default_enabled: dict,
+    installed_ids: set[str] | None = None,
+):
     """Mirror default enabledPlugins into a profile settings.json, preserving other keys.
 
     Key-level semantics: the default map is the BASE, and this profile's own enabledPlugins
-    keys that main lacks are PRESERVED as-is. Those survivors are exactly the keys whose
-    values conflict across profiles (adopt_profile_only_enabled_keys skips them with a
-    warning), so an explicit per-profile enable/disable is never silently overwritten —
-    the profile keeps its value and the conflict warning keeps firing every run until the
-    key is resolved into main's settings.json."""
+    keys that main lacks are PRESERVED only when they remain installed (or when
+    `installed_ids` is None because installed_plugins.json does not exist yet). Those
+    survivors are the installed keys whose values conflict across profiles
+    (adopt_profile_only_enabled_keys skips them with a warning), so an explicit per-profile
+    enable/disable is never silently overwritten — the profile keeps its value and the
+    conflict warning keeps firing every run until the key is resolved into main's
+    settings.json. Keys absent from both main and `installed_ids` are pruned so an
+    uninstalled plugin cannot linger in sibling profiles and trigger reinstall on launch."""
     if config_dir == BASE:
         return
     out = config_dir / SETTINGS
@@ -491,16 +578,21 @@ def write_profile_settings(config_dir: Path, default_enabled: dict):
     if not isinstance(current, dict):
         current = {}
     merged = dict(default_enabled)
+    pruned = []
     for key, value in current.items():
         if key not in merged:
-            merged[key] = value  # profile-only survivor (conflicting key): keep per-profile value
+            if installed_ids is None or key in installed_ids:
+                merged[key] = value  # profile-only survivor (conflicting key): keep per-profile value
+            else:
+                pruned.append(key)
 
     if current == merged:
         return
 
     settings["enabledPlugins"] = merged
+    prune_note = f", pruned {len(pruned)} uninstalled: {', '.join(sorted(pruned))}" if pruned else ""
     if DRY:
-        log(f"  [{config_dir.name}] would mirror enabledPlugins ({len(merged)} entries)")
+        log(f"  [{config_dir.name}] would mirror enabledPlugins ({len(merged)} entries{prune_note})")
         return
 
     tmp = out.with_name(f"{out.name}.{os.getpid()}.tmp")
@@ -508,7 +600,7 @@ def write_profile_settings(config_dir: Path, default_enabled: dict):
         json.dump(settings, fh, indent=2, ensure_ascii=False)
         fh.write("\n")
     os.replace(tmp, out)
-    log(f"  [{config_dir.name}] mirrored enabledPlugins ({len(merged)} entries)")
+    log(f"  [{config_dir.name}] mirrored enabledPlugins ({len(merged)} entries{prune_note})")
 
 
 def _target_profile():
@@ -543,28 +635,29 @@ def _main_locked():
     except (json.JSONDecodeError, OSError, ValueError) as e:
         err(f"ERROR: default {SETTINGS} unreadable ({e}); refusing to sync. Fix/restore it first.")
         return 2
+    try:
+        installed_ids = read_installed_plugin_ids()
+    except (json.JSONDecodeError, OSError, ValueError) as e:
+        err(f"ERROR: default {INSTALLED_PLUGINS} unreadable ({e}); refusing to sync. Fix/restore it first.")
+        return 2
     log(f"canonical: {len(canonical)} marketplace(s) (union of default + profiles)")
 
-    # 0) adoption: bring profile-only enabledPlugins keys back into main BEFORE mirroring,
-    #    so a `claude plugin install` done inside any profile survives the mirror instead
-    #    of being wiped from every profile. Mutates default_enabled in place.
+    # 0) adoption: bring installed profile-only enabledPlugins keys back into main BEFORE
+    #    mirroring, so a `claude plugin install` done inside any profile survives the mirror
+    #    instead of being wiped from every profile, while uninstalled orphan keys are skipped
+    #    here and pruned from sibling profiles below. Mutates default_enabled in place.
     target = _target_profile()
-    adopt_profile_only_enabled_keys(default_enabled, target)
+    adopt_profile_only_enabled_keys(default_enabled, target, installed_ids)
 
     # 1) default (~/.claude): canonicalise its JSON only, never restructure the real store.
     write_profile_json(BASE, canonical)
     log(f"  [default] synced {BASE_PLUGINS / KM}")
 
     # 2) profiles: ensure structure + write own JSON (one if --profile given, else all).
-    if PROFILES_DIR.is_dir():
-        for profile_dir in sorted(PROFILES_DIR.iterdir()):
-            if not profile_dir.is_dir():
-                continue
-            if target and profile_dir.name != target:
-                continue
-            ensure_structure(profile_dir)
-            write_profile_json(profile_dir, canonical)
-            write_profile_settings(profile_dir, default_enabled)
+    for profile_dir in _iter_profile_dirs(target):
+        ensure_structure(profile_dir)
+        write_profile_json(profile_dir, canonical)
+        write_profile_settings(profile_dir, default_enabled, installed_ids)
 
     log("Done." + (" (dry-run)" if DRY else ""))
     return 0

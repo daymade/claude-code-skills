@@ -180,6 +180,21 @@ with m.sync_lock():
         result = subprocess.run([sys.executable, str(entry)], env=env, text=True, capture_output=True, timeout=5)
         self.assertEqual(result.returncode, 2)
         self.assertEqual(registry.read_text(), "{}")
+        settings.write_text("{}")
+        installed = self.base / "plugins/installed_plugins.json"
+        for raw in ("{broken", "null", "[]", '{"version": 2}', '{"plugins": []}', '{"plugins": {"a@x": "bad"}}'):
+            with self.subTest(installed_plugins=raw):
+                installed.write_text(raw)
+                result = subprocess.run([sys.executable, str(entry)], env=env, text=True, capture_output=True, timeout=5)
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertEqual(installed.read_text(), raw)
+                self.assertIn("refusing to sync", result.stderr)
+        installed.unlink()
+        installed.symlink_to(self.root / "missing-installed.json")
+        result = subprocess.run([sys.executable, str(entry)], env=env, text=True, capture_output=True, timeout=5)
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertTrue(installed.is_symlink())
+        self.assertIn("refusing to sync", result.stderr)
 
 
 if __name__ == "__main__":
