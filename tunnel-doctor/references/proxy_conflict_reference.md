@@ -40,6 +40,46 @@ skip-proxy = 192.168.0.0/16, 10.0.0.0/8, 172.16.0.0/12, 100.64.0.0/10, localhost
 
 With `skip-proxy`, the system bypasses the proxy entirely for these IPs. The browser connects through the normal OS network stack where Tailscale's routing works correctly.
 
+#### Check a macOS proxy exception without changing settings
+
+Use this when a parent wildcard might already cover a host and its subdomains. Replace the example arguments with the candidate suffix, followed by the real child hostnames to check. You can include a known proxied hostname as a control. The comparison evaluates HTTPS URLs against current system settings and a copy with the candidate's exact and wildcard entries removed when present or added when absent. It uses Apple's [system proxy settings](https://developer.apple.com/documentation/cfnetwork/cfnetworkcopysystemproxysettings%28%29) and [URL proxy selection API](https://developer.apple.com/documentation/cfnetwork/cfnetworkcopyproxiesforurl%28_%3A_%3A%29).
+
+```bash
+/usr/bin/swift - service.example.com files.service.example.com <<'SWIFT'
+import CFNetwork
+import Foundation
+
+let hosts = Array(CommandLine.arguments.dropFirst())
+let key = kCFNetworkProxiesExceptionsList as String
+guard let suffix = hosts.first?.lowercased(),
+      let current = CFNetworkCopySystemProxySettings()?.takeRetainedValue() as? [String: Any] else {
+    fputs("Provide a suffix and make sure the system proxy settings are readable.\n", stderr)
+    exit(2)
+}
+let exceptions = current[key] as? [String] ?? []
+let candidate = [suffix, "*." + suffix]
+let kept = exceptions.filter { !candidate.contains($0.lowercased()) }
+let hasException = kept.count < exceptions.count
+
+func proxyTypes(for url: URL, settings: [String: Any]) -> String {
+    let choices = CFNetworkCopyProxiesForURL(url as CFURL, settings as CFDictionary)
+        .takeRetainedValue() as? [[String: Any]] ?? []
+    let types = choices.compactMap { $0[kCFProxyTypeKey as String] as? String }
+    return types.isEmpty ? "unknown" : types.joined(separator: ", ")
+}
+
+var alternate = current
+alternate[key] = hasException ? kept : exceptions + candidate
+let column = hasException ? "without" : "with"
+for host in hosts {
+    guard let url = URL(string: "https://\(host)/") else { continue }
+    print("\(host)  current=\(proxyTypes(for: url, settings: current))  \(column)=\(proxyTypes(for: url, settings: alternate))")
+}
+SWIFT
+```
+
+`kCFProxyTypeNone` means CFNetwork chose to bypass the system proxy for that URL. If both columns show it, use a known proxied URL with the same settings to establish that the system proxy is active before treating the candidate as redundant. A shift between a proxy and `kCFProxyTypeNone` shows that the exception changes CFNetwork's choice. An auto-configuration result leaves the final proxy choice pending. This probe sends no HTTP request. Verify the actual application connection separately for clients with their own proxy settings, TUN forwarding, and transfer throughput.
+
 #### 3. `tun-excluded-routes` — Do NOT add `100.64.0.0/10`
 
 **Never** add `100.64.0.0/10` to `tun-excluded-routes`. This breaks Tailscale completely:
@@ -99,7 +139,7 @@ The live config on macOS is a SQLite FTS3 table, not the `.conf` text (the text 
   table config(section, name, value, option, ext, remarks, created)
 ```
 
-Rules match in **ascending rowid order**. A rule appended after a matching `FINAL` cannot take effect; `FINAL` need not be the highest rowid. Inspect the complete ordered rule list before choosing an insertion point, including earlier proxy matches and existing rows after `FINAL`. Preserve every existing rule's content and relative order; do not activate previously unreachable rows by deleting and reinserting only a guessed tail. The compiled product the tunnel consumes lives at `~/Library/Group Containers/group.com.liguangming.Shadowrocket/rule.db` (NSKeyedArchiver bplists per config section) — parse it to confirm what the app actually accepted.
+Read the saved rule list in ascending `rowid` order and keep new rules ahead of the relevant `FINAL`. `FINAL` need not be the highest `rowid`. Check earlier proxy rules and preserve the content and relative order of all existing rules, including the tail after `FINAL`. On macOS Catalyst, a fresh request has matched a more specific suffix even with a broader suffix earlier in the saved list. Use the native proxy log from the same request to establish which rule the tunnel actually chose. Inspect compiled settings in `~/Library/Group Containers/group.com.liguangming.Shadowrocket/rule.db` (NSKeyedArchiver bplists per config section). The domain decision table is a separate compiled product described below.
 
 Contract for safe writes:
 
