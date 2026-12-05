@@ -2984,13 +2984,14 @@ def cmd_enqueue_review(args: argparse.Namespace) -> None:
 
 
 def cmd_reanchor_review(args: argparse.Namespace) -> None:
-    """Re-anchor pending items whose transcript drifted or moved since enqueue."""
+    """Re-anchor pending items and report complete per-ID batch coverage."""
     from core.review_queue import ReviewQueueError
 
+    requested_ids = list(args.reanchor_review)
     context_offset = getattr(args, "reanchor_context_offset", None)
     if context_offset is not None and (
         type(context_offset) is not int or context_offset < 0
-        or len(args.reanchor_review or []) != 1
+        or len(requested_ids) != 1
     ):
         _queue_cmd_error(args, "invalid_reanchor_context_offset",
                          "--reanchor-context-offset requires a nonnegative integer "
@@ -3000,7 +3001,7 @@ def cmd_reanchor_review(args: argparse.Namespace) -> None:
     reanchor_to = getattr(args, "reanchor_to", None)
     results: list[dict] = []
     failures: list[dict] = []
-    for item_id in args.reanchor_review:
+    for item_id in requested_ids:
         try:
             kwargs = {"search_roots": roots, "reanchor_to": reanchor_to}
             if context_offset is not None:
@@ -3011,9 +3012,12 @@ def cmd_reanchor_review(args: argparse.Namespace) -> None:
             workflow = _record_review_blocker(queue, item_id, "reanchor_failed", str(e), "reanchor")
             failures.append({"id": item_id, "error": str(e), "workflow": workflow})
 
+    complete = (not failures and len(results) == len(requested_ids)
+                and {row["id"] for row in results} == set(requested_ids))
     if getattr(args, "json_output", False):
-        _emit_json({"reanchored": results, "failed": failures,
-                    **({"error": "reanchor_failed"} if failures and not results else {})})
+        _emit_json({"complete": complete, "requested_ids": requested_ids,
+                    "reanchored": results, "failed": failures,
+                    **({"error": "reanchor_failed"} if failures else {})})
     else:
         for r in results:
             tag = " (file re-pointed)" if r["file_repointed"] else ""

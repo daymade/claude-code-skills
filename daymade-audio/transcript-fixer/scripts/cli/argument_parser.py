@@ -562,7 +562,9 @@ def create_argument_parser() -> argparse.ArgumentParser:
         help="Re-anchor pending item(s) whose transcript drifted or moved since "
              "enqueue: refresh line/context verbatim from the current file; when "
              "the file is gone, search --reanchor-root (and the recorded parent "
-             "dir) for *.md containing the original text and re-point it"
+             "dir) for *.md containing the original text and re-point it. "
+             "Batch JSON reports complete/requested_ids/failed; partial failure "
+             "keeps exit 0, so inspect complete and error rather than exit alone"
     )
     parser.add_argument(
         "--reanchor-context-offset",

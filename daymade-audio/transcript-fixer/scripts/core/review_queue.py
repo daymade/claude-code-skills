@@ -788,8 +788,10 @@ class ReviewQueue:
 
         Two drift shapes, both repaired against CURRENT disk state:
         1. file exists but line/context went stale (edits since enqueue):
-           re-locate `original_text` in the file (nearest to the old hint) and
-           refresh line_number + context_snippet to the verbatim current line.
+           re-locate `original_text` using the recorded occurrence context and
+           line hint, then refresh line_number + verbatim current context.
+           A recorded context that only repeats a multiply occurring original
+           has no occurrence identity and refuses distance-only selection.
         2. file is gone (moved/renamed/cleaned): search the recorded parent dir
            plus any `search_roots` for *.md files containing `original_text`;
            exactly one candidate re-points file_path to it. When search is
@@ -914,6 +916,18 @@ class ReviewQueue:
         # then overwriting context_snippet with the chosen line would feed the
         # resolve-time guard a fabricated right answer for the wrong occurrence.
         old_snippet = (focused or "").strip()
+        if (len(matches) > 1 and old_snippet
+                and old_snippet == item.original_text.strip()):
+            # This context adds zero occurrence identity. After a pure line
+            # insertion, the old hint can point at a sibling while the intended
+            # utterance has moved; choosing by distance would then fabricate a
+            # valid-looking anchor for the wrong occurrence (observed with two
+            # `250。` lines after frontmatter metadata was added).
+            raise ReviewQueueError(
+                f"recorded context only repeats the original {item.original_text[:60]!r} "
+                f"and matches {len(matches)} occurrences without discriminating context — "
+                "refusing a distance-only re-anchor; close/re-enqueue the intended "
+                "occurrence with its full verbatim line or other occurrence-bound context")
         if old_snippet and len(matches) > 1:
             probe = old_snippet[:80]
             ctx_matches = [
@@ -922,8 +936,9 @@ class ReviewQueue:
             ]
             if len(ctx_matches) == 1:
                 matches = ctx_matches
-            # 0 or >1 context matches: fall through to distance — the context
-            # itself may be the drifted part; distance is the remaining signal.
+            # 0 or >1 context matches: a richer drifted context may still use
+            # the remaining line-hint signal. Original-only context returned
+            # above because it cannot distinguish any occurrence.
         old_hint = item.line_number if item.line_number is not None else matches[0]
         ordered = sorted(matches, key=lambda h: (abs(h - old_hint), h))
         if len(ordered) > 1 and abs(ordered[0] - old_hint) == abs(ordered[1] - old_hint):

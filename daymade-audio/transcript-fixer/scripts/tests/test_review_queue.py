@@ -585,6 +585,38 @@ class TestReanchorOffsetCLI:
         queue.resolve(item_id, "accepted")
         assert target.read_text(encoding="utf-8") == text[:selected] + "agentic" + text[selected + 5:]
 
+    def test_batch_receipt_distinguishes_partial_failure_from_complete_success(
+            self, queue, tmp_path, monkeypatch, capsys):
+        good_file = tmp_path / "healthy.md"
+        good_file.write_text("唯一 actor 锚点。\n", encoding="utf-8")
+        good = queue.enqueue([{"file": str(good_file), "line": 1,
+                               "original": "actor", "suggested": "agent"}])["added"][0]
+        bad_file = tmp_path / "drifted.md"
+        bad_file.write_text("原来的 actor 已改写。\n", encoding="utf-8")
+        bad = queue.enqueue([{"file": str(bad_file), "line": 1,
+                              "original": "actor", "suggested": "agent"}])["added"][0]
+        bad_file.write_text("原锚点已经消失。\n", encoding="utf-8")
+
+        # Compatibility: a partial batch still exits 0, but its JSON must not
+        # look like complete success to a machine caller.
+        self._run(monkeypatch, queue,
+                  ["--reanchor-review", str(good), str(bad)])
+        partial = json.loads(capsys.readouterr().out)
+        assert partial["complete"] is False
+        assert partial["requested_ids"] == [good, bad]
+        assert partial["error"] == "reanchor_failed"
+        assert [row["id"] for row in partial["reanchored"]] == [good]
+        assert [row["id"] for row in partial["failed"]] == [bad]
+        assert {row["id"] for key in ("reanchored", "failed")
+                for row in partial[key]} == set(partial["requested_ids"])
+
+        self._run(monkeypatch, queue, ["--reanchor-review", str(good)])
+        healthy = json.loads(capsys.readouterr().out)
+        assert healthy["complete"] is True
+        assert healthy["requested_ids"] == [good]
+        assert healthy["failed"] == []
+        assert "error" not in healthy
+
     @pytest.mark.parametrize("argv", [
         ["--reanchor-context-offset", "0"],
         ["--reanchor-review", "1", "2", "--reanchor-context-offset", "0"],
@@ -1103,6 +1135,61 @@ class TestReanchor:
         body = f.read_text(encoding="utf-8")
         assert "乙说：汪晓明，继续。" in body
         assert "甲说：重复词。" in body
+
+    def test_short_repeated_anchor_with_metadata_shift_refuses_wrong_retarget(self, queue, tmp_path):
+        """A context that only repeats `250。` cannot identify either utterance.
+
+        Adding frontmatter shifts the intended second occurrence away from its
+        old line hint and puts the sibling on that hint. Distance-only fallback
+        would silently bind the sibling and fabricate a fresh context for it.
+        """
+        f = tmp_path / "work" / "short-numeric-anchor.md"
+        f.parent.mkdir(exist_ok=True)
+        original = ("---\ntitle: 示例\n---\n"
+                    "别处也是 250。\n目标原句 250。\n")
+        f.write_text(original, encoding="utf-8")
+        item_id = queue.enqueue([_item(
+            f, original="250。", suggested="二百五十。", line=5,
+            context="250。")])["added"][0]
+        f.write_text(original.replace("title: 示例", "title: 示例\nsource: metadata"),
+                     encoding="utf-8")
+        before_row = queue.get(item_id).to_dict()
+        before_bytes = f.read_bytes()
+        with pytest.raises(ReviewQueueError, match="discriminating context"):
+            queue.reanchor(item_id)
+        assert queue.get(item_id).to_dict() == before_row
+        assert f.read_bytes() == before_bytes
+
+    def test_short_repeated_anchor_with_unique_full_context_survives_metadata_shift(
+            self, queue, tmp_path):
+        f = tmp_path / "work" / "short-numeric-healthy.md"
+        f.parent.mkdir(exist_ok=True)
+        original = ("---\ntitle: 示例\n---\n"
+                    "别处也是 250。\n目标原句 250。\n")
+        f.write_text(original, encoding="utf-8")
+        item_id = queue.enqueue([_item(
+            f, original="250。", suggested="二百五十。", line=5,
+            context="目标原句 250。")])["added"][0]
+        f.write_text(original.replace("title: 示例", "title: 示例\nsource: metadata"),
+                     encoding="utf-8")
+        result = queue.reanchor(item_id)
+        assert result["line_number"] == 6
+        assert result["context_snippet"] == "目标原句 250。"
+        queue.resolve(item_id, "accepted")
+        assert f.read_text(encoding="utf-8").endswith(
+            "别处也是 250。\n目标原句 二百五十。\n")
+
+    def test_unique_short_anchor_still_survives_metadata_shift(self, queue, tmp_path):
+        f = tmp_path / "work" / "unique-short-anchor.md"
+        f.parent.mkdir(exist_ok=True)
+        original = "---\ntitle: 示例\n---\n唯一原句 250。\n"
+        f.write_text(original, encoding="utf-8")
+        item_id = queue.enqueue([_item(
+            f, original="250。", suggested="二百五十。", line=4,
+            context="250。")])["added"][0]
+        f.write_text(original.replace("title: 示例", "title: 示例\nsource: metadata"),
+                     encoding="utf-8")
+        assert queue.reanchor(item_id)["line_number"] == 5
 
     def test_equidistant_tie_refused(self, queue, tmp_path):
         """No context discrimination + equidistant tie = fail closed (same
