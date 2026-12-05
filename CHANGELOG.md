@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 - **lark-cli-router** (`lark-cli-router` v1.0.17 → v1.0.18). Resolve the operator's standing Minute edit-request policy from the declared registry before either submission route.
+- **macos-cleaner** (`daymade-macos` v1.34.50 → v1.35.0). Export a searchable offline disk usage tree with volume totals, size-sorted directories, and visible scan gaps.
 - **skill-governance** (`daymade-skill` v1.84.22 → v1.84.23). Prohibit using `exclude_skills` to silence worktree or foreign-symlink refusals, require explicit expiring pin allowlists for temporary worktree pins, and require auditing non-symlink real directories shadowing managed canonical skills or bypassing explicit Claude plugin disables.
 - **claude-switch-models-setup** (`daymade-claude-code` v5.3.40 → v5.3.41). Clarify in `local-source-sync-architecture.md` that `exclude_skills` is strictly for deliberate host-level deactivation and must never be used to hide symlink or real-directory ownership conflicts.
 - **macos-watchdog** (`daymade-macos` v1.34.49 → v1.34.50). Document multi-tick state-deserialization testing (including initial `null` notification timestamps), argv-based `osascript` notification dispatch to prevent `-2741` syntax errors on multi-line/quoted payloads, and preserving prior fingerprints on failed delivery.
