@@ -7,6 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **macos-watchdog** (`daymade-macos` v1.34.48 → v1.34.49). Schedule sibling `StartCalendarInterval` jobs past shared-lock worst-case finish windows rather than start times, and avoid unnecessary login-shell/system-Python wrappers around authorized interpreters that shift launchd TCC attribution on external volumes.
 - **tunnel-doctor** (v1.18.10). Compare macOS system proxy exceptions in memory and use native logs to verify which Shadowrocket domain rule matched.
 - **tunnel-doctor** (v1.18.9). Document remote-home SSH operands and route mounted SMB copies to the storage workflow.
 - **tunnel-doctor**. Classify copy endpoints before resolving the Codex working directory.
