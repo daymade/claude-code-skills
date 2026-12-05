@@ -247,12 +247,25 @@ reading the original flow and performing that target read as soon as the bound c
 
 Use this route when the user explicitly asks to submit edit-access requests.
 Bind the requester using [source account binding](source-account-binding.md).
-Verify each Minute's canonical URL and owning tenant against the requested
-scope. Use the current Drive guide or `lark-cli schema drive.permission.members.auth`
-to check `type=minutes`, `action=edit` as the requester. A successful
-`data.auth_result=true` closes the item as already editable. A successful
-`false` identifies the items eligible for a request. A failed or missing read
-leaves the effective permission unknown.
+Read the operator's authorization or account registry named by the local
+instructions, even when the user provides a profile or opens this route
+directly. Follow its Minute edit-request policy if one is recorded. The eligible
+set is the intersection of the current authorized targets and any standing
+tenant restriction. If the declared policy cannot be read, keep submissions
+blocked until the policy is resolved.
+
+For each target, read Minute metadata for the exact token and compare the
+full hostname of `data.minute.url` against that scope. Skip targets with
+out-of-scope or unverified ownership. A shared link, a working reader profile
+or the requester's active organization does not establish the owning tenant.
+Apply this filter before either submission route and on resume.
+
+For in-scope Minutes, use the current Drive guide or
+`lark-cli schema drive.permission.members.auth` to check `type=minutes`,
+`action=edit` as the requester. A successful `data.auth_result=true` closes
+the item as already editable. A successful `false` identifies an item
+eligible for a request. A failed or missing read leaves the effective
+permission unknown.
 
 Read the installed guide with
 `lark-cli skills read lark-meeting/references/lark-minutes-apply-permission.md`.
