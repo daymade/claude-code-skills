@@ -282,16 +282,26 @@ def _discover_disable_mcp_config_overrides(codex_home: Optional[Path] = None) ->
         config = tomllib.loads(text) if tomllib is not None else _parse_mcp_config_sections(text)
     except (OSError, ValueError, RecursionError):
         return overrides
-    for group, name_pattern in (("mcp_servers", r"[A-Za-z0-9_-]+"), ("plugins", r"[A-Za-z0-9_@.-]+")):
-        entries = config.get(group)
-        if not isinstance(entries, dict):
-            continue
-        for name, entry in entries.items():
-            if not isinstance(entry, dict) or entry.get("enabled") is False or not re.fullmatch(name_pattern, name):
-                continue
-            if group == "plugins" and name.endswith(("@openai-primary-runtime", "@openai-bundled")):
-                continue
-            overrides.extend(["-c", f"{group}.{name}.enabled=false"])
+    servers = config.get("mcp_servers")
+    if isinstance(servers, dict):
+        for name, entry in servers.items():
+            if isinstance(entry, dict) and entry.get("enabled") is not False and re.fullmatch(r"[A-Za-z0-9_-]+", name):
+                overrides.extend(["-c", f"mcp_servers.{name}.enabled=false"])
+
+    plugins = config.get("plugins")
+    if isinstance(plugins, dict):
+        disabled = [
+            f"{json.dumps(name)}={{enabled=false}}"
+            for name, entry in plugins.items()
+            if isinstance(entry, dict)
+            and entry.get("enabled") is not False
+            and re.fullmatch(r"[A-Za-z0-9_@.-]+", name)
+            and not name.endswith(("@openai-primary-runtime", "@openai-bundled"))
+        ]
+        if disabled:
+            # Codex splits override paths on dots, even inside quotes. Use TOML
+            # keys in the value, where dots stay part of the plugin identifier.
+            overrides.extend(["-c", "plugins={" + ",".join(disabled) + "}"])
     return overrides
 
 

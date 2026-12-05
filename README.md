@@ -209,6 +209,13 @@ codex plugin add daymade-codex@daymade-skills
 
 These skills are bundle-only under `daymade-codex`.
 
+**Sol Orchestrator** (parallel local Codex CLI workers):
+```bash
+claude plugin install sol-orchestrator@daymade-skills
+```
+
+For Antigravity CLI or standalone use, follow the [Sol Orchestrator quick setup](./sol-orchestrator/SKILL.md#quick-setup).
+
 **Claude Code Operations Suite** (shared namespace for Claude Code power-user workflows):
 ```bash
 claude plugin install daymade-claude-code@daymade-skills
@@ -3823,11 +3830,33 @@ Use ai-quota-calibrator to calibrate my current Antigravity Gemini and Claude qu
 
 ---
 
+### **sol-orchestrator** - Parallel Local Codex CLI Workers
+
+> **Install**: `claude plugin install sol-orchestrator@daymade-skills`
+
+Coordinate local Codex CLI workers from Claude Code or Antigravity through stdio
+MCP or a standalone CLI.
+
+**When to use:**
+- Split implementation and testing across workers with disjoint write scopes.
+- Verify Git changes independently and send review feedback into an existing Codex session.
+- Use local Codex workers from the Antigravity Swarm board.
+
+**Requirements**: Git, Python 3.10+, and Codex CLI with ChatGPT login on macOS or Linux.
+
+📚 **Documentation**: [Quick setup, MCP registration, and first worker](./sol-orchestrator/SKILL.md#quick-setup).
+
+---
+
 ## 🎬 Interactive Demo Gallery
 
 Want to see all demos in one place with click-to-enlarge functionality? Check out our [interactive demo gallery](./demos/index.html) or browse the [demos directory](./demos/).
 
 ## 🎯 Use Cases
+
+### For Parallel Local Codex Work
+Use **sol-orchestrator** to assign each Codex CLI worker an explicit file scope,
+verify the Git diff, and resume the same session when changes need rework.
 
 ### For GitHub Workflows
 Use **github-ops** for verified PR, issue, Actions, repository, organization-access, and API

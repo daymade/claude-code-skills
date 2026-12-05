@@ -23,6 +23,7 @@ if str(SCRIPT_DIR) not in sys.path:
 
 import quota_policy
 import sol_diff
+from sol_process import process_identity
 
 from sol_store import (
     ID_RE,
@@ -148,11 +149,30 @@ def _pid_alive(pid: Optional[int]) -> bool:
         return True
 
 
-def _local_pids(state: dict[str, Any]) -> list[int]:
-    return list(dict.fromkeys(
-        pid for pid in (state.get("codex_pid"), state.get("runner_pid"))
-        if isinstance(pid, int) and pid > 0
-    ))
+def _local_processes(state: dict[str, Any]) -> list[tuple[int, Optional[str]]]:
+    processes = []
+    for role in ("codex", "runner"):
+        pid = state.get(f"{role}_pid")
+        if type(pid) is int and pid > 0:
+            identity = state.get(f"{role}_identity")
+            processes.append((pid, identity if isinstance(identity, str) and identity else None))
+    return processes
+
+
+def _recorded_process_alive(pid: int, identity: Optional[str]) -> bool:
+    if identity is None:
+        # Keep older live runs visible and reserved. Their PIDs cannot authorize a signal.
+        return _pid_alive(pid)
+    _reap_detached_procs()
+    return process_identity(pid) == identity
+
+
+def _worker_alive(state: dict[str, Any]) -> bool:
+    return any(_recorded_process_alive(*process) for process in _local_processes(state))
+
+
+def _clear_worker_processes(state: dict[str, Any]) -> None:
+    state.update(runner_pid=None, runner_identity=None, codex_pid=None, codex_identity=None)
 
 
 def _cancellation_requested(state: dict[str, Any], turn: dict[str, Any]) -> bool:
@@ -190,9 +210,10 @@ def _backfill_turn_error(state: dict[str, Any], turn: Optional[dict[str, Any]]) 
 
 
 def _mark_local_cancelled(state: dict[str, Any], now: str) -> None:
+    _clear_worker_processes(state)
     state.update(
         status="cancelled",
-        runner_pid=None, codex_pid=None, post_turn_hook_timeout=False, updated_at=now,
+        post_turn_hook_timeout=False, updated_at=now,
     )
     turns = state.get("turns") or []
     _set_worker_turn_error(state, turns[-1] if turns else None, "cancelled", "Cancelled by orchestrator.")
@@ -205,8 +226,7 @@ def _mark_dead_runner_failed(state: dict[str, Any]) -> None:
     """Mark a crashed local runner consistently across both worker state and latest turn."""
     now = utc_now()
     state["status"] = "failed"
-    state["runner_pid"] = None
-    state["codex_pid"] = None
+    _clear_worker_processes(state)
     turns = state.get("turns") or []
     t = turns[-1] if turns else None
     _set_worker_turn_error(
@@ -275,7 +295,7 @@ def _check_writer_collisions_locked(
             if not exist_wd:
                 continue
             # Reconcile stale crashed runners SAFELY under that run's lock + re-read so we never overwrite a fresh completion
-            if not any(_pid_alive(pid) for pid in _local_pids(existing)):
+            if not _worker_alive(existing):
                 if existing["status"] == "cancelled":
                     continue
                 already_locked = held_dir is not None and _same_run_directory(run_entry, held_dir)
@@ -284,8 +304,7 @@ def _check_writer_collisions_locked(
                     if (
                         fresh_ex
                         and fresh_ex.get("status") == "running"
-                        and not _pid_alive(fresh_ex.get("runner_pid"))
-                        and not _pid_alive(fresh_ex.get("codex_pid"))
+                        and not _worker_alive(fresh_ex)
                     ):
                         _settle_dead_local_worker(fresh_ex)
                         _atomic_write_json(st_file, fresh_ex)
@@ -293,7 +312,7 @@ def _check_writer_collisions_locked(
                     if not fresh_ex or (
                         fresh_ex.get("status") != "running" and not (
                             fresh_ex.get("status") == "cancelled"
-                            and any(_pid_alive(pid) for pid in _local_pids(fresh_ex))
+                            and _worker_alive(fresh_ex)
                         )
                     ):
                         continue
@@ -333,13 +352,11 @@ def _reconcile_worker(
         raise ValueError("Worker state was created by a different backend. Use a separate state directory.")
 
     if state.get("status") == "running":
-        runner_pid = state.get("runner_pid")
-        codex_pid = state.get("codex_pid")
-        if not _pid_alive(runner_pid) and not _pid_alive(codex_pid):
+        if not _worker_alive(state):
             with _run_lock(_run_dir(state_dir, run_id), create=False):
                 fresh = _read_json(state_path)
                 if fresh and fresh.get("status") == "running":
-                    if not _pid_alive(fresh.get("runner_pid")) and not _pid_alive(fresh.get("codex_pid")):
+                    if not _worker_alive(fresh):
                         _settle_dead_local_worker(fresh)
                         _atomic_write_json(state_path, fresh)
                         return fresh
@@ -603,7 +620,9 @@ def spawn_worker(
             "disable_mcp": disable_mcp,
             "codex_session_id": None,
             "runner_pid": None,
+            "runner_identity": None,
             "codex_pid": None,
+            "codex_identity": None,
             "created_at": utc_now(),
             "updated_at": utc_now(),
             "error_class": None,
@@ -631,7 +650,7 @@ def spawn_worker(
         _record_run_worker(rdir, rid, wname, str(wd), backend, goal, run_goal)
 
         try:
-            runner_pid = _launch_runner(sdir, rid, wname, turn_num, timeout_seconds)
+            runner_pid, runner_identity = _launch_runner(sdir, rid, wname, turn_num, timeout_seconds)
         except Exception as exc:
             state["status"] = "failed"
             t = state["turns"][0]
@@ -641,7 +660,7 @@ def spawn_worker(
             _atomic_write_json(wdir / "state.json", state)
             raise
 
-        state["runner_pid"] = runner_pid
+        state.update(runner_pid=runner_pid, runner_identity=runner_identity)
         state["updated_at"] = utc_now()
         _atomic_write_json(wdir / "state.json", state)
 
@@ -700,7 +719,7 @@ def resume_worker(
         if state is None:
             raise FileNotFoundError(f"Worker not found: run_id={rid}, worker_name={wname}")
         if state.get("status") in ("running", "starting") or (
-            state.get("status") == "cancelled" and any(_pid_alive(pid) for pid in _local_pids(state))
+            state.get("status") == "cancelled" and _worker_alive(state)
         ):
             raise RuntimeError(
                 f"Worker {wname!r} is still active (status={state.get('status')}, pid={state.get('runner_pid')}). "
@@ -769,8 +788,7 @@ def resume_worker(
         state["git_end_sha"] = None
         state["error_class"] = None
         state["error"] = None
-        state["runner_pid"] = None
-        state["codex_pid"] = None
+        _clear_worker_processes(state)
         turns.append(
             {
                 "turn": turn_num,
@@ -793,7 +811,7 @@ def resume_worker(
         _atomic_write_json(wdir / "state.json", state)
 
         try:
-            runner_pid = _launch_runner(sdir, rid, wname, turn_num, timeout_seconds)
+            runner_pid, runner_identity = _launch_runner(sdir, rid, wname, turn_num, timeout_seconds)
         except Exception as exc:
             state["status"] = "failed"
             t = state["turns"][-1]
@@ -803,7 +821,7 @@ def resume_worker(
             _atomic_write_json(wdir / "state.json", state)
             raise
 
-        state["runner_pid"] = runner_pid
+        state.update(runner_pid=runner_pid, runner_identity=runner_identity)
         state["updated_at"] = utc_now()
         _atomic_write_json(wdir / "state.json", state)
 
@@ -820,7 +838,9 @@ def resume_worker(
     }
 
 
-def _launch_runner(state_dir: Path, run_id: str, worker_name: str, turn_num: int, timeout_seconds: int) -> int:
+def _launch_runner(
+    state_dir: Path, run_id: str, worker_name: str, turn_num: int, timeout_seconds: int,
+) -> tuple[int, Optional[str]]:
     _reap_detached_procs()
     engine_path = str(Path(__file__).resolve())
     cmd = [
@@ -850,9 +870,11 @@ def _launch_runner(state_dir: Path, run_id: str, worker_name: str, turn_num: int
             close_fds=True,
             env=_sanitized_child_env(),
         )
+        # Capture while this child is still owned and before another thread can reap it.
+        identity = process_identity(proc.pid)
         with _DETACHED_LOCK:
             _DETACHED_PROCS.append(proc)
-        return proc.pid
+        return proc.pid, identity
     finally:
         runner_err.close()
 
@@ -861,20 +883,14 @@ def _terminate_pgrp(pid: int) -> None:
     try:
         os.killpg(pid, signal.SIGTERM)
     except OSError:
-        try:
-            os.kill(pid, signal.SIGTERM)
-        except OSError:
-            pass
+        pass
 
 
 def _kill_pgrp(pid: int) -> None:
     try:
         os.killpg(pid, signal.SIGKILL)
     except OSError:
-        try:
-            os.kill(pid, signal.SIGKILL)
-        except OSError:
-            pass
+        pass
 
 
 def _run_turn_entry(state_dir: Path, run_id: str, worker_name: str, turn_num: int, timeout_seconds: int) -> int:
@@ -976,7 +992,7 @@ def _run_turn_entry(state_dir: Path, run_id: str, worker_name: str, turn_num: in
                         "SOL_TURN": str(turn_num),
                     }),
                 )
-                cur["codex_pid"] = codex_proc.pid
+                cur.update(codex_pid=codex_proc.pid, codex_identity=process_identity(codex_proc.pid))
                 cur["updated_at"] = utc_now()
                 _atomic_write_json(state_path, cur)
 
@@ -1184,14 +1200,15 @@ def _run_turn_entry(state_dir: Path, run_id: str, worker_name: str, turn_num: in
         )
         if final_status == "cancelled":
             _record_local_cancel_request(cur, t, now)
-            if any(_pid_alive(pid) for pid in _local_pids(cur)):
+            if _worker_alive(cur):
                 # The runner cannot confirm its own exit. The canceller or the
                 # next reconciliation commits terminal state after both PIDs die.
                 cur["status"] = t["status"] = "running"
             else:
                 _mark_local_cancelled(cur, now)
         else:
-            cur.update(status=final_status, runner_pid=None, codex_pid=None)
+            _clear_worker_processes(cur)
+            cur["status"] = final_status
             t.update(status=final_status, finished_at=now)
             error = None
             if final_status == "timeout":
@@ -1794,33 +1811,37 @@ def cancel_worker(
         receipt = {"run_id": rid, "worker_name": wname, "status": current["status"]}
         if len(turns) != orig_turn_count:
             return {**receipt, "note": "Worker advanced to a newer turn before cancellation."}
-        pids = _local_pids(current)
-        if current["status"] != "running" and not (current["status"] == "cancelled" and pids):
+        processes = _local_processes(current)
+        if current["status"] != "running" and not (current["status"] == "cancelled" and processes):
             return {**receipt, "note": f"Worker already in terminal state ({current['status']})."}
+
+        verified = [(pid, identity) for pid, identity in processes if identity is not None]
+        if not verified and _worker_alive(current):
+            return {**receipt, "note": "Worker PIDs have no recorded process identity. Cancellation refused."}
 
         now = utc_now()
         _record_local_cancel_request(current, turns[-1] if turns else {}, now)
         current["updated_at"] = now
         _atomic_write_json(state_path, current)
 
-    # A resume or another writer still sees the original PIDs while cleanup is in progress.
-    for pid in pids:
-        if _pid_alive(pid):
+    # Keep the recorded identities through escalation. A PID can change owners after SIGTERM.
+    for pid, identity in verified:
+        if _recorded_process_alive(pid, identity):
             _terminate_pgrp(pid)
     deadline = time.monotonic() + 5.0
-    while time.monotonic() < deadline and any(_pid_alive(pid) for pid in pids):
+    while time.monotonic() < deadline and any(_recorded_process_alive(*proc) for proc in verified):
         time.sleep(0.2)
-    remaining = [pid for pid in pids if _pid_alive(pid)]
-    for pid in remaining:
-        _kill_pgrp(pid)
+    for pid, identity in verified:
+        if _recorded_process_alive(pid, identity):
+            _kill_pgrp(pid)
     deadline = time.monotonic() + 1.0
-    while time.monotonic() < deadline and any(_pid_alive(pid) for pid in remaining):
+    while time.monotonic() < deadline and any(_recorded_process_alive(*proc) for proc in verified):
         time.sleep(0.05)
 
     with _run_lock(rdir, create=False):
         current = _read_json(state_path)
         if current and len(current.get("turns") or []) == orig_turn_count:
-            if any(_pid_alive(pid) for pid in _local_pids(current)):
+            if _worker_alive(current):
                 return {**receipt, "status": "running", "cancel_requested": True}
             _mark_local_cancelled(current, utc_now())
             _atomic_write_json(state_path, current)
@@ -1954,7 +1975,7 @@ def list_runs(
                     st = _reconcile_worker(sdir, rid, wname)
                 counts[st["status"]] = counts.get(st["status"], 0) + 1
                 if st["status"] == "running" or (
-                    st["status"] == "cancelled" and any(_pid_alive(pid) for pid in _local_pids(st))
+                    st["status"] == "cancelled" and _worker_alive(st)
                 ):
                     active_count += 1
                 worker_summaries.append(
@@ -2052,7 +2073,7 @@ def _prune_run_state(entry: Path, dir_mtime: float) -> tuple[float, bool, bool]:
                 if when is not None:
                     latest_activity = max(latest_activity, when)
         status = worker["status"]
-        if any(_pid_alive(pid) for pid in _local_pids(worker)):
+        if _worker_alive(worker):
             active = True
         elif status == "running":
             # Preview uses the dead-runner predicate without mutating the ledger.

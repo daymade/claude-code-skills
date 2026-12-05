@@ -203,6 +203,13 @@ codex plugin add daymade-codex@daymade-skills
 
 这些技能仅作为 `daymade-codex` 套件成员发布。
 
+**Sol Orchestrator**（并行调度本机 Codex CLI worker）：
+```bash
+claude plugin install sol-orchestrator@daymade-skills
+```
+
+在 Antigravity CLI 中注册 MCP 或直接使用命令行，请参阅 [Sol Orchestrator 快速配置](./sol-orchestrator/SKILL.md#quick-setup)。
+
 **Claude Code 操作套件**（为 Claude Code 本体扩展工作流提供统一命名空间）：
 ```bash
 claude plugin install daymade-claude-code@daymade-skills
@@ -3787,11 +3794,30 @@ Daymade Skill Evolver 组装已有 Skills，为指定现有 Skill 完成一轮�
 
 ---
 
+### **sol-orchestrator** - 并行调度本机 Codex CLI
+
+> **安装**：`claude plugin install sol-orchestrator@daymade-skills`
+
+通过 MCP 或命令行启动并监控本机 Codex worker。为每个写入任务指定文件范围，在验收前核查越界改动，并在原会话中派发返工。
+
+```text
+用 sol-orchestrator 把两个修复分给不同的本机 Codex worker，每个 worker 只修改自己负责的文件。完成后核对 Git diff。
+```
+
+**要求**：Python 3.10+、Git，以及已登录的 Codex CLI。
+
+📚 **文档**：[快速配置、注册 MCP 和启动首个 worker](./sol-orchestrator/SKILL.md#quick-setup)。
+
+---
+
 ## 🎬 交互式演示画廊
 
 想要在一个地方查看所有演示并具有点击放大功能？访问我们的[交互式演示画廊](./demos/index.html)或浏览[演示目录](./demos/)。
 
 ## 🎯 使用场景
+
+### 本机 Codex 并行开发
+使用 **sol-orchestrator** 为每个 Codex CLI worker 指定负责的文件，核对 Git diff，并在需要返工时续用原会话。
 
 ### GitHub 工作流
 使用 **github-ops** 完成可验证的 PR、问题、Actions、仓库、组织访问和 API 操作。维护者要对一个现有

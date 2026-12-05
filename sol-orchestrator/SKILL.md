@@ -108,12 +108,16 @@ checkout. Use a new run ID for subsequent independent runs.
 4. **Review and rework.** Call `sol_diff` for the run or an individual worker.
    Read `owned_changed_files`, `sibling_owned_files`, `preexisting_dirty_files`,
    and `out_of_scope_files`. Inspect `post_completion_head_drift` on the worker
-   diff before attributing later commits. Verify actual patches and run the
-   relevant checks. When `verification_mode: "external_probe"` applies, read
+   diff before attributing later commits. Treat disappeared pre-existing tracked
+   edits as out-of-scope changes even when Git reports a clean worktree.
+   Verify actual patches and run the relevant checks. When
+   `verification_mode: "external_probe"` applies, read
    back the live consumer before accepting. Use `sol_resume` with concrete
    feedback to reuse the worker's `codex_session_id`. Read per-turn
    `cache_hit_pct` from reported usage. Use `sol_cancel` to stop a worker and
-   inspect partial changes before assigning the slice again.
+   inspect partial changes before assigning the slice again. Cancellation verifies
+   the recorded process start identity before signaling. For an older live run
+   that lacks that identity, wait for the existing turn to finish.
 
 Override the worker model with `model` / `--model` (for example,
 `gpt-6.2-sol` when available in the active account). Spawn precedence is
@@ -184,5 +188,6 @@ workspace paths in that local ledger.
 Read the [Antigravity /swarm bridge](references/swarm-bridge.md) when the user
 requests the native board. Runtime modules include the
 [engine](scripts/sol_engine.py), [quota resolver](scripts/quota_policy.py),
-[state and locking](scripts/sol_store.py), [Git audit](scripts/sol_diff.py),
+[state and locking](scripts/sol_store.py), [process identity](scripts/sol_process.py),
+[Git audit](scripts/sol_diff.py),
 [Codex event parser](scripts/sol_jsonl.py), and [config fallback](scripts/sol_toml.py).

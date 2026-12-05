@@ -378,20 +378,23 @@ def diff_worker(
             if p not in changed_repo:
                 changed_repo.append(p)
 
-    # 3. Detect pre-existing untracked files deleted after spawn (git status drops deleted untracked files)
+    # 3. A path can disappear from git status after its spawn-time edits are lost.
     baseline_dirty = state.get("baseline_dirty_snapshot") if isinstance(state.get("baseline_dirty_snapshot"), dict) else {}
     deleted_untracked_repo: set[str] = set()
+    vanished_tracked_repo: set[str] = set()
     for base_rp, base_fp in baseline_dirty.items():
-        if (
-            isinstance(base_fp, dict)
-            and base_fp.get("xy") == "??"
-            and base_rp not in xy_by_repo
-            and base_rp not in committed_repo
-        ):
+        if not isinstance(base_fp, dict) or not base_fp.get("xy") or base_rp in xy_by_repo:
+            continue
+        if base_fp["xy"] == "??":
+            if base_rp in committed_repo:
+                continue
             deleted_untracked_repo.add(base_rp)
-            if base_rp not in changed_repo:
-                changed_repo.append(base_rp)
             porcelain_lines.append(f"D? {base_rp} (deleted pre-existing untracked)")
+        else:
+            vanished_tracked_repo.add(base_rp)
+            porcelain_lines.append(f"!! {base_rp} (pre-existing tracked changes disappeared)")
+        if base_rp not in changed_repo:
+            changed_repo.append(base_rp)
 
     # Convert repo-relative paths to workdir-relative paths for ownership comparison
     changed_files: list[str] = []
@@ -480,6 +483,9 @@ def diff_worker(
     out_of_scope: list[str] = []
     for wd_rel in changed_files:
         repo_rel, inside = changed_inside_map[wd_rel]
+        if repo_rel in vanished_tracked_repo:
+            out_of_scope.append(wd_rel)
+            continue
         if repo_rel not in committed_repo and repo_rel not in deleted_untracked_repo and repo_rel in baseline_dirty:
             cur_xy = xy_by_repo.get(repo_rel, "")
             cur_fp = stat_fingerprint(git_root, repo_rel, cur_xy, index_shas)

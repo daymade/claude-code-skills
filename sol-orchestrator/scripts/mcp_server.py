@@ -334,7 +334,7 @@ def _reject_nonfinite_constant(token: str) -> Any:
 
 
 def _write_message(msg: dict[str, Any]) -> None:
-    payload = json.dumps(msg, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+    payload = json.dumps(msg, ensure_ascii=True, separators=(",", ":"), allow_nan=False)
     with _WRITE_LOCK:
         try:
             sys.stdout.write(payload + "\n")
@@ -562,7 +562,7 @@ def _execute_tool(
             )
             return _tool_result(req_id, res)
 
-        return _error_response(req_id, -32601, f"Unknown tool: {name}")
+        return _error_response(req_id, -32602, f"Unknown tool: {name}")
     except Exception as exc:
         return _tool_result(req_id, {"error": str(exc), "error_type": type(exc).__name__}, is_error=True)
 
@@ -590,9 +590,12 @@ def handle_request(req: dict[str, Any], state_dir: Optional[Path]) -> Optional[d
         return _error_response(None, -32600, "Invalid Request: 'id' must be a string, finite number, or null")
 
     if jsonrpc != "2.0" or not isinstance(method, str) or not method:
-        if is_notification:
-            return None
         return _error_response(req_id, -32600, "Invalid Request: expected jsonrpc='2.0' and non-empty string method")
+
+    if is_notification and (
+        not method.startswith("notifications/") or (raw_params is not None and not isinstance(raw_params, dict))
+    ):
+        return _error_response(None, -32600, "Invalid Request: expected a request id or a valid notification")
 
     if method == "notifications/cancelled":
         if isinstance(raw_params, dict) and "requestId" in raw_params:
@@ -614,13 +617,11 @@ def handle_request(req: dict[str, Any], state_dir: Optional[Path]) -> Optional[d
         return _error_response(req_id, -32602, "params must be an object")
 
     if method == "initialize":
-        raw_ver = params.get("protocolVersion")
-        client_ver = raw_ver if isinstance(raw_ver, str) and raw_ver.strip() else PROTOCOL_VERSION
         return {
             "jsonrpc": "2.0",
             "id": req_id,
             "result": {
-                "protocolVersion": client_ver,
+                "protocolVersion": PROTOCOL_VERSION,
                 "capabilities": {"tools": {}},
                 "serverInfo": SERVER_INFO,
             },

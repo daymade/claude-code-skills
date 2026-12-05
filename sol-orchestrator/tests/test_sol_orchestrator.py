@@ -27,6 +27,7 @@ import sys
 import tempfile
 import textwrap
 import threading
+import time
 import unittest
 from unittest.mock import patch
 
@@ -37,6 +38,7 @@ if str(SCRIPTS_DIR) not in sys.path:
 
 import sol_engine as engine
 import sol_jsonl
+import sol_toml
 import mcp_server
 import sol_ctl
 import quota_policy
@@ -648,11 +650,11 @@ class SolOrchestratorTest(unittest.TestCase):
         path = engine._worker_dir(self.state_dir, run_id, "a") / "state.json"
         active = json.loads(path.read_text())
         active["status"] = "running"
+        active["runner_pid"] = os.getpid()
+        active["runner_identity"] = engine.process_identity(os.getpid())
         active["turns"].append({"turn": 3, "status": "running", "started_at": at(130)})
         engine._atomic_write_json(path, active)
-        with patch.object(engine, "_pid_alive", return_value=True), patch.object(
-            engine.time, "time", return_value=engine._parse_iso_ts(at(135)),
-        ):
+        with patch.object(engine.time, "time", return_value=engine._parse_iso_ts(at(135))):
             metrics = engine.get_status(run_id, state_dir=self.state_dir)["metrics"]
         self.assertEqual(metrics["active_wall_seconds"], 37)
         self.assertEqual(metrics["active_parallel_speedup"], 1.24)
@@ -876,7 +878,7 @@ class SolOrchestratorTest(unittest.TestCase):
         )
         for name, scenario, grace, budget, expected_status, preserved in cases:
             with self.subTest(scenario=name):
-                with patch.object(engine, "_launch_runner", return_value=os.getpid()):
+                with patch.object(engine, "_launch_runner", return_value=(os.getpid(), None)):
                     spawned = engine.spawn_worker(
                         f"ACTION:SOL_V140 {scenario}", str(self.repo_dir), name, run_id="hooks",
                         sandbox="read-only", quota_role="reviewer", timeout_seconds=budget, state_dir=self.state_dir,
@@ -922,7 +924,8 @@ class SolOrchestratorTest(unittest.TestCase):
 
     def test_cancel_after_completed_event_wins_over_late_terminal_write(self) -> None:
         runner_pid = 424242
-        with patch.object(engine, "_launch_runner", return_value=runner_pid):
+        runner_identity = "fixture-runner"
+        with patch.object(engine, "_launch_runner", return_value=(runner_pid, runner_identity)):
             spawned = engine.spawn_worker(
                 "ACTION:SOL_V140 HANG", str(self.repo_dir), "worker", run_id="cancel-finalize", state_dir=self.state_dir,
             )
@@ -931,6 +934,12 @@ class SolOrchestratorTest(unittest.TestCase):
         exited = threading.Event()
         results = []
         terminate_pgrp = engine._terminate_pgrp
+        process_identity = engine.process_identity
+
+        def recorded_identity(pid):
+            if pid == runner_pid:
+                return None if exited.is_set() else runner_identity
+            return process_identity(pid)
 
         def terminate(pid):
             if pid == runner_pid:
@@ -960,7 +969,7 @@ class SolOrchestratorTest(unittest.TestCase):
             return {"is_git_repo": False}
 
         with (patch.object(engine.signal, "signal"), patch.object(engine, "POST_TURN_HOOK_GRACE_SECONDS", 0.02),
-              patch.object(engine, "_pid_alive", side_effect=lambda pid: pid == runner_pid and not exited.is_set()),
+              patch.object(engine, "process_identity", side_effect=recorded_identity),
               patch.object(engine, "_terminate_pgrp", side_effect=terminate),
               patch.object(engine, "_git_probe", side_effect=cancel_before_final_write)):
             try:
@@ -1003,7 +1012,7 @@ class SolOrchestratorTest(unittest.TestCase):
         cases = (("empty", "", None), ("second-jsonl", "SECOND_JSONL", "SECOND"),
                  ("delayed-first-file", "DELAY_FIRST_FILE", None))
         for name, suffix, expected in cases:
-            with self.subTest(name=name), patch.object(engine, "_launch_runner", return_value=os.getpid()):
+            with self.subTest(name=name), patch.object(engine, "_launch_runner", return_value=(os.getpid(), None)):
                 spawned = engine.spawn_worker(
                     f"ACTION:SOL_V140 TWO_INNER {suffix}", str(self.repo_dir), name, run_id="inner-turn",
                     sandbox="read-only", state_dir=self.state_dir,
@@ -1035,7 +1044,7 @@ class SolOrchestratorTest(unittest.TestCase):
                 self.assertEqual(worker["last_message"], "SECOND" if name == "second-jsonl" else None)
 
     def test_single_inner_turn_keeps_file_only_answer(self) -> None:
-        with patch.object(engine, "_launch_runner", return_value=os.getpid()):
+        with patch.object(engine, "_launch_runner", return_value=(os.getpid(), None)):
             spawned = engine.spawn_worker(
                 "ACTION:SOL_V140 HANG FILE_MESSAGE SINGLE_FILE", str(self.repo_dir), "worker", run_id="file-only",
                 sandbox="read-only", state_dir=self.state_dir,
@@ -1057,7 +1066,7 @@ class SolOrchestratorTest(unittest.TestCase):
     def test_hook_timeout_requires_fresh_output_for_current_turn(self) -> None:
         for name, prompt in (("empty-next", "EMPTY_NEXT"), ("stale-output", "NO_MESSAGE EXPECT_CLEAN_OUTPUT")):
             with self.subTest(name=name):
-                with patch.object(engine, "_launch_runner", return_value=os.getpid()):
+                with patch.object(engine, "_launch_runner", return_value=(os.getpid(), None)):
                     spawned = engine.spawn_worker(
                         f"ACTION:SOL_V140 HANG {prompt}", str(self.repo_dir), name, run_id="fresh-output",
                         sandbox="read-only", state_dir=self.state_dir,
@@ -1139,14 +1148,45 @@ class SolOrchestratorTest(unittest.TestCase):
         expected = base + [
             "-c", "mcp_servers.kimi-cu.enabled=false",
             "-c", "mcp_servers.my-server.enabled=false",
-            "-c", "plugins.libtv@libtv.enabled=false",
-            "-c", "plugins.my.tool@external.enabled=false",
+            "-c", 'plugins={"libtv@libtv"={enabled=false},"my.tool@external"={enabled=false}}',
         ]
         self.assertEqual(engine._discover_disable_mcp_config_overrides(home), expected)
         with patch.object(sol_jsonl, "tomllib", None):
             self.assertEqual(engine._discover_disable_mcp_config_overrides(), expected)
         with patch.object(Path, "read_text", side_effect=PermissionError):
             self.assertEqual(engine._discover_disable_mcp_config_overrides(home), base)
+
+    def test_plugin_override_preserves_full_dotted_ids_in_inline_table(self) -> None:
+        home = Path(os.environ["CODEX_HOME"])
+        home.mkdir()
+        (home / "config.toml").write_text(
+            '[plugins."example.tool@vendor"]\nenabled = true\n'
+            '[plugins."second@vendor"]\nenabled = true\n'
+            '[plugins."keep@openai-bundled"]\nenabled = true\n',
+            encoding="utf-8",
+        )
+        args = engine._discover_disable_mcp_config_overrides(home)
+        overrides = [arg for arg in args if arg.startswith("plugins")]
+        self.assertEqual(len(overrides), 1)
+        self.assertTrue(overrides[0].startswith("plugins="))
+        self.assertEqual(sol_toml.parse_config(overrides[0])["plugins"], {
+            "example.tool@vendor": {"enabled": False},
+            "second@vendor": {"enabled": False},
+        })
+
+    def test_public_readmes_list_install_and_quick_setup(self) -> None:
+        repo = SKILL_DIR.parent
+        if not (repo / ".claude-plugin/marketplace.json").is_file():
+            self.skipTest("Marketplace README coverage requires a repository checkout.")
+        for name in ("README.md", "README.zh-CN.md"):
+            with self.subTest(document=name):
+                readme = (repo / name).read_text(encoding="utf-8")
+                for entry in (
+                    "### **sol-orchestrator** - ",
+                    "claude plugin install sol-orchestrator@daymade-skills",
+                    "./sol-orchestrator/SKILL.md#quick-setup",
+                ):
+                    self.assertTrue(entry in readme, f"{name} is missing {entry}")
 
     def test_fallback_toml_dotted_keys_multiline_values_and_invalid_input(self) -> None:
         home = Path(os.environ["CODEX_HOME"])
@@ -1164,7 +1204,7 @@ class SolOrchestratorTest(unittest.TestCase):
         base = ["-c", "features.apps=false"]
         expected = base + [
             "-c", "mcp_servers.anydo.enabled=false", "-c", "mcp_servers.nested-only.enabled=false",
-            "-c", "plugins.external@vendor.enabled=false",
+            "-c", 'plugins={"external@vendor"={enabled=false}}',
         ]
         config.write_text(valid, encoding="utf-8")
         self.assertEqual(engine._discover_disable_mcp_config_overrides(home), expected)
@@ -1182,7 +1222,7 @@ class SolOrchestratorTest(unittest.TestCase):
         home.mkdir()
         (home / "config.toml").write_text("[mcp_servers.kimi-cu]\ncommand='kimi'\n", encoding="utf-8")
         for sandbox, expected in (("read-only", True), ("workspace-write", True), ("danger-full-access", False)):
-            with self.subTest(sandbox=sandbox), patch.object(engine, "_launch_runner", return_value=os.getpid()):
+            with self.subTest(sandbox=sandbox), patch.object(engine, "_launch_runner", return_value=(os.getpid(), None)):
                 result = engine.spawn_worker(
                     "Audit", str(self.repo_dir), "worker", run_id=sandbox, sandbox=sandbox,
                     allow_overlap=True, state_dir=self.state_dir,
@@ -1322,6 +1362,56 @@ class SolOrchestratorTest(unittest.TestCase):
         timestamp = engine._parse_iso_ts(updated_at)
         os.utime(run_dir, (timestamp, timestamp))
         return state_path
+
+    def test_pid_reuse_in_the_ledger_does_not_signal_replacement(self) -> None:
+        runner_pid, child_pid = 42421, 42422
+        path = self._write_run_record("reused-pids", "running", pid=runner_pid)
+        state = engine._read_json(path)
+        state.update(runner_identity="original-runner", codex_pid=child_pid, codex_identity="original-child")
+        engine._atomic_write_json(path, state)
+
+        with (patch.object(engine, "process_identity", return_value="replacement"),
+              patch.object(engine, "_pid_alive", return_value=True),
+              patch.object(engine, "_terminate_pgrp") as terminate,
+              patch.object(engine, "_kill_pgrp") as kill):
+            result = engine.cancel_worker("reused-pids", "worker", state_dir=self.state_dir)
+
+        terminate.assert_not_called()
+        kill.assert_not_called()
+        self.assertEqual(result["status"], "failed")
+        self.assertEqual(engine._read_json(path)["error_class"], "runner_exited_unexpectedly")
+
+    def test_cancel_rechecks_process_identity_before_escalating(self) -> None:
+        pid = 42421
+        path = self._write_run_record("cancel-escalation", "running", pid=pid)
+        state = engine._read_json(path)
+        state["runner_identity"] = "original"
+        engine._atomic_write_json(path, state)
+
+        with (patch.object(engine, "process_identity", return_value="original") as identity,
+              patch.object(engine, "_terminate_pgrp") as terminate,
+              patch.object(engine, "_kill_pgrp") as kill):
+            def replace_process(_pid):
+                identity.return_value = "replacement"
+
+            terminate.side_effect = replace_process
+            result = engine.cancel_worker("cancel-escalation", "worker", state_dir=self.state_dir)
+
+        terminate.assert_called_once_with(pid)
+        kill.assert_not_called()
+        self.assertEqual(result["status"], "cancelled")
+
+    def test_cancel_refuses_a_live_legacy_pid_without_an_identity(self) -> None:
+        path = self._write_run_record("legacy-pid", "running", pid=os.getpid())
+        with (patch.object(engine, "_terminate_pgrp") as terminate,
+              patch.object(engine, "_kill_pgrp") as kill):
+            result = engine.cancel_worker("legacy-pid", "worker", state_dir=self.state_dir)
+
+        terminate.assert_not_called()
+        kill.assert_not_called()
+        self.assertEqual(result["status"], "running")
+        self.assertIn("no recorded process identity", result["note"])
+        self.assertFalse(engine._read_json(path).get("cancel_requested"))
 
     def test_runs_json_flag_preserves_output(self) -> None:
         self._write_run_record("live", "running", pid=os.getpid())
@@ -1617,7 +1707,7 @@ class SolOrchestratorTest(unittest.TestCase):
                         "codex_session_id": "fake-session", "model": "gpt-6.2-sol",
                     })
                 with (patch.object(engine, "_run_lock", side_effect=reject_recursive_lock),
-                      patch.object(engine, "_launch_runner", return_value=os.getpid())):
+                      patch.object(engine, "_launch_runner", return_value=(os.getpid(), None))):
                     if operation == "spawn":
                         result = engine.spawn_worker(
                             "Check", str(self.repo_dir), "new", run_id=run_id, owned_paths=["src"], state_dir=self.state_dir,
@@ -1657,7 +1747,7 @@ class SolOrchestratorTest(unittest.TestCase):
                     held.pop()
 
         with (patch.object(engine, "_run_lock", side_effect=guard_lock_identity),
-              patch.object(engine, "_launch_runner", return_value=os.getpid())):
+              patch.object(engine, "_launch_runner", return_value=(os.getpid(), None))):
             result = engine.spawn_worker(
                 "Check", str(self.repo_dir), "new", run_id="upper", owned_paths=["src"], state_dir=self.state_dir,
             )
@@ -1767,8 +1857,39 @@ class SolOrchestratorTest(unittest.TestCase):
         diff = engine.diff_worker("run-scope", "sneaky", state_dir=self.state_dir)
         self.assertEqual(diff["out_of_scope_files"], ["README.md"])
 
+    def test_reverted_preexisting_tracked_edits_are_out_of_scope(self) -> None:
+        path = self.repo_dir / "README.md"
+        original = path.read_bytes()
+        git = ["git", "-C", str(self.repo_dir)]
+        for staged in (False, True):
+            with self.subTest(staged=staged):
+                run_id = f"reverted-{staged}"
+                path.write_text("User's pending work\n", encoding="utf-8")
+                if staged:
+                    subprocess.run(git + ["add", "README.md"], check=True)
+                engine.spawn_worker(
+                    "Observe without changing files", str(self.repo_dir), "worker",
+                    run_id=run_id, owned_paths=["README.md"], state_dir=self.state_dir,
+                )
+                engine.wait_workers(run_id, mode="all", state_dir=self.state_dir)
+                before = engine.diff_worker(run_id, "worker", state_dir=self.state_dir)
+                self.assertEqual(before["preexisting_dirty_files"], ["README.md"])
+                self.assertEqual(before["out_of_scope_files"], [])
+
+                path.write_bytes(original)
+                if staged:
+                    subprocess.run(git + ["add", "README.md"], check=True)
+                self.assertEqual(subprocess.check_output(git + ["status", "--porcelain"]), b"")
+                after = engine.diff_worker(run_id, "worker", state_dir=self.state_dir)
+                self.assertEqual(after["changed_files"], ["README.md"])
+                self.assertEqual(after["out_of_scope_files"], ["README.md"])
+                self.assertEqual(after["owned_changed_files"], [])
+                self.assertEqual(after["preexisting_dirty_files"], [])
+                aggregate = engine.diff_run(run_id, include_patches=False, state_dir=self.state_dir)
+                self.assertEqual(aggregate["verdict"], "out_of_scope_detected")
+
     def test_owned_path_collision_and_cancel(self) -> None:
-        engine.spawn_worker(
+        spawned = engine.spawn_worker(
             prompt="Long job ACTION:SLEEP",
             workdir=str(self.repo_dir),
             worker_name="w1",
@@ -1776,7 +1897,16 @@ class SolOrchestratorTest(unittest.TestCase):
             owned_paths=["src/"],
             state_dir=self.state_dir,
         )
+        state_path = Path(spawned["state_file"])
         try:
+            deadline = time.monotonic() + 5
+            state = engine._read_json(state_path)
+            while not state.get("codex_pid") and time.monotonic() < deadline:
+                time.sleep(0.02)
+                state = engine._read_json(state_path)
+            for role in ("runner", "codex"):
+                self.assertTrue(state.get(f"{role}_identity"), role)
+                self.assertEqual(state[f"{role}_identity"], engine.process_identity(state[f"{role}_pid"]))
             with self.assertRaises(ValueError) as ctx:
                 engine.spawn_worker(
                     prompt="Overlap job",
@@ -1790,7 +1920,7 @@ class SolOrchestratorTest(unittest.TestCase):
         finally:
             cancelled = engine.cancel_worker("run-collide", "w1", state_dir=self.state_dir)
             self.assertEqual(cancelled["status"], "cancelled")
-        state = engine._read_json(engine._worker_dir(self.state_dir, "run-collide", "w1") / "state.json")
+        state = engine._read_json(state_path)
         self.assertEqual(state["turns"][0]["error_class"], "cancelled")
         self.assertEqual(state["turns"][0]["error"], "Cancelled by orchestrator.")
 
@@ -2048,7 +2178,7 @@ class SolOrchestratorTest(unittest.TestCase):
 
             send({"jsonrpc": "2.0", "id": 7, "method": "tools/call", "params": {"name": "no_such_tool", "arguments": {}}})
             r7 = recv()
-            self.assertEqual(r7["error"]["code"], -32601)
+            self.assertEqual(r7["error"]["code"], -32602)
 
             proc.stdin.write("{bad-json\n")
             proc.stdin.flush()
@@ -2255,6 +2385,45 @@ class SolOrchestratorTest(unittest.TestCase):
         self.assertEqual(w["status"], "completed")
         self.assertIn("sandbox_workspace_write.writable_roots=", w["last_message"])
         self.assertIn(str(extra_dir.resolve()), w["last_message"])
+
+    def test_mcp_surrogates_keep_stdio_available(self) -> None:
+        requests = [
+            {"jsonrpc": "2.0", "id": "\ud800", "method": "ping"},
+            {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "\udfff"}},
+            {"jsonrpc": "2.0", "id": 3, "method": "ping"},
+        ]
+        completed = subprocess.run(
+            [sys.executable, "-B", str(SCRIPTS_DIR / "mcp_server.py"), "--state-dir", str(self.state_dir)],
+            input="".join(json.dumps(req) + "\n" for req in requests), encoding="utf-8",
+            env={**os.environ, "PYTHONIOENCODING": "utf-8:strict"}, capture_output=True, timeout=10,
+        )
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+        responses = {resp["id"]: resp for resp in map(json.loads, completed.stdout.splitlines())}
+        self.assertEqual(responses["\ud800"]["result"], {})
+        self.assertEqual(responses[2]["error"]["code"], -32602)
+        self.assertEqual(responses[3]["result"], {})
+
+    def test_mcp_negotiates_version_and_rejects_malformed_requests(self) -> None:
+        requests = [
+            {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2099-01-01"}},
+            {"jsonrpc": "2.0", "method": "notifications/initialized"},
+            {"jsonrpc": "2.0", "id": 2, "method": "initialize", "params": {"protocolVersion": "2024-11-05"}},
+            {"jsonrpc": "2.0"},
+            {"jsonrpc": "2.0", "method": "tools/list"},
+            {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "sol_unknown"}},
+        ]
+        completed = subprocess.run(
+            [sys.executable, "-B", str(SCRIPTS_DIR / "mcp_server.py"), "--state-dir", str(self.state_dir)],
+            input="".join(json.dumps(req) + "\n" for req in requests), encoding="utf-8",
+            capture_output=True, timeout=10, check=True,
+        )
+        responses = list(map(json.loads, completed.stdout.splitlines()))
+        by_id = {resp["id"]: resp for resp in responses if resp["id"] is not None}
+        for id_ in (1, 2):
+            self.assertEqual(by_id[id_]["result"]["protocolVersion"], "2024-11-05")
+        self.assertEqual([resp["error"]["code"] for resp in responses if resp["id"] is None], [-32600, -32600])
+        self.assertEqual(by_id[3]["error"]["code"], -32602)
+        self.assertEqual(len(responses), 5)
 
     def test_mcp_non_blocking_ping_cancel_and_protocol_validation(self) -> None:
         import time
