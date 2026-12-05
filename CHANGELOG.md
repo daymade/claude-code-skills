@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **claude-code-hooks** (`daymade-claude-code` v5.3.41 → v5.3.42). Add Pitfall #79 covering Codex `apply_patch`/`functions.apply_patch` PreToolUse matching and Codex rollout JSONL Stop transcript parsing so cross-host hooks do not sit trusted and idle.
+- **kimi-use** (`kimi-use` v1.8.9 → v1.8.10). Add a background macOS `NSOpenPanel` directory-selection recipe using the `Where:` popup and node `URL: file:///...` verification when `Cmd+Shift+G` fails off-foreground, plus readback handling after `AXOpen` `-25205`.
+- **macos-cleaner** (`daymade-macos` v1.35.0 → v1.35.1). Add a Phase 4 recurrence check for desktop cloud-drive download/cache destinations and document app-private transfer/kernel logs under `~/Library/Application Support` in `references/cleanup_targets.md`.
 - **sol-orchestrator** (v1.0.0). Run parallel local Codex CLI workers from Antigravity or Claude Code with disjoint write scopes, warm resume, independent Git review, and a stdio MCP server.
 - **transcript-fixer** (`daymade-audio` v1.65.23 → v1.65.24). Report complete per-ID coverage for batch re-anchoring while preserving exit-code compatibility, and refuse distance-only re-anchoring when an original-only context matches multiple occurrences.
 - **lark-cli-router** (`lark-cli-router` v1.0.17 → v1.0.18). Resolve the operator's standing Minute edit-request policy from the declared registry before either submission route.

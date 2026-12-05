@@ -285,6 +285,7 @@ Verification must cover all clauses of the approved plan:
 - Re-query the cleaned subsystem's activation, configuration, and physical usage.
 - Re-resolve each protected service's PID, listeners, launch mechanism, and health probe. A healthy disk does not prove the service survived. Report a failed invariant and stop the affected action; disk cleanup does not authorize restarting services, terminating other sessions, or repairing an unrelated application.
 - Observe at bounded intervals when APFS accounting can lag or the source may refill. Record each timestamp and value.
+- When internal disk pressure came from large downloads or desktop cloud-drive clients (such as BaiduNetdisk or QuarkCloudDrive), verify each client's active download and cache destination settings (or run the host's configured download-client placement preflight check, if available) so the next download does not immediately refill the internal volume.
 - If the free-space target is missed, stop all deletion. Begin a second read-only analysis and rank remaining sources by measured physical allocation.
 
 Never report “fixed” when only the command exit code is known. A successful cleanup requires both the intended state and the protected invariants. Use the [Phase-4 result fields and representative cases](references/report_templates.md#phase-4-result) to distinguish emergency recovery from an unfinished capacity investigation and to close already-explained work without extra scans.

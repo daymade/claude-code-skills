@@ -3752,3 +3752,29 @@ action, and a nonblocking fault must not be reported as a healthy no-match.
   and the expected pass or silence on the control. Before claiming live
   deployment, observe the host use that entry on a matching event in a fresh
   native session.
+
+## 79. Porting a Claude hook matcher and transcript parser verbatim to Codex leaves a trusted dead hook
+
+- **Failure:** copying a Claude `PreToolUse` matcher such as
+  `^(?:Write|Edit|MultiEdit)$` into `~/.codex/hooks.json` and parsing only
+  Claude's `message.content` `tool_use` blocks in a `Stop` hook passes
+  Codex `/hooks` trust (`trustStatus: "trusted"`) while firing zero times on
+  real Codex file edits. Codex writes files through `apply_patch` /
+  `functions.apply_patch` (payload in `tool_input.command`) and logs tool
+  history in rollout JSONL `event_msg` + `response_item` (`function_call` /
+  `custom_tool_call`) records rather than Claude's `message.content` array.
+- **Fix:** when registering a cross-host write guard or Stop verifier in
+  Codex, include `apply_patch|functions\.apply_patch` in the `PreToolUse`
+  matcher. Read canonical `tool_input.command` (do not fall back to legacy
+  `patch`/`input` keys when `command` is present with a non-string value),
+  parse `*** Add File:` / `*** Update File:` (respecting `*** Move to:`), and
+  inspect only newly added `+` lines so deleting or refactoring bad lines is
+  never blocked. In the `Stop` transcript observer, parse Codex `event_msg`
+  (`task_started` / `user_message`) and `response_item` (`function_call` /
+  `custom_tool_call`) alongside Claude's `message.content` schema.
+- **Bidirectional calibration:** replay both `apply_patch` and
+  `functions.apply_patch` payloads adding disallowed content (expect exit 2),
+  a patch deleting that same disallowed line (expect exit 0), a malformed
+  `{"command": null, "patch": "..."}` payload (expect no fallback), and Codex
+  rollout `Stop` fixtures covering unverified block, one-bite
+  `stop_hook_active: true` pass, and verified pass.
