@@ -95,7 +95,7 @@ def transfers(command, cwd):
             i += 1
         remote = []
         for operand in operands:
-            m = re.match(r'^((?:[^/@:]+@)?(?:\[[^]]+\]|[^/:]+)):(.+)$', operand)
+            m = re.match(r'^((?:[^/@:]+@)?(?:\[[^]]+\]|[^/:]+)):', operand)
             if m: remote.append(m.group(1))
         if not remote: continue
         if len(set(remote)) != 1 or len(remote)!=1: raise ValueError('third-party/multiple remote copy requires separate preflights')
