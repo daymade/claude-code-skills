@@ -23,8 +23,10 @@ DISPLAY_MINIMUM = 1_000_000
 
 def du_records(output, timed_out):
     text = output.decode("utf-8", errors="surrogateescape")
+    # macOS libxo leaves some control characters, including tabs, unescaped.
+    decoder = json.JSONDecoder(strict=False)
     try:
-        return json.loads(text)["disk-usage-information"]["paths"]
+        return decoder.decode(text)["disk-usage-information"]["paths"]
     except (ValueError, KeyError, TypeError):
         if not timed_out:
             return None
@@ -35,7 +37,6 @@ def du_records(output, timed_out):
     if marker is None:
         return None
     records = []
-    decoder = json.JSONDecoder()
     cursor = marker.end()
     while text.startswith("{", cursor):
         try:

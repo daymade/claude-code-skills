@@ -44,19 +44,20 @@ class DiskTreeTests(unittest.TestCase):
     @patch("disk_tree.subprocess.run")
     def test_timeout_retains_finished_rows_and_a_lower_bound(self, run):
         run.side_effect = subprocess.TimeoutExpired(
-            "du", 3, output=b'{"disk-usage-information": {"paths": [{"blocks":2048,"path":"/fixture/media"}, {"path":"/fixture/incomp'
+            "du", 3, output=b'{"disk-usage-information": {"paths": [{"blocks":2048,"path":"/fixture/finished\tmedia"}, {"path":"/fixture/incomp'
         )
         sizes, gaps = disk_tree.read_du(self.root, 2, 3)
         result = disk_tree.summarize(self.root, sizes, {}, gaps)
         self.assertEqual(result["bytes"], 2 * 1024**2)
-        self.assertEqual([child["name"] for child in result["children"]], ["media"])
+        self.assertEqual([child["name"] for child in result["children"]], ["finished\tmedia"])
         self.assertTrue(result["partial"])
 
     @patch("disk_tree.subprocess.run")
-    def test_report_preserves_a_directory_name_containing_newline(self, run):
-        name = "/fixture/reported-prefix\nrest"
+    def test_report_preserves_control_characters_in_directory_names(self, run):
+        name = "/fixture/reported-prefix\nrest\tlast"
+        rows = native_rows([{"blocks": 4096, "path": name}, {"blocks": 4096, "path": "/fixture"}])
         run.return_value = subprocess.CompletedProcess(
-            [], 0, native_rows([{"blocks": 4096, "path": name}, {"blocks": 4096, "path": "/fixture"}]), b""
+            [], 0, rows.replace(b"\\t", b"\t"), b""
         )
         sizes, gaps = disk_tree.read_du(self.root, 1, 3)
         self.assertEqual(set(sizes), {self.root, Path(name)})
