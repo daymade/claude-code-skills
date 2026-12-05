@@ -64,12 +64,15 @@ const make = (tag, className, text) => {
   if (text !== undefined) node.textContent = text;
   return node;
 };
-const format = n => {
+const format = (n, lowerBound = false) => {
   if (n === null) return label('Unknown', '未知');
-  if (n >= 1e9) return (n / 1e9).toFixed(1) + ' GB';
-  if (n >= 1e6) return (n / 1e6).toFixed(1) + ' MB';
-  return n === 0 ? '0 B' : Math.ceil(n / 1e3) + ' KB';
+  const decimal = value => (lowerBound ? Math.floor(value * 10) / 10 : value).toFixed(1);
+  if (n >= 1e9) return decimal(n / 1e9) + ' GB';
+  if (n >= 1e6) return decimal(n / 1e6) + ' MB';
+  if (n < 1000) return n + ' B';
+  return (lowerBound ? Math.floor(n / 1e3) : Math.ceil(n / 1e3)) + ' KB';
 };
+const allocation = node => (node.partial && node.bytes !== null ? '≥ ' : '') + format(node.bytes,node.partial);
 
 document.documentElement.lang = data.language === 'zh' ? 'zh-CN' : 'en';
 document.title = el('title').textContent = label('Disk usage tree', '硬盘占用目录树');
@@ -114,9 +117,9 @@ function row(node, search) {
   name.style.setProperty('--depth',search ? 0 : node.depth);
   name.append(make('span','arrow',!search && node.children.length ? (expanded.has(node) ? '▾' : '›') : ''),
               make('span','',search ? node.path : node.name));
-  const percent = node.parent && node.parent.bytes && node.bytes !== null ?
+  const percent = node.parent && !node.parent.partial && node.parent.bytes && !node.partial && node.bytes !== null ?
     (100 * node.bytes / node.parent.bytes).toFixed(1) + '%' : '—';
-  button.append(name,make('span','size',(node.partial && node.bytes !== null ? '≥ ' : '') + format(node.bytes)),
+  button.append(name,make('span','size',allocation(node)),
                 make('span','share',percent));
   button.addEventListener('click',() => {
     if (search) { navigate(node); return; }
@@ -143,7 +146,7 @@ function render() {
       if (expanded.has(node)) for (const child of node.children) append(child);
     }
     append(data.tree);
-    el('selection').textContent = selected.path + ' · ' + format(selected.bytes);
+    el('selection').textContent = selected.path + ' · ' + allocation(selected);
   }
   el('rows').replaceChildren(fragment);
 }

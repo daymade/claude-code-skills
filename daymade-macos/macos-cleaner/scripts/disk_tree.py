@@ -7,6 +7,7 @@ from datetime import datetime
 import json
 import os
 from pathlib import Path
+import re
 import stat
 import subprocess
 import sys
@@ -17,28 +18,63 @@ from cleanup_report import get_disk_usage
 
 DATA = Path("/System/Volumes/Data")
 TEMPLATE = Path(__file__).resolve().with_name("disk_tree.html")
-DISPLAY_MINIMUM = 1024 * 1024
+DISPLAY_MINIMUM = 1_000_000
+
+
+def du_records(output, timed_out):
+    text = output.decode("utf-8", errors="surrogateescape")
+    try:
+        return json.loads(text)["disk-usage-information"]["paths"]
+    except (ValueError, KeyError, TypeError):
+        if not timed_out:
+            return None
+
+    # libxo closes the array at process exit. Recover only complete entries
+    # when interrupted while writing the array.
+    marker = re.search(r'"paths"\s*:\s*\[\s*', text)
+    if marker is None:
+        return None
+    records = []
+    decoder = json.JSONDecoder()
+    cursor = marker.end()
+    while text.startswith("{", cursor):
+        try:
+            record, cursor = decoder.raw_decode(text, cursor)
+        except ValueError:
+            break
+        records.append(record)
+        while cursor < len(text) and text[cursor].isspace():
+            cursor += 1
+        if not text.startswith(",", cursor):
+            break
+        cursor += 1
+        while cursor < len(text) and text[cursor].isspace():
+            cursor += 1
+    return records
 
 
 def read_du(path, depth, budget):
-    command = ["/usr/bin/du", "-P", "-x", "-k", "-d", str(depth), str(path)]
+    command = ["/usr/bin/du", "--libxo", "json", "-P", "-x", "-k", "-d", str(depth), str(path)]
+    timed_out = False
     try:
         result = subprocess.run(command, capture_output=True, timeout=budget)
         output, stderr, failed = result.stdout, result.stderr, result.returncode != 0
     except subprocess.TimeoutExpired as error:
         output, stderr, failed = error.stdout or b"", error.stderr or b"", True
-        if not output.endswith(b"\n"):
-            output = output.rpartition(b"\n")[0]
+        timed_out = True
     sizes, blocked = {}, set()
-    for line in os.fsdecode(output).split("\n"):
-        if not line:
-            continue
-        size, _, name = line.partition("\t")
-        child = Path(name)
-        if not size.isascii() or not size.isdecimal() or not child.is_relative_to(path):
-            failed = True
-            continue
-        sizes[child] = int(size) * 1024
+    records = du_records(output, timed_out)
+    if not isinstance(records, list):
+        return {}, {path}
+    for record in records:
+        if (not isinstance(record, dict) or not isinstance(record.get("path"), str)
+                or type(record.get("blocks")) is not int or record["blocks"] < 0):
+            return {}, {path}
+        child = Path(record["path"])
+        if (not child.is_relative_to(path) or ".." in child.parts
+                or len(child.relative_to(path).parts) > depth or child in sizes):
+            return {}, {path}
+        sizes[child] = record["blocks"] * 1024
     for line in os.fsdecode(stderr).splitlines():
         name, _, _ = line.removeprefix("du: ").rpartition(": ")
         child = Path(name)
@@ -52,6 +88,8 @@ def read_du(path, depth, budget):
 
 
 def collect(root, depth, budget):
+    if not read_du(TEMPLATE, 0, min(budget, 5))[0]:
+        raise OSError("the installed /usr/bin/du does not provide usable libxo JSON")
     device = root.stat().st_dev
     deadline = time.monotonic() + budget
     direct, jobs, incomplete = {}, [], set()

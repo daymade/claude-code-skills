@@ -15,7 +15,9 @@ python3 -B scripts/disk_tree.py --root /System/Volumes/Data --depth 5 \
   --language zh --output "<approved-output-directory>/disk-usage.html"
 ```
 
-Use macOS and Python 3.9 or newer. Select English by omitting `--language zh`.
+Use Python 3.9 or newer and macOS with `/usr/bin/du --libxo json`. Use the
+ordinary read-only diagnosis below on hosts where the latter is unavailable.
+Select English by omitting `--language zh`.
 Use an existing output directory and a new HTML filename. Open the HTML in a
 browser to expand folders, search scanned paths, or jump to Library and workspace
 when present. Deliver the local file link and the largest decision-relevant
