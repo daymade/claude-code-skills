@@ -53,7 +53,7 @@ def segments(command):
 
 
 def transfers(command, cwd):
-    """Parse argv; never interpret quoted documentation as executable commands."""
+    """Parse copy argv. With no cwd, classify the route without checking upload sizes."""
     found = []
     for words in segments(command):
         while words and (re.match(r'^\w+=', words[0]) or words[0] in ('command','env','sudo')):
@@ -95,7 +95,7 @@ def transfers(command, cwd):
             i += 1
         remote = []
         for operand in operands:
-            m = re.match(r'^((?:[^/@:]+@)?(?:\[[^]]+\]|[^/:]+)):(.+)$', operand)
+            m = re.match(r'^((?:[^/@:]+@)?(?:\[[^]]+\]|[^/:]+)):', operand)
             if m: remote.append(m.group(1))
         if not remote: continue
         if len(set(remote)) != 1 or len(remote)!=1: raise ValueError('third-party/multiple remote copy requires separate preflights')
@@ -105,7 +105,7 @@ def transfers(command, cwd):
         # Small known local uploads do not need a bulk-path decision. Remote
         # reads and directories have unknown size until the live preflight.
         sources = operands[:-1]
-        if operands and operands[-1].startswith(host+':'):
+        if cwd is not None and operands[-1].startswith(host+':'):
             paths = [Path(os.path.expanduser(p)) if Path(os.path.expanduser(p)).is_absolute() else Path(cwd)/os.path.expanduser(p) for p in sources]
             if paths and all(p.is_file() and not p.is_symlink() for p in paths) and sum(p.stat().st_size for p in paths)<=SMALL:
                 continue
@@ -272,9 +272,12 @@ def evaluate(event):
     try:
         cwd=event.get('cwd') or os.getcwd()
         if 'turn_id' in event:
+            if not transfers(command, None):
+                return row
             from codex_workdir import lookup
             actual=lookup(event,command)
-            if not isinstance(actual,str):raise ValueError('copy working directory is unknown')
+            if not isinstance(actual,str) or not os.path.isabs(actual):
+                raise ValueError('copy working directory is unknown')
             cwd=actual
         items=transfers(command,cwd)
         if not items:return row
