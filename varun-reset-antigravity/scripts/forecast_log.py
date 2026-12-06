@@ -341,6 +341,7 @@ def cmd_review_forecast(state_dir: Path, payload: dict[str, Any], full: bool) ->
     if not isinstance(lesson, str) or not lesson.strip():
         raise LedgerError("review.lesson must be a non-empty string")
     current = now_utc()
+    recorded_dt = parse_utc(target_f["recorded_at"], "forecast.recorded_at")
     start = parse_utc(target_f["window_start_utc"], "forecast.window_start_utc")
     end = parse_utc(target_f["window_end_utc"], "forecast.window_end_utc")
     actual_dt = None
@@ -348,6 +349,8 @@ def cmd_review_forecast(state_dir: Path, payload: dict[str, Any], full: bool) ->
         actual_dt = parse_utc(payload["actual_event_at_utc"], "review.actual_event_at_utc")
         if actual_dt > current:
             raise LedgerError("review.actual_event_at_utc cannot be in the future")
+        if outcome in ("hit", "miss_early", "miss_late") and actual_dt < recorded_dt:
+            raise LedgerError("review.actual_event_at_utc cannot precede the forecast's recorded_at for a scored outcome")
     if outcome == "hit" and (actual_dt is None or not start <= actual_dt <= end):
         raise LedgerError("review hit requires an actual event within the forecast window")
     if outcome == "miss_early" and (actual_dt is None or actual_dt >= start):

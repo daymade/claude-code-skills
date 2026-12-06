@@ -13,14 +13,16 @@ Reading `/usage` via `agy -p /usage --output-format json` executes a local/contr
 
 ## Bucket States & Sentinel Semantics
 
-`scripts/query_antigravity_usage.py` classifies each bucket deterministically:
+`scripts/query_antigravity_usage.py` maps the provider's `reset_time <= 1970-01-01T00:00:01Z` sentinel to `null`. Stored usage snapshots and attribution observations must satisfy these normalized conditions:
 
 | `status` | Condition | Interpretation |
 |---|---|---|
-| `UNOPENED` | `reset_time <= 1970-01-01T00:00:01Z` | Rolling window has not been opened yet (e.g., fresh after a reset before the first prompt, or an unused 3P pool). `reset_time_utc` and `implied_window_start_utc` are normalized to `null`. |
-| `LOCKED` | `remaining_fraction <= 0.0` (with active `reset_time`) | Pool exhausted until `reset_time_utc` or an intervening reset. |
-| `SOFT_LOCKOUT` | `0.0 < remaining_fraction < 0.01` | Below Antigravity's 1% pre-reservation floor; requests fail with quota-exhausted errors even though displayed remaining fraction is non-zero. |
-| `ACTIVE` | `remaining_fraction >= 0.01` (with active `reset_time`) | Usable quota inside an active rolling 5h or 7d window. |
+| `UNOPENED` | `reset_time_utc` is `null` and `remaining_fraction` is within `1e-6` of `1.0` | A fresh or unused window. Its implied start is also `null`. |
+| `LOCKED` | A valid `reset_time_utc` and `remaining_fraction == 0.0` | Pool exhausted until `reset_time_utc` or an intervening reset. |
+| `SOFT_LOCKOUT` | A valid `reset_time_utc` and `0.0 < remaining_fraction < 0.01` | Below Antigravity's 1% pre-reservation floor. |
+| `ACTIVE` | A valid `reset_time_utc` and `remaining_fraction >= 0.01` | Usable quota inside an active rolling 5h or 7d window. |
+
+Both scripts round the change in remaining fraction to six decimals before applying the five-percentage-point jump threshold.
 
 ### Why `reset_time - 7d` Is NOT the Server Reset Timestamp
 
@@ -51,6 +53,7 @@ Feed a JSON object to `python3 scripts/reset_attribution.py --input bundle.json`
 {
   "transitions": [
     {
+      "event_id": "milestone-reset",
       "before": {
         "account_id": "primary",
         "pool": "gemini",
@@ -74,6 +77,7 @@ Feed a JSON object to `python3 scripts/reset_attribution.py --input bundle.json`
   "events": [
     {
       "kind": "official_announcement",
+      "event_id": "milestone-reset",
       "model_scope": "gemini_only",
       "user_scope": "all_users",
       "verified_full_text": true,
@@ -86,6 +90,7 @@ Feed a JSON object to `python3 scripts/reset_attribution.py --input bundle.json`
 
 ### Field Values
 
+- `transitions[].event_id` is an optional, case-sensitive label for the reset being investigated. Supply a non-empty string or `null`. Surrounding whitespace is removed.
 - `transitions[].before` / `after`:
   - `account_id` accepts a non-empty local label or `null`. Verify the account on both reads and use the same opaque label, such as `--account-id primary` on a local usage query. Keep email addresses and other personal information out of labels.
   - `pool`: `"gemini"` | `"3p"`
@@ -93,14 +98,26 @@ Feed a JSON object to `python3 scripts/reset_attribution.py --input bundle.json`
   - `status`: `"ACTIVE"` | `"UNOPENED"` | `"SOFT_LOCKOUT"` | `"LOCKED"` (default `"ACTIVE"`)
   - `remaining_fraction`: float in `[0.0, 1.0]`
   - `checked_at_utc` is required. Use ISO-8601 with a timezone. The after observation must be strictly later than the before observation.
-  - `reset_time_utc`: ISO-8601 UTC timestamp (required unless `status == "UNOPENED"`, where `null` is allowed)
+  - `reset_time_utc` is `null` for `UNOPENED`. Supply an ISO-8601 timestamp with a timezone for all other states.
 - `events[]`:
   - `kind`: `"official_announcement"` | `"official_teaser"` | `"community_report"`
   - `model_scope`: `"gemini_only"` | `"gemini_and_argon"` | `"all_models"` | `"unspecified"`
   - `user_scope`: `"all_users"` | `"paid_plans"` | `"unspecified"`
-  - `verified_full_text`: boolean (must be `true` for first-party posts whose full text you actually read; summary-only tracker titles stay `false` and cannot unlock official gates)
-  - `published_at_utc` is required for verified announcements and teasers. Supply a timezone-qualified publication timestamp.
-  - `independent_source` defaults to `false`. Set it to `true` only for an independent community report. For corroboration, provide its `source_url` and `published_at_utc`. Count each HTTP(S) URL once after normalizing scheme and host case and dropping trailing slashes, query strings, and fragments. Count reports published from one hour before the before observation through 24 hours after the after observation of a premature transition, inclusive.
+  - `event_id` and `fulfills_event_id` accept non-empty strings or `null` and are trimmed. Use `fulfills_event_id` only on a completion announcement to link it to a named teaser.
+  - `verified_full_text` is a boolean. Set it to `true` after reading the original full text. An official announcement or teaser also needs `published_at_utc` with a timezone and an HTTPS `source_url` with a `/<handle>/status/<10–25 digits>` path. Use `x.com`, `www.x.com`, `twitter.com`, `www.twitter.com`, or `mobile.twitter.com` and one of `_mohansolo`, `antigravity`, or `kevinhou22`. Handle and host matching are case-insensitive. Missing or non-first-party URLs leave official claims blocked.
+  - `independent_source` defaults to `false`. Set it to `true` only for an independent community report. Supply an HTTPS `source_url` and `published_at_utc` for corroboration.
+
+### Match a Teaser to a Completion
+
+Use a strictly later verified completion. Match a named teaser's `event_id` against either `event_id` or `fulfills_event_id` on the completion. When all identifiers are absent, allow a delay of up to 72 hours. An untagged teaser cannot match a tagged completion.
+
+Require the completion to cover both scopes. `all_models` covers every model scope and `gemini_and_argon` covers `gemini_only`. Otherwise, use an exact model match or an `unspecified` teaser. `all_users` covers every user scope. Otherwise, use an exact user-scope match or an `unspecified` teaser.
+
+### Corroborate a Local Transition
+
+Count two independent reports for the same premature transition. Use the inclusive interval from one hour before its before observation through 24 hours after its after observation. Gemini accepts every supported report model scope. A 3P transition accepts `all_models` or `unspecified`.
+
+When both a transition and a report carry an `event_id`, require equality. A report with no event label can support a compatible named event. Reports with different non-null event labels cannot form a pair. Count X/Twitter status links once per status ID across host aliases, handles, and status subpaths. For other HTTPS pages, lowercase the authority and drop trailing path slashes, query parameters, and fragments. The evidence count reports the largest qualifying group for any single transition.
 
 Use `--no-ledger` for managed or current-only quota checks. It skips local ledger access and returns exit `2` when combined with `--diff` or `--record`. On local runs, a failed snapshot permission change exits with code `1` before writing.
 
@@ -110,12 +127,12 @@ Usage snapshots without account labels still support current quota display. A lo
 
 | Gate | Unlocks (`allow`) Only When |
 |---|---|
-| `claim_global_reset` | A single verified first-party announcement specifies a known model scope and `user_scope` in `{"all_users", "paid_plans"}`, or ≥2 qualifying independent community reports each correlate with a same-account premature transition in the bundle |
+| `claim_global_reset` | A single verified first-party announcement specifies a known model scope and `user_scope` in `{"all_users", "paid_plans"}`, or ≥2 qualifying independent community reports corroborate the same premature transition |
 | `claim_all_models_reset` | Verified first-party announcement with `model_scope == "all_models"` |
 | `claim_3p_affected` | `claim_all_models_reset` is `allow`, **OR** premature local transition observed on `pool == "3p"` |
 | `claim_gemini_reset` | Verified first-party announcement with `model_scope` in `{"gemini_only", "gemini_and_argon", "all_models"}`, **OR** premature local transition on `pool == "gemini"` |
-| `claim_teaser_pending` | ≥1 verified teaser has no strictly later verified completion covering its scope. All-model completions cover every teaser scope. Any later completion covers an unspecified teaser. For other scopes, match the scope or use `gemini_and_argon` to cover `gemini_only`. |
+| `claim_teaser_pending` | ≥1 verified teaser has no later verified completion that matches its event and covers both scopes |
 | `claim_local_reset_observed` | ≥1 strictly time-ordered, same-account transition classified as `premature_quota_jump` |
 | `claim_exact_reset_timestamp` | **Always `block`** — never claim exact server execution timestamps from rolling-window arithmetic or tweet time |
 
-Report `teaser_pending` as the headline verdict when the latest unfulfilled teaser is at least as recent as every verified completion. If a later completion covers a different model scope, report the completion verdict and use `claim_teaser_pending` to surface the still-open teaser. Derive `official_global_all_models` and `official_global_gemini` from the model and user scopes of the same announcement.
+Report `teaser_pending` as the headline verdict when the latest unfulfilled teaser is at least as recent as every verified completion. When a later completion leaves that teaser open, use `claim_teaser_pending` alongside the completion verdict. Derive `official_global_all_models` and `official_global_gemini` from the model and user scopes of the same announcement.

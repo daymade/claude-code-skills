@@ -13,6 +13,7 @@ from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 import html
 import json
+import math
 from pathlib import Path
 import re
 import shutil
@@ -417,8 +418,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.verify_top < 0 or args.verify_top > 20:
         print(json.dumps({"ok": False, "error": "--verify-top must be in [0, 20]"}), file=sys.stderr)
         return 2
-    if args.timeout <= 0 or args.timeout != args.timeout:
-        print(json.dumps({"ok": False, "error": "--timeout must be positive"}), file=sys.stderr)
+    if not math.isfinite(args.timeout) or args.timeout <= 0:
+        print(json.dumps({"ok": False, "error": "--timeout must be a finite positive number"}), file=sys.stderr)
         return 2
     if args.retries < 1 or args.retries > 5:
         print(json.dumps({"ok": False, "error": "--retries must be in [1, 5]"}), file=sys.stderr)

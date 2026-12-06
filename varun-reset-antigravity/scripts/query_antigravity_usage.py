@@ -11,6 +11,7 @@ import argparse
 from datetime import datetime, timedelta, timezone
 import fcntl
 import json
+import math
 import os
 from pathlib import Path
 import shutil
@@ -75,8 +76,8 @@ def classify_pool(group_name: str, bucket_id: str) -> str:
     return "other"
 
 
-def classify_bucket_status(remaining_fraction: float, reset_dt: datetime) -> str:
-    if reset_dt <= UNOPENED_EPOCH + timedelta(seconds=1):
+def classify_bucket_status(remaining_fraction: float, reset_dt: datetime | None) -> str:
+    if reset_dt is None:
         return "UNOPENED"
     if remaining_fraction <= 0.0:
         return "LOCKED"
@@ -118,18 +119,20 @@ def normalize_usage_payload(
             bucket_id = str(raw_bucket.get("id") or f"{group_name}-{b_idx}")
             window = str(raw_bucket.get("window") or "unknown")
             rem = raw_bucket.get("remaining_fraction")
-            if isinstance(rem, bool) or not isinstance(rem, (int, float)) or rem != rem:
+            if isinstance(rem, bool) or not isinstance(rem, (int, float)) or not 0 <= rem <= 1:
                 raise UsageQueryError(f"bucket {bucket_id!r} has invalid remaining_fraction: {rem!r}")
             rem_f = float(rem)
-            if not (0.0 <= rem_f <= 1.0):
-                raise UsageQueryError(f"bucket {bucket_id!r} remaining_fraction out of [0,1]: {rem_f}")
 
             reset_dt = parse_utc(raw_bucket.get("reset_time"), f"bucket {bucket_id!r} reset_time")
+            if reset_dt <= UNOPENED_EPOCH + timedelta(seconds=1):
+                reset_dt = None
+                if rem_f < 1.0 - 1e-6:
+                    raise UsageQueryError(f"bucket {bucket_id!r} has an unopened window without full quota")
             pool = classify_pool(group_name, bucket_id)
             bucket_status = classify_bucket_status(rem_f, reset_dt)
             duration = WINDOW_DURATIONS.get(window)
 
-            if bucket_status == "UNOPENED":
+            if reset_dt is None:
                 reset_utc_out = None
                 reset_bj_out = None
                 resets_in_seconds = None
@@ -154,7 +157,7 @@ def normalize_usage_payload(
                 "group_models": group_desc,
                 "window": window,
                 "status": bucket_status,
-                "remaining_fraction": round(rem_f, 6),
+                "remaining_fraction": rem_f,
                 "remaining_pct": round(rem_f * 100.0, 2),
                 "used_pct": round((1.0 - rem_f) * 100.0, 2),
                 "raw_reset_time": raw_bucket.get("reset_time"),
@@ -246,9 +249,12 @@ def validate_snapshot(obj: Any, label: str) -> None:
             number = bucket.get(field)
             if isinstance(number, bool) or not isinstance(number, (int, float)) or not 0 <= number <= maximum:
                 raise UsageQueryError(f"{prefix}.{field} must be a number in [0, {maximum}]")
-        reset_at = bucket.get("reset_time_utc")
-        if reset_at is not None:
-            parse_utc(reset_at, f"{prefix}.reset_time_utc")
+        reset_time = bucket.get("reset_time_utc")
+        reset_at = parse_utc(reset_time, f"{prefix}.reset_time_utc") if reset_time is not None else None
+        fraction = bucket["remaining_fraction"]
+        status = bucket["status"]
+        if status != classify_bucket_status(fraction, reset_at) or (status == "UNOPENED" and fraction < 1.0 - 1e-6):
+            raise UsageQueryError(f"{prefix}.status is inconsistent with remaining_fraction or reset_time_utc")
 
 
 def load_snapshots(ledger_path: Path) -> list[dict[str, Any]]:
@@ -419,6 +425,9 @@ def render_markdown(snapshot: dict[str, Any], diff_obj: dict[str, Any] | None) -
         )
     if diff_obj is not None:
         lines.append("")
+        if diff_obj["previous_observed_at_utc"] is None:
+            lines.append(f"Diff: {diff_obj['attribution_note']}")
+            return "\n".join(lines)
         lines.append(
             f"Diff vs `{diff_obj['previous_observed_at_utc']}` "
             f"(elapsed {diff_obj['elapsed_seconds']}s, "
@@ -463,8 +472,8 @@ def main(argv: list[str] | None = None) -> int:
     if account_id == "":
         print(json.dumps({"ok": False, "error": "--account-id must be a non-empty opaque label"}), file=sys.stderr)
         return 2
-    if args.timeout <= 0 or args.timeout != args.timeout:
-        print(json.dumps({"ok": False, "error": "timeout must be a positive number"}), file=sys.stderr)
+    if not math.isfinite(args.timeout) or args.timeout <= 0:
+        print(json.dumps({"ok": False, "error": "timeout must be a finite positive number"}), file=sys.stderr)
         return 2
 
     try:

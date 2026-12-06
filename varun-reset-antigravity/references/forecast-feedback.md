@@ -130,3 +130,5 @@ Schema:
 Allowed `outcome` values: `"hit"`, `"miss_early"`, `"miss_late"`, `"unknown"`, `"confirmed_unscored"`.
 
 Supply a past or current `actual_event_at_utc` when scoring a `hit` (inside the window, including both boundaries) or `miss_early` (strictly before the window). For `miss_late`, supply an actual event strictly after the window or omit the event once the current UTC time is strictly past the end. All review outcomes reject future event timestamps.
+
+For scored outcomes with an observed event, use an event at or after the forecast's recorded time.

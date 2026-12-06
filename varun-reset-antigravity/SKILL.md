@@ -125,11 +125,11 @@ python3 scripts/reset_attribution.py --input /path/to/bundle.json
 ```
 
 脚本按默认拒绝（default-deny）返回 `verdict` 与 7 项 `claim_gates`：
-- `claim_global_reset` 由同一则已核验公告给出模型范围与全员或全付费范围，或由同账号提前跃升与 ≥2 条同期独立社区报告共同支持。
+- `claim_global_reset` 由同一则已核验公告给出模型范围与全员或全付费范围，或由 ≥2 条独立社区报告共同佐证同一次本地提前跃升。
 - `claim_all_models_reset`：仅当第一方原文明确写出 `all_models` 时才 `allow`。
 - `claim_3p_affected`：仅当 `all_models` 公告或本机 `3p` 桶实测提前跃升时才 `allow`。
 - `claim_gemini_reset`：已核验覆盖 Gemini 的官方公告或本机 `gemini` 桶提前跃升时 `allow`。
-- `claim_teaser_pending` 在至少一则已核验预告尚无时间更晚、覆盖其模型范围的已核验完成公告时为 `allow`。
+- `claim_teaser_pending` 在至少一则已核验预告尚无匹配同一事件、覆盖其模型与用户范围的后续已核验完成公告时为 `allow`。
 - `claim_local_reset_observed`：仅当成对快照实测提前跃升时 `allow`。
 - `claim_exact_reset_timestamp`：**恒为 `block`**（强制只报公告发布时刻与滚窗开窗边界区间）。
 
