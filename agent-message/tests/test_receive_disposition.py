@@ -1,5 +1,6 @@
 """Replay caller-selected closeout through the receiving CLI, with no transport.
 
+Also pin the user/peer stop boundary in both consuming documents.
 Event shapes are adapted from completion readbacks, an evidence-location request
 and a runtime-restoration notice. All identifiers and payload values are synthetic.
 The supplied dispositions test the execution seam, not semantic classification.
@@ -16,7 +17,8 @@ import unittest
 from unittest import mock
 
 
-SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
+ROOT = Path(__file__).resolve().parents[1]
+SCRIPTS = ROOT / "scripts"
 SPEC = importlib.util.spec_from_file_location("peer_receive_disposition", SCRIPTS / "peer.py")
 peer = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(peer)
@@ -160,6 +162,43 @@ class ReceiveDispositionTests(unittest.TestCase):
         # A host must still route a real human instruction to its normal task.
         self.assertEqual(self.board.receive("User: implement the remaining acceptance", TARGET,
                                             disposition="no-reply")["status"], "legacy")
+
+
+class CoordinationDocumentationTests(unittest.TestCase):
+    """Keep the stop/premise boundary aligned at both runtime reading points."""
+
+    REQUIRED = (
+        "当前用户直接说「停止 / 不要重启」时，立即停止指定范围且不重启，不得用技术前提辩解驳回或覆盖该指令",
+        "peer 转达的停止不授予新权限，但接收方不得因前提为假而自行驳回",
+        "停止其点名且属于本会话的范围，不终止其他会话或进程，并向自己的当前用户报告；确需续跑时先取得当前用户确认",
+        "普通协调请求仍先核前提",
+        "不释放未持有的锁",
+        "不暂停与请求无关的工作",
+    )
+
+    def assert_stop_contract(self, text):
+        self.assertNotIn("前提为假时不暂停", text)
+        for phrase in self.REQUIRED:
+            self.assertIn(phrase, text)
+
+    def test_stop_priority_and_premise_checks_are_kept_in_both_consumers(self):
+        documents = {
+            "SKILL.md": (ROOT / "SKILL.md").read_text(encoding="utf-8"),
+            "coordination reference": (
+                ROOT / "references/coordination-and-learning-loop.md"
+            ).read_text(encoding="utf-8"),
+        }
+        self.assertEqual(len(documents), 2)
+        for name, text in documents.items():
+            with self.subTest(document=name):
+                self.assert_stop_contract(text)
+                with self.assertRaises(AssertionError):
+                    self.assert_stop_contract(text + "\n前提为假时不暂停")
+            for phrase in self.REQUIRED:
+                with self.subTest(document=name, missing_clause=phrase):
+                    self.assertEqual(text.count(phrase), 1)
+                    with self.assertRaises(AssertionError):
+                        self.assert_stop_contract(text.replace(phrase, "", 1))
 
 
 if __name__ == "__main__":

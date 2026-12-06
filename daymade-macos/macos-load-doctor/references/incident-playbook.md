@@ -204,6 +204,47 @@ decided; these controls do not require a new monitor or a fleet-wide replay.
   event trace can support a complete event count. Do not dump argv or environment
   contents to attribute a process.
 
+### Bounded targeted lookup after full enumeration times out
+
+Use this when a full `ps`/`top` command exceeds its deadline. Preserve the
+original command, observed deadline and timeout result. Mark that census
+**unknown**, not "no matching process", and do not restart the same full
+enumeration.
+
+1. Start with a PID already supplied by an alert, log or earlier observation and
+   query only that identity. Otherwise, use an exact process name; when the
+   identifying token exists only in argv, use the standalone bracketed form:
+
+   ```bash
+   ps -o pid=,ppid=,lstart=,etime=,time=,%cpu=,rss=,vsz=,comm= -p <pid>[,<pid>...]
+   pgrep -x -l -- '<exact-process-name>'
+   # Retain the character class; run this as a standalone command:
+   pgrep -f -- '[s]ome-worker'
+   ```
+
+   In the argv form, replace `some-worker` with a distinctive token and bracket
+   its first character. Keep the literal token out of the rest of that shell
+   command so the invoking shell does not match itself. The argv `pgrep` prints
+   only PIDs; do not add `-l` or otherwise dump full argv. If the match set is
+   broad, narrow the name/token before running `ps`; do not truncate the list
+   and call the result exhaustive.
+
+2. Pass only the selected PIDs to the displayed `ps -p` command. Record the
+   actual candidate count, examined PID count, exit status and observation time.
+   Give each lookup one bounded deadline. A targeted no-match applies only to
+   that query at that instant; a timeout or error remains unknown. Neither makes
+   the original full census empty.
+
+3. Treat `vsz` as virtual address space, not physical memory. Use `rss` together
+   with the Skill's memory-pressure and footprint procedure before making a
+   physical-memory claim.
+
+4. Treat a new PID or later `lstart` as evidence of a new process identity/start
+   time only. It does not by itself prove a respawn, watchdog or other revival
+   mechanism. Before naming one, obtain repeated exit/start observations and
+   corroborating parent or service records; otherwise leave the mechanism
+   unknown.
+
 ### A profiler's cleanup must preserve the application
 
 Use this when a diagnostic signal, inspector or injected callback changes a live

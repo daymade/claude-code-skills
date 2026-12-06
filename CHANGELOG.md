@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **agent-message** (v2.0.3 → v2.0.4). Prioritize direct user stop instructions and scoped peer-stop handling over disputed technical premises without granting peers additional authority, while retaining premise checks for ordinary coordination and tests for both receiving documents.
+- **macos-load-doctor** (`daymade-macos` v1.35.4 → v1.35.5). Add bounded PID/name/argv lookup after full process enumeration times out, distinguish virtual size from physical memory, and require repeated lifecycle and parent/service evidence before naming a respawn mechanism.
 - **frontend-visual-qa** (v1.22.23 → v1.22.24). Align capture-harness media timeout terminology with `still loading` vs `broken`, add `img.decode()` readiness guidance for `decoding="async"` sprites, update the `SKILL.md` reference index for SSR/capture traps, and drop persisted prose counts.
 - **local-codex** (`daymade-codex` v2.4.29 → v2.4.30). Require OAuth URL and browser-observation redaction, and document a bounded direct Unix-socket cross-check for an unresponsive app-server proxy without restarting the owner or inferring daemon health.
 - **tunnel-doctor** (`tunnel-doctor` v1.18.11 → v1.18.12). Add Step 2G-5 for Docker bridge IPAM subnet collisions hijacking LAN (`192.168.0.0/20`) or WSL2 vSwitch (`172.28.0.0/16`) routes: gateway `Connection refused` + LAN-host timeout discriminator, Docker VM `ip route` check, zero-downtime bridge removal/re-subnetting, `daemon.json` `default-address-pools`, and the single-file bind-mount inode-preserving reload caveat.

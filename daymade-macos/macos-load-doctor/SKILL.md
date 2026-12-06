@@ -71,6 +71,33 @@ For retained agent/MCP children, read
 [Stateful agent and MCP children](references/incident-playbook.md#stateful-agent-and-mcp-children)
 before treating them as waste.
 
+#### Bounded fallback when the full census times out
+
+A full `ps`/`top` timeout leaves the census unknown; it does not show that no
+process matches. Keep the timed-out result and choose one targeted route instead
+of restarting full enumeration:
+
+```bash
+ps -o pid=,ppid=,lstart=,etime=,time=,%cpu=,rss=,vsz=,comm= -p <pid>[,<pid>...]
+pgrep -x -l -- '<exact-process-name>'
+# Only when the identifying token is in argv; run this as a standalone command:
+pgrep -f -- '[s]ome-worker'
+```
+
+Start with a known PID or exact process name. For the argv form, replace
+`some-worker` with a distinctive token and keep the character class so the
+literal token does not appear in the invoking shell's own command line. Send
+only the selected PIDs back through the same `ps -p` command; keep the candidate
+set narrow and do not print full argv or environment values. Give each probe a
+single bounded deadline; another timeout remains unknown.
+
+`vsz` is virtual address space, not physical memory; interpret `rss` with
+[Memory evidence](#memory-evidence). A new PID or later `lstart` records a new
+process identity/start time, not by itself a respawn mechanism. Attribute revival
+only with repeated exit/start identity and parent or launchd evidence. See the
+[targeted-lookup procedure](references/incident-playbook.md#bounded-targeted-lookup-after-full-enumeration-times-out)
+for its evidence limits.
+
 ### 3. Attribute the owner
 
 Trace the parent chain of the suspect until it ends at something ownable:
