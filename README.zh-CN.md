@@ -3436,6 +3436,20 @@ ChatGPT 什么时候重置额度
 banked reset 到了吗
 ```
 
+### **varun-reset-antigravity** - Google Antigravity 额度重置速查与信号监测
+
+> **安装**：`claude plugin install varun-reset-antigravity@daymade-skills`
+
+追踪 Google Antigravity 负责人 Varun Mohan（`@_mohansolo`）、`@antigravity`、`@kevinhou22` 的额度重置公告与预告，调用本机 `agy -p /usage --output-format json` 区分 Gemini 与 3P（Claude/GPT）双池状态，通过归因过闸防越级断言，并在即时重置前辅助判断剩余额度利用与预测复盘。
+
+[操作说明](varun-reset-antigravity/SKILL.md)
+
+```text
+Antigravity 昨天剩 10% 今天怎么满了，是谁重置的
+这次 Antigravity 重置只涵盖 Gemini 还是连 3P（Claude/GPT）一起重置了
+最近有 Antigravity 重置预告吗，下一次大概什么时候
+```
+
 ### **prior-work-retrieval** - 产出前检索并核实已有成功工作
 
 > **安装**：`claude plugin install daymade-claude-code@daymade-skills`
