@@ -7,6 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **macos-cleaner** (`daymade-macos` v1.35.2 → v1.35.3). Honor explicitly requested whole-startup-disk audits even when the request names a suspected app.
 - **sol-orchestrator** (v1.0.2 → v1.0.3). Route repository installation guidance through the Skill's host check and bind first-time login to the worker's Codex configuration.
 - **sol-orchestrator** (v1.0.1 → v1.0.2). Reuse the worker's existing ChatGPT login, verify it with a real turn, and resolve the worker's executable and authentication configuration before OAuth recovery.
 - **varun-reset-antigravity** (v1.0.0). Track Google Antigravity quota reset announcements and teasers from Varun Mohan (`@_mohansolo`), `@antigravity`, and `@kevinhou22`, inspect live dual-pool (`gemini` vs `3p`) buckets via `agy -p /usage --output-format json`, gate attribution claims against `reset_attribution.py`, and maintain a user-local forecast/finding ledger.
