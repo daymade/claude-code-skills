@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **git-safety-net** (v1.33.11 → v1.33.12). Preserve commits reachable only through stale remote-tracking tips or reflogs before pruning.
+
 - **claude-code-hooks** (`daymade-claude-code` v5.3.43 → v5.3.44). Route Claude-to-Codex write and Stop hook porting from `SKILL.md` and repository `CLAUDE.md` to `hook_pitfalls.md` #79.
 - **report-with-html** (`report-with-html` v1.7.6 → v1.7.7). Document strict-header sandbox hosting rules for opaque-origin `srcDoc` iframes (`Cross-Origin-Resource-Policy: cross-origin` on signed media, `allow-popups-to-escape-sandbox` for `target="_blank"` under `COOP: same-origin`, and `<script type="application/json">` data blocks to keep executable script CSP `'sha256-...'` hashes immutable), plus dual-track print PDF + non-print interactive drawer structure.
 - **frontend-visual-qa** (`frontend-visual-qa` v1.22.21 → v1.22.22). Require verifying sandboxed iframe assets and `target="_blank"` popups against production-equivalent HTTP security headers (CSP / CORP / COOP) so `NotSameOrigin` and `chrome-error://chromewebdata/` failures do not escape dev-server checks.
