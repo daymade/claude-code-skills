@@ -62,7 +62,7 @@ Schema with synthetic local quota readings:
 }
 ```
 
-Use `"invalidates": ["<prior-finding-id>"]` if a later finding supersedes an erroneous earlier handoff.
+**纠错（append-only，不改写原始 findings）**：发现已落账的 finding 含错误结论、越级归因或过期交接时，追加一条新 finding 并用 `invalidates: ["<prior-finding-id>"]` 机械绑定被更正记录（支持短 id）；脚本校验目标存在，`handoff` 查询自动跳过被作废的 monitor 行、返回最新有效交接。更正记录写清更正了哪一句、依据（如归因器 gate 结果）与仍然成立的事实；不要只靠 notes 文本引用——只有 `invalidates` 字段被机械消费。需更正多个独立事实时逐项写明。
 
 ### 3. Record a Verified First-Party Announcement or Teaser
 

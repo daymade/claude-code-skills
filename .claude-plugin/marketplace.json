@@ -1270,7 +1270,7 @@
       "name": "tibo-reset-codex",
       "source": "./tibo-reset-codex",
       "strict": false,
-      "version": "2.9.0",
+      "version": "2.9.1",
       "category": "utilities",
       "keywords": [
         "chatgpt",
@@ -1288,7 +1288,7 @@
       "name": "varun-reset-antigravity",
       "source": "./varun-reset-antigravity",
       "strict": false,
-      "version": "1.0.0",
+      "version": "1.0.1",
       "category": "utilities",
       "keywords": [
         "antigravity",
