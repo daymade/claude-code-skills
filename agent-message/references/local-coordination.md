@@ -341,6 +341,7 @@ python3 "$PEER_SKILL_ROOT/scripts/peer.py" coord commit --message-id '<prepared-
 python3 "$PEER_SKILL_ROOT/scripts/peer.py" coord receive received.txt
 ```
 
+`coord receive` 默认输出 JSON，传入 `--json` 时退出 `2`。
 也可从 stdin 读取（`coord receive -`）。`action_needed` 原子领取该记录一次，随后只
 处理它仍有效的问题；`already_processing` 不重复执行，也不声称上次动作已成功。
 `ignore_expired/ignore_superseded/ignore_closed` 安静收下，不回 ACK、不申请新窗口。
@@ -411,7 +412,12 @@ prepare 后原 request 仍可能过期；reply 自身的 `expires` 为 `null` �
 先沿原通道读回，不重发、不把旧回复改成 notice 绕过原问题。真正的新事实仍按下方
 新 notice 分支评估，不恢复旧窗口。
 
-`suppressed_closed_reply` 是发送前抑制，不是已回复；对该原请求停止，不重试、不换脚本发送，也不把旧回复改写成新消息绕过抑制。若另有会改变对方下一步的新事实，按 [新 notice 分支](protocol-and-discovery.md) 独立评估，不把它当作原请求的回复。原生 `accepted` 仍只证明 transport 层；原问题处理完后才按上文 `finish`。
+原 request 已过期或关闭时，`peer.py reply <message-id>` 仍退出 `0`。用 `--json` 检查回执中的
+`status` 和 `transport_status`。`status=suppressed_closed_reply` 与 `transport_status=not_sent`
+表示发送前抑制。对该原请求停止，不重试、不换脚本发送，也不把旧回复改写成新消息绕过抑制。
+若另有会改变对方下一步的新事实（如状态变化或交接结果），按 [新 notice 分支](protocol-and-discovery.md) 独立评估，
+用 `peer.py send '<target>' notice.txt --kind notice --topic '<topic>' --event '<event>'` 另发通知，不把它当作原请求的回复。
+原生 `accepted` 仍只证明 transport 层；原问题处理完后才按上文 `finish`。
 
 正常收件处理完或问题已有后续证据解决时 finish；返回 `closed`，不证明业务完成。
 处理中的会话中断后先核对该消息的实际后续动作，再由参与者 finish；不凭

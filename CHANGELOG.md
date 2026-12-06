@@ -7,6 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **agent-message** (`agent-message` v2.0.2 → v2.0.3). Document `coord receive` JSON output and the receipt returned when a reply is suppressed.
 - **claude-code-hooks** (`daymade-claude-code` v5.3.42 → v5.3.43). Add Pitfall #79 covering Codex `apply_patch`/`functions.apply_patch` PreToolUse matching and Codex rollout JSONL Stop transcript parsing so cross-host hooks do not sit trusted and idle.
 - **kimi-use** (`kimi-use` v1.8.9 → v1.8.10). Add a background macOS `NSOpenPanel` directory-selection recipe using the `Where:` popup and node `URL: file:///...` verification when `Cmd+Shift+G` fails off-foreground, plus readback handling after `AXOpen` `-25205`.
 - **macos-cleaner** (`daymade-macos` v1.35.0 → v1.35.1). Add a Phase 4 recurrence check for desktop cloud-drive download/cache destinations and document app-private transfer/kernel logs under `~/Library/Application Support` in `references/cleanup_targets.md`.
