@@ -13,7 +13,7 @@ Reading `/usage` via `agy -p /usage --output-format json` executes a local/contr
 
 ## Bucket States & Sentinel Semantics
 
-`scripts/query_antigravity_usage.py` maps the provider's `reset_time <= 1970-01-01T00:00:01Z` sentinel to `null`. Stored usage snapshots and attribution observations must satisfy these normalized conditions:
+`scripts/query_antigravity_usage.py` maps the provider's `reset_time <= 1970-01-01T00:00:01Z` sentinel to `null`. The usage ledger and attribution reject raw sentinel timestamps. Use these normalized conditions for stored snapshots and attribution observations.
 
 | `status` | Condition | Interpretation |
 |---|---|---|
@@ -117,7 +117,7 @@ Require the completion to cover both scopes. `all_models` covers every model sco
 
 Count two independent reports for the same premature transition. Use the inclusive interval from one hour before its before observation through 24 hours after its after observation. Gemini accepts every supported report model scope. A 3P transition accepts `all_models` or `unspecified`.
 
-When both a transition and a report carry an `event_id`, require equality. A report with no event label can support a compatible named event. Reports with different non-null event labels cannot form a pair. Count X/Twitter status links once per status ID across host aliases, handles, and status subpaths. For other HTTPS pages, lowercase the authority and drop trailing path slashes, query parameters, and fragments. The evidence count reports the largest qualifying group for any single transition.
+When both a transition and a report carry an `event_id`, require equality. A report with no event label can support a compatible named event. Reports with different non-null event labels cannot form a pair. Count X/Twitter status links once per status ID across the default HTTPS port, host aliases, and the `/status/`, `/statuses/`, `/i/status/`, and `/i/web/status/` forms. For other HTTPS pages, lowercase the host, drop the default port, collapse path slashes, and ignore trailing path slashes, query parameters, and fragments. The evidence count reports the largest qualifying group for any single transition.
 
 Use `--no-ledger` for managed or current-only quota checks. It skips local ledger access and returns exit `2` when combined with `--diff` or `--record`. On local runs, a failed snapshot permission change exits with code `1` before writing.
 

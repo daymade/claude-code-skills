@@ -951,7 +951,9 @@ class ResetAttributionTests(unittest.TestCase):
                 "https://x.com/other/status/1234567890", "http://x.com/_mohansolo/status/1234567890",
                 "https://x.com.evil.example/_mohansolo/status/1234567890",
                 "https://example.com@x.com/_mohansolo/status/1234567890",
+                "https://:password@x.com/_mohansolo/status/1234567890",
                 "https://x.com:8443/_mohansolo/status/1234567890",
+                "https://x.com:65536/_mohansolo/status/1234567890",
                 "https://x.com/_mohansolo/status/1234567890/photo/1",
                 "https://x.com/_mohansolo/status/123456789",
                 "https://x.com/_mohansolo/status/" + "1" * 26,
@@ -961,7 +963,7 @@ class ResetAttributionTests(unittest.TestCase):
                     self.assertEqual(report["evidence_counts"][count], 0)
                     self.assertEqual(report["claim_gates"][claim]["decision"], "block")
             for host, handle in (
-                ("X.COM", "_MOHANSOLO"), ("www.x.com", "antigravity"), ("twitter.com", "KevinHou22"),
+                ("X.COM", "_MOHANSOLO"), ("www.x.com:443", "antigravity"), ("twitter.com", "KevinHou22"),
                 ("www.twitter.com", "_mohansolo"), ("mobile.twitter.com", "antigravity"),
             ):
                 source = f"https://{host}/{handle}/status/1234567890?s=1"
@@ -1136,6 +1138,85 @@ class ResetAttributionTests(unittest.TestCase):
         })
         self.assertEqual(result["evidence_counts"]["independent_community_reports"], 2)
         self.assertEqual(result["verdict"], "silent_reset_observed")
+
+    def test_community_sources_collapse_default_https_ports_and_path_slashes(self) -> None:
+        gate = load_script("reset_attribution")
+        template = {
+            "kind": "community_report", "independent_source": True, "published_at_utc": "2026-12-05T16:00:00Z",
+        }
+        urls = (
+            "https://example.com/post",
+            "https://example.com:443/post/",
+            "https://EXAMPLE.COM:443//post///?tracking=1#reply",
+        )
+        result = gate.evaluate_bundle({
+            "transitions": [self.premature_pair()],
+            "events": [{**template, "source_url": url} for url in urls],
+        })
+        self.assertEqual(result["evidence_counts"]["independent_community_reports"], 1)
+        self.assertEqual(result["claim_gates"]["claim_global_reset"]["decision"], "block")
+        self.assertEqual(gate.community_source_key("https://example.com:8443/post/"), "https://example.com:8443/post")
+        self.assertEqual(gate.community_source_key("https://EXAMPLE.COM:443/?q=1"), "https://example.com/")
+
+    def test_community_sources_collapse_all_x_status_path_forms(self) -> None:
+        gate = load_script("reset_attribution")
+        template = {
+            "kind": "community_report", "independent_source": True, "published_at_utc": "2026-12-05T16:00:00Z",
+        }
+        status_id = "1234567890"
+        urls = (
+            f"https://x.com/user/status/{status_id}",
+            f"https://x.com/i/web/status/{status_id}",
+            f"https://mobile.x.com/i/status/{status_id}",
+            f"https://www.twitter.com:443/user/statuses/{status_id}/video/1",
+            f"https://www.x.com:443/i/status/{status_id}/photo/1",
+            f"https://mobile.twitter.com/user/statuses/{status_id}?s=1",
+            f"https://twitter.com/i/web/status/{status_id}#reply",
+        )
+        result = gate.evaluate_bundle({
+            "transitions": [self.premature_pair()],
+            "events": [{**template, "source_url": url} for url in urls],
+        })
+        self.assertEqual(result["evidence_counts"]["independent_community_reports"], 1)
+        self.assertEqual(result["claim_gates"]["claim_global_reset"]["decision"], "block")
+        for url in urls:
+            with self.subTest(url=url):
+                self.assertEqual(gate.community_source_key(url), f"x-status:{status_id}")
+        port_url = f"https://x.com:8443/user/status/{status_id}"
+        self.assertEqual(gate.community_source_key(port_url), port_url)
+        for invalid_id in ("1" * 9, "1" * 26):
+            with self.subTest(invalid_id=invalid_id):
+                url = f"https://x.com/i/web/status/{invalid_id}"
+                self.assertEqual(gate.community_source_key(url), url)
+
+    def test_open_buckets_reject_raw_epoch_sentinel_in_attribution_and_usage_ledger(self) -> None:
+        usage = load_script("query_antigravity_usage")
+        gate = load_script("reset_attribution")
+        base = self.premature_pair()["before"]
+        with tempfile.TemporaryDirectory() as tmp:
+            ledger = Path(tmp) / "usage-snapshots.jsonl"
+            for status, fraction in (("ACTIVE", 0.15), ("SOFT_LOCKOUT", 0.005), ("LOCKED", 0.0)):
+                for reset_time in ("1969-12-31T23:59:59Z", "1970-01-01T00:00:00Z", "1970-01-01T08:00:01+08:00"):
+                    with self.subTest(status=status, reset_time=reset_time):
+                        observation = {**base, "status": status, "remaining_fraction": fraction, "reset_time_utc": reset_time}
+                        row = {
+                            "observed_at_utc": observation["checked_at_utc"],
+                            "buckets": [{**observation, "id": "gemini-weekly", "remaining_pct": fraction * 100}],
+                        }
+                        ledger.write_text(json.dumps(row) + "\n", encoding="utf-8")
+                        with self.assertRaisesRegex(usage.UsageQueryError, "epoch sentinel"):
+                            usage.load_snapshots(ledger)
+                        with self.assertRaisesRegex(gate.AttributionError, "epoch sentinel"):
+                            gate.validate_observation(observation, "observation")
+            reset_time = "1970-01-01T00:00:02Z"
+            observation = {**base, "reset_time_utc": reset_time}
+            row = {
+                "observed_at_utc": observation["checked_at_utc"],
+                "buckets": [{**observation, "id": "gemini-weekly", "remaining_pct": 15.0}],
+            }
+            ledger.write_text(json.dumps(row) + "\n", encoding="utf-8")
+            self.assertEqual(usage.load_snapshots(ledger), [row])
+            self.assertEqual(gate.validate_observation(observation, "observation")["status"], "ACTIVE")
 
     def test_usage_and_attribution_agree_on_five_point_threshold(self) -> None:
         usage = load_script("query_antigravity_usage")

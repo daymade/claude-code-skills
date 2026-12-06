@@ -20,7 +20,7 @@ import sys
 from typing import Any
 
 BEIJING_TZ = timezone(timedelta(hours=8))
-UNOPENED_EPOCH = datetime(1970, 1, 1, 0, 0, 0, tzinfo=timezone.utc)
+UNOPENED_RESET_MAX = datetime(1970, 1, 1, 0, 0, 1, tzinfo=timezone.utc)
 SOFT_LOCKOUT_THRESHOLD = 0.01  # Antigravity enforces a 1% pre-reservation floor.
 CANDIDATE_JUMP_DELTA = 0.05  # >= 5 percentage-point upward remaining jump.
 NATURAL_ROLLOVER_TOLERANCE = timedelta(minutes=10)
@@ -124,7 +124,7 @@ def normalize_usage_payload(
             rem_f = float(rem)
 
             reset_dt = parse_utc(raw_bucket.get("reset_time"), f"bucket {bucket_id!r} reset_time")
-            if reset_dt <= UNOPENED_EPOCH + timedelta(seconds=1):
+            if reset_dt <= UNOPENED_RESET_MAX:
                 reset_dt = None
                 if rem_f < 1.0 - 1e-6:
                     raise UsageQueryError(f"bucket {bucket_id!r} has an unopened window without full quota")
@@ -251,6 +251,8 @@ def validate_snapshot(obj: Any, label: str) -> None:
                 raise UsageQueryError(f"{prefix}.{field} must be a number in [0, {maximum}]")
         reset_time = bucket.get("reset_time_utc")
         reset_at = parse_utc(reset_time, f"{prefix}.reset_time_utc") if reset_time is not None else None
+        if reset_at is not None and reset_at <= UNOPENED_RESET_MAX:
+            raise UsageQueryError(f"{prefix}.reset_time_utc must use null for the epoch sentinel")
         fraction = bucket["remaining_fraction"]
         status = bucket["status"]
         if status != classify_bucket_status(fraction, reset_at) or (status == "UNOPENED" and fraction < 1.0 - 1e-6):

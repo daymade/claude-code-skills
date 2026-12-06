@@ -24,6 +24,7 @@ from urllib.parse import SplitResult, urlsplit
 NATURAL_TOLERANCE = timedelta(minutes=10)
 JUMP_THRESHOLD = 0.05
 SHIFT_THRESHOLD_SECONDS = 600
+UNOPENED_RESET_MAX = datetime(1970, 1, 1, 0, 0, 1, tzinfo=timezone.utc)
 
 VALID_POOLS = {"gemini", "3p"}
 VALID_WINDOWS = {"5h", "weekly"}
@@ -38,7 +39,10 @@ VALID_USER_SCOPES = {"all_users", "paid_plans", "unspecified"}
 OFFICIAL_HANDLES = {"_mohansolo", "antigravity", "kevinhou22"}
 OFFICIAL_X_HOSTS = {"x.com", "www.x.com", "twitter.com", "www.twitter.com", "mobile.twitter.com"}
 X_STATUS_HOSTS = OFFICIAL_X_HOSTS | {"mobile.x.com"}
-X_STATUS_PATH_RE = re.compile(r"/([A-Za-z0-9_]{1,32})/status/([0-9]+)(?=/|$)")
+X_STATUS_PATH_RE = re.compile(
+    r"/(?:(?P<author>[A-Za-z0-9_]{1,32})/status|[A-Za-z0-9_]{1,32}/statuses|i/(?:web/)?status)"
+    r"/(?P<status_id>[0-9]{10,25})(?=/|$)"
+)
 DNS_LABEL_RE = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", re.I)
 
 
@@ -82,7 +86,7 @@ def parse_https_url(source_url: str | None) -> SplitResult | None:
     try:
         url = urlsplit(source_url)
         host = url.hostname
-        if url.scheme != "https" or not host or url.username is not None:
+        if url.scheme != "https" or not host or url.username is not None or url.password is not None:
             return None
         if url.port == 0 or url.netloc.endswith(":"):
             return None
@@ -103,7 +107,8 @@ def is_first_party_source_url(source_url: str | None) -> bool:
     if url is None or url.hostname not in OFFICIAL_X_HOSTS or url.port not in (None, 443):
         return False
     post = X_STATUS_PATH_RE.fullmatch(url.path.removesuffix("/"))
-    return post is not None and post[1].lower() in OFFICIAL_HANDLES and 10 <= len(post[2]) <= 25
+    author = post["author"] if post is not None else None
+    return author is not None and author.lower() in OFFICIAL_HANDLES
 
 
 def validate_observation(obj: Any, label: str) -> dict[str, Any]:
@@ -125,6 +130,8 @@ def validate_observation(obj: Any, label: str) -> dict[str, Any]:
     checked_at = parse_utc(obj.get("checked_at_utc"), f"{label}.checked_at_utc", required=True)
     reset_time = obj.get("reset_time_utc")
     reset_at = parse_utc(reset_time, f"{label}.reset_time_utc") if reset_time is not None else None
+    if reset_at is not None and reset_at <= UNOPENED_RESET_MAX:
+        raise AttributionError(f"{label}.reset_time_utc must use null for the epoch sentinel")
     if reset_at is None:
         consistent = status == "UNOPENED" and rem >= 1.0 - 1e-6
     else:
@@ -292,12 +299,20 @@ def is_fulfilled(teaser: dict[str, Any], official_resets: list[dict[str, Any]]) 
 
 def community_source_key(source_url: str | None) -> str | None:
     url = parse_https_url(source_url)
-    if url is None:
+    if url is None or url.hostname is None:
         return None
-    post = X_STATUS_PATH_RE.match(url.path) if url.hostname in X_STATUS_HOSTS else None
-    if post is not None:
-        return f"x-status:{post[2]}"
-    return f"https://{url.netloc.lower()}{url.path.rstrip('/')}"
+    host = url.hostname.lower()
+    port = url.port
+    if port in (None, 443) and host in X_STATUS_HOSTS:
+        post = X_STATUS_PATH_RE.match(url.path)
+        if post is not None:
+            return f"x-status:{post['status_id']}"
+    if url.netloc.startswith("["):
+        host = f"[{host}]"
+    if port not in (None, 443):
+        host = f"{host}:{port}"
+    path = re.sub(r"/+", "/", url.path).rstrip("/") or "/"
+    return f"https://{host}{path}"
 
 
 def corroborating_report_count(
