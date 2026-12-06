@@ -110,6 +110,8 @@ python3 scripts/query_antigravity_usage.py --account-id primary --diff --record
 
 成对取证时，先确认两次读数来自同一账号，再在两次快照与归因证据包中填写相同的本地标签，例如 `primary`。避免使用邮箱等可识别个人的信息。账号标签缺失时仍可查看当前额度。
 
+**首轮巡检（无 `--record` 基线或台账为空）时，`implied_window_start_utc` 即使与官宣时刻吻合，也不得写成该账号「已到账」**：窗口由重置后首次请求开启，旧重置后长期不用、首次请求会开在任意时刻，与某次官宣接近只是弱证据。正确动作是本轮 `--record` 建基线并按输出合同报「官方层结论（过闸）+ 现值 + 本机到账未核实」，把到账判定留给下一轮 `--diff` 的成对快照——`claim_local_reset_observed` 只在成对快照实测提前跃升时 `allow`。
+
 脚本调用本机 `agy -p /usage --output-format json`，标准化输出四个常见桶（`gemini-weekly`、`gemini-5h`、`3p-weekly`、`3p-5h`）：
 - `reset_time == "1970-01-01T00:00:00Z"` → 标记 `status: "UNOPENED"`，不伪造开窗时间。
 - `0 < remaining_fraction < 0.01` → 标记 `status: "SOFT_LOCKOUT"`（1% 预留门槛）。

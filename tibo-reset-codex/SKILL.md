@@ -835,6 +835,8 @@ uv run python scripts/scan_rollouts.py --days 7 --report-file <新的私有报�
 # 只有要逐项查看所有匿名候选时使用 --full；不要把整份长报告粘进下一条 finding
 # 复现历史某时刻的切面（两端均按时间戳裁剪）：加 --as-of "2026-09-12T17:44:00+08:00"
 # 自定义 CODEX_HOME 时：--codex-home <已授权主页>（auth 与 sessions 必须同属一个主页，不混用）
+# 超时/失败不阻塞结论：扫描失败标 failed/unknown，实时读数（query_usage）独立支撑窗口判断。
+# 本机 7 天全量解析实测 >150s 超时；巡检轮降窗口重跑（如 --days 2），不为凑长窗口阻塞交付。
 ```
 
 ### 3. 静默重置路径：查账户事实，而不是继续等帖子
