@@ -948,7 +948,7 @@
       "description": "Compare two videos and generate interactive HTML reports with quality metrics (PSNR, SSIM) and frame-by-frame visual comparisons. Use when analyzing compression results, evaluating codec performance, or assessing video quality differences",
       "source": "./video-comparer",
       "strict": false,
-      "version": "1.0.0",
+      "version": "1.0.1",
       "category": "media",
       "keywords": [
         "video",

@@ -7,6 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **video-comparer** (v1.0.0 → v1.0.1). Report FFmpeg PSNR and SSIM summaries, including valid zero and negative results, and support current FFmpeg frame extraction.
 - **sol-orchestrator** (v1.0.2 → v1.0.3). Route repository installation guidance through the Skill's host check and bind first-time login to the worker's Codex configuration.
 - **sol-orchestrator** (v1.0.1 → v1.0.2). Reuse the worker's existing ChatGPT login, verify it with a real turn, and resolve the worker's executable and authentication configuration before OAuth recovery.
 - **sol-orchestrator** (v1.0.0 → v1.0.1). Skip setup when Codex is the host, document WorkBuddy installation and MCP registration, and verify the first worker from the orchestrator.
