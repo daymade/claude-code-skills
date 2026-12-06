@@ -65,6 +65,37 @@ def run_bounded(command, deadline, counters):
     return result.stdout
 
 
+def _lsof_cwd_output(pids, deadline, counters):
+    """cwd lsof for observed pids, tolerating pids that exited in the ps→lsof race.
+
+    lsof exits 1 when any requested pid no longer exists; on a host with many
+    short-lived CLI helpers that races the ps snapshot and must not kill the
+    whole observation. Re-check liveness once with a bounded ps: pids confirmed
+    gone are dropped (their process ended, so no session row is owed), while a
+    still-listed pid without a cwd stays a hard coverage failure.
+    """
+    def cwd_lsof(survivors):
+        return run_bounded(['/usr/sbin/lsof', '-a', '-p', ','.join(map(str, survivors)),
+                            '-d', 'cwd', '-Fpn'], deadline, counters)
+
+    counters['lsof_calls'] += 1
+    try:
+        return cwd_lsof(pids), set()
+    except ValueError as error:
+        if 'lsof observation failed (exit 1)' not in str(error):
+            raise
+        text = run_bounded(['/bin/ps', '-ww', '-axo', 'pid='], deadline, counters)
+        alive = {int(token) for token in text.split() if token.isdigit()}
+        gone = {pid for pid in pids if pid not in alive}
+        if not gone:
+            raise  # real coverage failure, not a vanish race
+        counters['lsof_calls'] += 1
+        survivors = [pid for pid in pids if pid in alive]
+        if not survivors:
+            return '', gone
+        return cwd_lsof(survivors), gone
+
+
 def parse_processes(text):
     procs = {}
     for line in text.splitlines():
@@ -343,10 +374,15 @@ def observe(deadline=None, *, include_terminals=False, scope='ghostty', preserve
     if candidates or representatives:
         pids = sorted({row['pid'] for row, _, _, _ in candidates}
                       | {row['pid'] for row in representatives.values()})
-        counters['lsof_calls'] = 1
-        output = run_bounded(['/usr/sbin/lsof', '-a', '-p', ','.join(map(str, pids)),
-                              '-d', 'cwd', '-Fpn'], deadline, counters)
-        cwds = parse_cwds(output, pids)
+        output, gone_pids = _lsof_cwd_output(pids, deadline, counters)
+        if gone_pids:
+            # Processes that exited in the ps→lsof race owe no session or
+            # inventory row; dropping them keeps every remaining row's cwd real.
+            candidates = [(row, tool, sid, tokens) for row, tool, sid, tokens in candidates
+                          if row['pid'] not in gone_pids]
+            representatives = {tty: row for tty, row in representatives.items()
+                               if row['pid'] not in gone_pids}
+        cwds = parse_cwds(output, [pid for pid in pids if pid not in gone_pids])
         for row, tool, sid, tokens in candidates:
             entry = {'tool': tool, 'cwd': cwds[row['pid']], 'cmdline': row['cmdline'],
                      'profile': 'unknown' if tokens is None else gs._detect_profile(row['cmdline']),
