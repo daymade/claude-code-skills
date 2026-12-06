@@ -27,8 +27,30 @@ def valid_proxy_url(value):
     stripped = value.strip()
     if not stripped or any(ch.isspace() for ch in stripped):
         return False
-    parsed = urlparse(stripped)
+    try:
+        parsed = urlparse(stripped)
+        _ = parsed.port
+    except ValueError:
+        return False
     return parsed.scheme.lower() in PROXY_SCHEMES and bool(parsed.hostname)
+
+
+def valid_remote_name(value):
+    return (
+        bool(value)
+        and not value.startswith("-")
+        and not any(ch.isspace() for ch in value)
+        and "/" not in value
+        and ":" not in value
+    )
+
+
+def valid_branch_ref(value):
+    if not value.startswith("refs/heads/") or len(value) <= len("refs/heads/"):
+        return False
+    if any(ch.isspace() for ch in value):
+        return False
+    return not any(ch in value for ch in ("*", "?", "[", "\\", "..", "~", "^", ":"))
 
 
 def classify(error):
@@ -75,19 +97,14 @@ def main(argv=None):
             env["https_proxy"] = proxy
         command = ["gh", "repo", "view", args.repository, "--json", FIELDS]
         result = {"consumer": "gh", "repository": args.repository,
-                  "https_proxy_selected": bool(env.get("HTTPS_PROXY") or env.get("https_proxy"))}
+                  "https_proxy_selected": bool((env.get("HTTPS_PROXY") or "").strip() or (env.get("https_proxy") or "").strip())}
     else:
-        if (not args.ref.startswith("refs/heads/")
-                or len(args.ref) <= len("refs/heads/")
-                or any(ch.isspace() for ch in args.ref)
-                or not args.remote
-                or args.remote.startswith("-")
-                or any(ch.isspace() for ch in args.remote)):
+        if not valid_branch_ref(args.ref) or not valid_remote_name(args.remote):
             parser.error("expected exact branch ref and a configured remote")
         if not args.cwd.strip() or not os.path.isdir(args.cwd):
             parser.error("expected existing directory for --cwd")
         cwd = args.cwd
-        command = ["git", "ls-remote", "--exit-code", "--refs", args.remote, args.ref]
+        command = ["git", "ls-remote", "--exit-code", "--refs", "--", args.remote, args.ref]
         result = {"consumer": "git", "ref": args.ref}
     try:
         probe = subprocess.run(command, cwd=cwd, env=env, capture_output=True,

@@ -47,6 +47,9 @@ class GitHubRouteProbeTests(unittest.TestCase):
             ["api", "owner/repo", "--proxy", ""],
             ["api", "owner/repo", "--proxy", "127.0.0.1:7890"],
             ["api", "owner/repo", "--proxy", "http://"],
+            ["api", "owner/repo", "--proxy", "http://[::1"],
+            ["api", "owner/repo", "--proxy", "http://127.0.0.1:notaport"],
+            ["api", "owner/repo", "--proxy", "http://127.0.0.1:99999"],
             ["api", "owner/repo", "--proxy", "ftp://proxy.example:8080"],
         ]:
             with self.subTest(bad_argv=bad_argv), redirect_stderr(io.StringIO()):
@@ -93,7 +96,9 @@ class GitHubRouteProbeTests(unittest.TestCase):
                 ["git", "main", "--cwd", tmpdir],
                 ["git", "refs/heads/", "--cwd", tmpdir],
                 ["git", "refs/heads/a b", "--cwd", tmpdir],
+                ["git", "refs/heads/*", "--cwd", tmpdir],
                 ["git", "refs/heads/main", "--remote", "--upload-pack=x", "--cwd", tmpdir],
+                ["git", "refs/heads/main", "--remote", "https://github.com/octocat/hello-world", "--cwd", tmpdir],
                 ["git", "refs/heads/main", "--cwd", os.path.join(tmpdir, "missing")],
             ]:
                 with self.subTest(bad_argv=bad_argv), redirect_stderr(io.StringIO()):
