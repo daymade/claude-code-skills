@@ -1290,7 +1290,8 @@ branch merge admission or snapshot/tag publication, follow
 First-ship quick reference (all enforced mechanically, in this order): `main` is a
 read-only runtime mirror — commit on a feature branch and land via PR; a content
 change needs a `marketplace.json` version bump plus a `CHANGELOG.md` entry naming
-the plugin and both versions (the guard prints the exact required format); `push`
+the plugin and the shipped version (the guard prints an example format; arrow
+endpoints are validated when present, not required); `push`
 needs a release receipt for the exact head from `release_readiness.py attest`,
 whose `--skill-path` values are repository-relative.
 

@@ -30,8 +30,11 @@ git rev-parse <pr-head-sha>^{tree} <squash-sha>^{tree}   # equal trees ⇒ conte
 
 Equal tree hashes are a stronger equality than file-by-file comparison: one hash covers the
 whole tree including modes and deletions. If the trees differ, the base moved between review
-and merge — run the trial merge against the squash commit's parent with the raw PR head SHA;
-`git merge-tree` accepts SHAs without refs.
+and merge (or a UI conflict resolution edited content): compare the trial-merge result tree
+against the **squash commit's** tree — equal ⇒ contained; never against the base tip, which
+lacks the branch content by construction. `scripts/git_verify_branch_merged.sh
+--merge-commit <squash-sha>` implements exactly this rung, and `git merge-tree` accepts
+raw SHAs without refs.
 
 ## The sound content check (a trial merge, not a heuristic)
 

@@ -3782,9 +3782,12 @@ action, and a nonblocking fault must not be reported as a healthy no-match.
 ## 80. Inline long CJK arguments can fail a guard's request parsing — route the payload through a file
 
 - **Symptom:** `git commit -m "<multi-line CJK message>"` containing full-width
-  parentheses and dashes is rejected fail-closed by the policy hooks with a
+  parentheses and dashes was rejected in-session by a policy-layer hook with a
   shlex-shaped `No closing quotation`, while the identical message committed via
-  `git commit -F <file>` passes every guard untouched.
+  `git commit -F <file>` passed every guard untouched. Note the reviewed rule
+  library itself fails OPEN on shlex parse errors (explicit convention comment
+  "引号不闭合 → fail-open" in `repo_policy_pure.py`), so a rejection carrying
+  this text indicates behavior outside that library's documented path.
 - **Cause (observed, mechanism unverified):** the hooks inspect the whole Bash
   command string before deciding; something in the long multibyte payload breaks
   that inspection and the parser never names the failing token. Treat a guard's
