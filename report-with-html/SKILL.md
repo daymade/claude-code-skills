@@ -64,7 +64,22 @@ with zero external `<script src>`, zero local filesystem paths (`/Users/`, `file
 no reliance on `localStorage`, `sessionStorage`, `document.cookie`, or same-origin
 `fetch()` (which fail under an opaque `null` origin), readable body text (`≥13px`),
 `object-fit: contain` for portrait media, and any host-required provenance JSON block;
-run the host's share linter before publication.
+run the host's share linter before publication. Under strict HTTP security headers
+(such as Helmet defaults), enforce three additional hosting contracts: (1) host
+media endpoints serving opaque-origin `srcDoc` frames must emit
+`Cross-Origin-Resource-Policy: cross-origin` (with the wrapper resolving root-relative
+media paths against `window.location.origin`), or browsers fail image loads with
+`ERR_BLOCKED_BY_RESPONSE.NotSameOrigin`; (2) if the page opens scans or attachments in
+new tabs (`target="_blank"`) while the host emits `Cross-Origin-Opener-Policy: same-origin`,
+add `allow-popups allow-popups-to-escape-sandbox` to the iframe `sandbox` while
+continuing to omit `allow-same-origin` — otherwise Chromium aborts popups to
+`chrome-error://chromewebdata/`; (3) place per-request signed media URLs and page data
+inside `<script type="application/json" id="...">` while keeping executable `<script>`
+blocks free of inline `on*=` handlers and byte-immutable so static CSP `'sha256-...'`
+hashes stay valid without loosening to `'unsafe-inline'`. When one source pack serves
+both clean print/PDF delivery and internal review, keep the printable pages
+self-contained and isolate reviewer notes and full-page source scans inside non-print
+interactive drawers (`@media print` hidden).
 
 ## SSOT map
 
