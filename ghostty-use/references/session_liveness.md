@@ -24,6 +24,13 @@ A parent selector is not proof of the child's identity; use the
 resolver's verified assignment. Preserve unresolved rows when no unique identity
 can be established, and do not treat them as replayable commands.
 
+A recovery manifest records each conversation ID once. When triaging live tabs,
+use `list_sessions(preserve_duplicates=True)` from the shared inventory and join
+each row to the window tree by TTY. Match repeated IDs to their separate
+surfaces. A `session: null` in the deduplicated tree can be another live copy,
+an unresolved process, or an ordinary shell. Use the process attached to the
+exact TTY to resolve any unmatched surface before deciding how to handle its tab.
+
 ## Classification
 
 Read the implementation above when diagnosing an emitted grade or changing its
