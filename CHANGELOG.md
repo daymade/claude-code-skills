@@ -7,6 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **sol-orchestrator** (v1.0.2 → v1.0.3). Route repository installation guidance through the Skill's host check and bind first-time login to the worker's Codex configuration.
 - **sol-orchestrator** (v1.0.1 → v1.0.2). Reuse the worker's existing ChatGPT login, verify it with a real turn, and resolve the worker's executable and authentication configuration before OAuth recovery.
 - **sol-orchestrator** (v1.0.0 → v1.0.1). Skip setup when Codex is the host, document WorkBuddy installation and MCP registration, and verify the first worker from the orchestrator.
 - **macos-permissions** (`daymade-macos` v1.35.1 → v1.35.2). Add removable-volume TCC denial fingerprint: a `tcc-mechanics.md` section (stat-passes/content-ops-EPERM across all external volumes at once, `ps`-ancestry attribution, Files & Folders fix path, grant-flip zero-byte tmp residue) plus trap-table and decision-tree rows routing to it.

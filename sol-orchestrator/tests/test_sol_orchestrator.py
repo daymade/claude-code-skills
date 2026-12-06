@@ -1174,19 +1174,23 @@ class SolOrchestratorTest(unittest.TestCase):
             "second@vendor": {"enabled": False},
         })
 
-    def test_public_readmes_list_install_and_quick_setup(self) -> None:
+    def test_public_readmes_route_installation_through_the_host_check(self) -> None:
         repo = SKILL_DIR.parent
         if not (repo / ".claude-plugin/marketplace.json").is_file():
             self.skipTest("Marketplace README coverage requires a repository checkout.")
+        entry = "### **sol-orchestrator** - "
+        route = "./sol-orchestrator/SKILL.md#check-the-host-first"
+        skill = (SKILL_DIR / "SKILL.md").read_text(encoding="utf-8")
+        self.assertLess(skill.index("## Check the host first"), skill.index("## Quick Setup"))
         for name in ("README.md", "README.zh-CN.md"):
             with self.subTest(document=name):
                 readme = (repo / name).read_text(encoding="utf-8")
-                for entry in (
-                    "### **sol-orchestrator** - ",
-                    "claude plugin install sol-orchestrator@daymade-skills",
-                    "./sol-orchestrator/SKILL.md#quick-setup",
-                ):
-                    self.assertTrue(entry in readme, f"{name} is missing {entry}")
+                self.assertIn(entry, readme)
+                setup, catalog = readme.split(entry, 1)
+                self.assertIn(route, setup)
+                self.assertIn(route, catalog.split("\n### ", 1)[0])
+                self.assertNotIn("plugin install sol-orchestrator@daymade-skills", readme)
+                self.assertNotIn("./sol-orchestrator/SKILL.md#quick-setup", readme)
 
     def test_fallback_toml_dotted_keys_multiline_values_and_invalid_input(self) -> None:
         home = Path(os.environ["CODEX_HOME"])

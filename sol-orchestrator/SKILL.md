@@ -31,8 +31,9 @@ Install Git, Python 3.10 or later, and [Codex CLI](https://developers.openai.com
 on macOS or Linux. Use `CODEX_BIN` to select an executable and `CODEX_HOME` to
 select an existing Codex configuration. Check `codex login status` with that same
 executable and configuration, and reuse the configured ChatGPT login. If there
-is no configured login, run `codex login` and choose ChatGPT login. For a rejected
-existing login, use [the recovery steps](#recover-a-failed-turn).
+is no configured login, run `codex login` through that same executable and
+`CODEX_HOME`, and choose ChatGPT login. For a rejected existing login, use
+[the recovery steps](#recover-a-failed-turn).
 Worker subprocesses remove `OPENAI_API_KEY` and `CODEX_API_KEY` from their
 environment and keep the configured login.
 
@@ -222,11 +223,10 @@ past the recent 50-run cap. Cross-check live OS processes for unrecorded workers
 
 ## Commands and resources
 
-The [stdio server](scripts/mcp_server.py) exposes `sol_health`, `sol_quota_policy`,
-`sol_spawn`, `sol_wait`, `sol_status`, `sol_diff`, `sol_resume`, `sol_cancel`,
-and `sol_list_runs`. The [CLI](scripts/sol_ctl.py) exposes the same operations
-(`runs` lists runs), plus `review-manifest`, `summary`, and `prune`. Run any
-subcommand with `--help` for its flags. Use `summary --markdown` for a scorecard.
+Discover the [stdio server](scripts/mcp_server.py) tools in the connected MCP
+client. For the [CLI](scripts/sol_ctl.py), run `sol_ctl.py --help` to list
+subcommands and pass `--help` to a subcommand for its flags. Use
+`summary --markdown` for a scorecard.
 Use `prune --older-than 14` to preview pruning terminal runs and orphan run
 directories with no `run.json`. It skips active runs and symlinks. Pass
 `--apply` to remove eligible runs after reviewing the dry run.
