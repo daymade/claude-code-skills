@@ -7,6 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **frontend-visual-qa** (v1.22.23 → v1.22.24). Align capture-harness media timeout terminology with `still loading` vs `broken`, add `img.decode()` readiness guidance for `decoding="async"` sprites, update the `SKILL.md` reference index for SSR/capture traps, and drop persisted prose counts.
 - **ghostty-use** (`ghostty-use` v1.20.4 → v1.20.5). Tolerate the ps→lsof cwd race in the live observation: when `lsof` exits 1 because a requested pid already exited, a bounded ps re-check drops only confirmed-exited pids (their session/inventory rows are dropped with them) and keeps a still-listed pid without a cwd a hard coverage failure; unit tests cover the race-recovery path and the stay-fatal path.
 - **varun-reset-antigravity** (`varun-reset-antigravity` v1.0.0 → v1.0.1). Require first-pass quota checks without a recorded baseline to report "local delivery unverified" even when the implied window start matches an announcement (windows open at the first post-reset request, which can land anywhere after an older reset), and expand the ledger `invalidates` field into an explicit append-only correction guide.
 - **tibo-reset-codex** (`tibo-reset-codex` v2.9.0 → v2.9.1). Document that `scan_rollouts.py` timeouts/failures must not block conclusions (record failed/unknown, retry with a shorter `--days` window; live API readings independently support window judgment).
