@@ -352,6 +352,7 @@ For raw-JSON fast-path filters or PATH-preceding OS command wrappers, read
 For duplicate hook firing across a compatibility-alias Skill rename, read
 [hook_pitfalls.md #74](daymade-claude-code/claude-code-hooks/references/hook_pitfalls.md#74-renaming-a-hook-bearing-plugin-while-keeping-a-compatibility-alias-plugin-fires-the-same-hook-twice).
 To verify which hook a consolidated dispatcher actually runs, read [hook_pitfalls.md #78](daymade-claude-code/claude-code-hooks/references/hook_pitfalls.md#78-a-consolidated-dispatcher-hides-the-hook-target-from-top-level-settings).
+When porting Claude write or Stop hooks to Codex (`apply_patch` / rollout JSONL), read [hook_pitfalls.md #79](daymade-claude-code/claude-code-hooks/references/hook_pitfalls.md#79-porting-a-claude-hook-matcher-and-transcript-parser-verbatim-to-codex-leaves-a-trusted-dead-hook).
 
 Python entry points registered as synchronous Claude Code/Codex lifecycle hooks or
 background services (LaunchAgents included) must call a fixed direct interpreter
