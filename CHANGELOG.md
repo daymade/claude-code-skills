@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **git-safety-net** (v1.33.11 → v1.33.12). Preserve commits reachable only through stale remote-tracking tips or reflogs before pruning.
+
 - **claude-code-hooks** (`daymade-claude-code` v5.3.43 → v5.3.44). Route Claude-to-Codex write and Stop hook porting from `SKILL.md` and repository `CLAUDE.md` to `hook_pitfalls.md` #79.
 - **agent-message** (`agent-message` v2.0.2 → v2.0.3). Document `coord receive` JSON output and the receipt returned when a reply is suppressed.
 - **claude-code-hooks** (`daymade-claude-code` v5.3.42 → v5.3.43). Add Pitfall #79 covering Codex `apply_patch`/`functions.apply_patch` PreToolUse matching and Codex rollout JSONL Stop transcript parsing so cross-host hooks do not sit trusted and idle.

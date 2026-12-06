@@ -804,6 +804,14 @@ Delete only refs whose current SHA still equals the verified snapshot. For remot
 query the exact hosted ref one last time; then delete it through the normal push/API route and prune
 stale local remote-tracking refs.
 
+Before pruning, compare the authorized local tracking refs with a fresh hosted
+branch list. For each ref whose hosted branch is absent, check whether its tip
+or reflog reaches commits that the surviving refs will no longer reach. Pin
+those commits under recovery refs before pruning. Recheck the hosted absence
+and frozen local ref/OID pairs immediately before removal. Reclassify a
+reappeared branch or changed tip, then verify that the pruned refs are gone and
+the preserved commits are still reachable.
+
 ### 5. Prove the user-visible terminal state
 
 If every local/hosted branch, associated PR head, and linked worktree path in the convergence set is
