@@ -569,6 +569,11 @@ Also verify, when applicable:
 - share -> copied/opened URL -> refreshed recipient state;
 - file picker/dialog -> visible open/cancel/select path -> recovered app state;
 - print/PDF -> real Chrome preview -> nonblank pages;
+- sandboxed iframe assets & `target="_blank"` popups -> verified against
+  production-equivalent HTTP security headers (CSP / CORP / COOP, not a
+  header-stripped dev server) -> embedded media loads without `NotSameOrigin`
+  errors and opened tabs render real content instead of
+  `chrome-error://chromewebdata/`;
 - Electron/native -> canonical app process/window -> native controls and shell.
 
 For a media library, evidence/review viewer or a video-download complaint, load

@@ -32,6 +32,7 @@ modes that ship wrong PDFs if skipped.
 |---|---|
 | Existing ID/passport photos needed as printable copies | Read [identity-document copies](references/identity-document-copies.md) before processing; bind required sides/pages and the recipient's accepted copy form |
 | Phone photos of an already-signed/stamped paper document | This file, main pipeline below |
+| Video recording of flipping through a physical brochure, book, or bound packet | Read [video flip-through extraction](references/video-flipthrough-extraction.md) to sample sharp, occlusion-free page frames, then feed them into Steps 1–5 below |
 | A digital document (docx/PDF) with **no signature yet**, and you need to make it look hand-signed | [references/digital-signature-synthesis.md](references/digital-signature-synthesis.md) |
 
 ```
