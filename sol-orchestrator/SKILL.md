@@ -28,10 +28,13 @@ install or run this Skill, the target is the current host.
 ## Quick Setup
 
 Install Git, Python 3.10 or later, and [Codex CLI](https://developers.openai.com/codex/cli)
-on macOS or Linux. Run `codex login` and choose ChatGPT login. Use `CODEX_BIN` to
-select a particular executable and `CODEX_HOME` to select an existing Codex
-configuration. Worker subprocesses remove `OPENAI_API_KEY` and `CODEX_API_KEY`
-from their environment and keep the configured login.
+on macOS or Linux. Use `CODEX_BIN` to select an executable and `CODEX_HOME` to
+select an existing Codex configuration. Check `codex login status` with that same
+executable and configuration, and reuse the configured ChatGPT login. If there
+is no configured login, run `codex login` and choose ChatGPT login. For a rejected
+existing login, use [the recovery steps](#recover-a-failed-turn).
+Worker subprocesses remove `OPENAI_API_KEY` and `CODEX_API_KEY` from their
+environment and keep the configured login.
 
 **Claude Code marketplace.** Run these inside Claude Code, then reload plugins.
 
@@ -63,8 +66,9 @@ python3 "$SOL_SKILL_DIR/scripts/sol_ctl.py" quota-policy show
 ```
 
 Look for `login_present: true`, `auth_mode: "chatgpt"`, and an empty `errors` list.
-Health reads local login status without running a model turn. A null `default_model`
-means that Sol leaves model selection to Codex.
+Health reads local login status. Use the first worker below to confirm that the
+selected login can complete a model turn. A null `default_model` means that Sol
+leaves model selection to Codex.
 
 **Optional MCP registration.** Register the stdio server in the host you use.
 Resolve the interpreter and Skill to absolute paths first. Restart or reload
@@ -202,7 +206,7 @@ Read `error_class` and `latest_turn.stderr_file` in `sol_status` before retrying
 
 | Signal | Action |
 |---|---|
-| `auth_error` | Check `codex login status` and restore ChatGPT login with `codex login`. |
+| `auth_error` | Resolve the executable, `CODEX_HOME`, and credential store the worker actually used. Select its intended existing ChatGPT login and retry one read-only worker. If that login is unavailable, follow [Codex OAuth recovery](https://github.com/daymade/claude-code-skills/blob/main/daymade-codex/local-codex/references/oauth-guide.md#remote-account-switch-and-expired-login-recovery). |
 | `quota_limit` | Preserve the session and use [Quota Priority](references/quota-policy.md#quota-recovery). |
 | `sandbox_error` | Inspect Seatbelt startup errors and the required sandbox privileges before relaunching. |
 | `network_error` | Check local DNS, proxy, TLS, and service status before retrying. |
