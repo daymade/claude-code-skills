@@ -4,21 +4,6 @@ Apply this file only for the maintainer who requested this policy profile or whe
 user explicitly opts into the same policy. Keep evidence collection identical to the
 core workflow; change only the ownership and landing decision.
 
-## Contents
-
-- [Optimize for the Real Maintainer Question](#optimize-for-the-real-maintainer-question)
-- [Learn the Maintainer's Actual Precedent](#learn-the-maintainers-actual-precedent)
-- [Enforce Curation Before Contributor Metrics](#enforce-curation-before-contributor-metrics)
-- [Treat External-Contributor Goals as a Tie-Breaker](#treat-external-contributor-goals-as-a-tie-breaker)
-- [Use Current Main as the Only Decision Baseline](#use-current-main-as-the-only-decision-baseline)
-- [Decide Ownership Before Severity](#decide-ownership-before-severity)
-- [Reduce Contributor Maintenance Tax](#reduce-contributor-maintenance-tax)
-- [Allow Land-Then-Fix Only Under All Gates](#allow-land-then-fix-only-under-all-gates)
-- [Resolve Landing Authority](#resolve-landing-authority)
-- [Block Unsafe Changes Before Landing](#block-unsafe-changes-before-landing)
-- [Correct Drifted Review Narratives](#correct-drifted-review-narratives)
-- [Present the Maintainer Decision First](#present-the-maintainer-decision-first)
-
 ## Optimize for the Real Maintainer Question
 
 Answer this question directly:

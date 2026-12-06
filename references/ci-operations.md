@@ -45,14 +45,20 @@ python3 -m unittest discover -s scripts/ci -p test_pii_hook_dispatch.py -v
 
 ## Bind the check before diagnosing it
 
-Read the PR's exact head/base and current required checks. Resolve the run and job
-from those check links, then read their step status and timestamps:
+Read the PR head, the current required checks and the
+[live base branch](../github-review-pr/SKILL.md#1-resolve-the-pr-and-capture-an-evidence-ledger).
+Resolve the run and job from the check links, then read their step status and
+timestamps. Use the [tested-input procedure](../github-ops/references/ci-demand-and-notifications.md#3-remove-unnecessary-demand-before-moving-execution)
+when comparing the PR SHA with the tree the workflow checked out.
+
+Set `BASE_REPO` and `PR_NUMBER` for the PR. Set `RUN_ID` and `JOB_ID` from its
+required-check links before running the log queries.
 
 ```bash
-gh pr view <pr> -R <owner/repo> --json headRefOid,baseRefOid,mergeStateStatus
-gh pr checks <pr> -R <owner/repo> --required
-gh run view <run-id> -R <owner/repo> --json headSha,status,conclusion,jobs
-gh run view <run-id> -R <owner/repo> --job <job-id> --log
+gh pr view "$PR_NUMBER" -R "$BASE_REPO" --json headRefOid,baseRefName,mergeStateStatus
+gh pr checks "$PR_NUMBER" -R "$BASE_REPO" --required
+gh run view "$RUN_ID" -R "$BASE_REPO" --json headSha,status,conclusion,jobs
+gh run view "$RUN_ID" -R "$BASE_REPO" --job "$JOB_ID" --log
 ```
 
 Read the selected job's runner ID/name and labels through github-ops'
@@ -76,17 +82,8 @@ For GitHub readback and authorized reruns, use
 | Bootstrap rejects the runner's `timeout` before APT | Read the image in `Set up job` and the [APT helper's prerequisite](../scripts/ci/apt_install_bounded.sh); reconcile the job's `runs-on` in the workflow with that dependency. Keep the deadline check. Before accepting an image change, run the helper self-test, real dependency installation and the complete job, including its additional steps. |
 | A test traceback points to an assertion or implementation exception | Preserve the exact failing input and compare main. Reproduce the affected suite before changing its implementation; do not weaken the assertion to obtain green. |
 | Test body completed, but traceback ends in `TemporaryDirectory.cleanup` / `rmtree` | Fixture lifecycle failed. Inspect the fixture's subprocess ownership and cleanup; a passed assertion does not make the suite pass. |
-| A suite reports `PASS`, then a valid next row is truncated, rejected as an unknown runner, or skipped | Compare the saved selection with dispatcher output. Check whether a suite or its child read the stream carrying registry rows. Replay the adjacent rows together through `run_registered_tests.sh --selection` and require both suites' `PASS` lines and the expected count. |
+| A suite reports `PASS`, then a valid next row is truncated, rejected as an unknown runner, or skipped | [Replay the dispatcher boundary](#replay-a-damaged-suite-selection). |
 | A readiness poll reads partially written subprocess state | Inspect the producer's write contract before interpreting malformed input. Only a bounded readiness wait may retry a transient parse error; the deadline, terminal receipt and lifecycle assertions must still reject missing or corrupt evidence. The interruption regression is owned by [test_materialize.py](../daymade-skill/skill-creator/tests/test_materialize.py). |
-
-In [the video-comparer repair](https://github.com/daymade/claude-code-skills/pull/1612),
-FFmpeg consumed bytes from inherited stdin after the dispatcher redirected it from
-the suite list. The video suite passed and the next suite's runner name was read
-as `-unittest`. Keep the registry stream private to the dispatcher and preserve
-caller stdin for suites. For file-only child commands, disable interactive stdin
-in the caller where appropriate. The
-[dispatcher regression](../tests/test_registered_suite_selection.py) exercises
-both the full registry and a named selection with a child that reads stdin.
 
 When evidence establishes an installation/environment failure, keep that result and
 the unrun steps visible. An authorized retry must bind the same candidate and unchanged
@@ -98,6 +95,30 @@ the scanner's positive control and the repository scan all succeed.
 Do not loop reruns while the cause remains unknown or replace a required check with an
 unrelated local green run. Local reproduction must use the workflow's relevant environment
 and declared dependencies; preserve prior valid results when their inputs have not changed.
+
+## Replay a damaged suite selection
+
+Compare the saved selection with the dispatcher log in execution order. In
+[the video-comparer repair](https://github.com/daymade/claude-code-skills/pull/1612),
+FFmpeg read inherited stdin and truncated the next suite's runner name.
+
+On the candidate tree, copy the affected adjacent rows into a temporary selection
+in their original order. Use the runner and suite path columns from the
+[selector output](../scripts/ci/select_registered_suites.py). If copying from
+the registry, omit its dependency-prefix column where present. From the repository
+root, set `REPLAY_SELECTION` to the absolute path of that file and run:
+
+```bash
+scripts/ci/run_registered_tests.sh --selection "$REPLAY_SELECTION"
+```
+
+Check that each selected suite has a `PASS:` line and that the final count matches
+the selected rows. To isolate registry ownership from an individual suite's
+dependencies, run the [dispatcher regression](../tests/test_registered_suite_selection.py):
+
+```bash
+python3 -m unittest discover -s tests -p test_registered_suite_selection.py -k DispatchTests
+```
 
 ## Deleted-target Markdown links
 

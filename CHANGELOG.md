@@ -7,6 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **github-review-pr** (v1.4.11 → v1.4.12). Route repair, closure, approval, and merge through their operation-specific checks.
 - **github-review-pr** (v1.4.10 → v1.4.11). Carry explicit repair-and-merge authorization through bounded maintainer repairs to an identified PR set, with fresh integration checks before each landing.
 - **Repository CI**. Isolate the suite registry from child-process stdin so every selected suite runs.
 - **video-comparer** (v1.0.0 → v1.0.1). Report FFmpeg PSNR and SSIM summaries, including valid zero and negative results, and support current FFmpeg frame extraction.
