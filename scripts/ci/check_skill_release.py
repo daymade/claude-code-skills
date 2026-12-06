@@ -6,7 +6,19 @@ from pathlib import Path
 import subprocess
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "daymade-skill/skill-creator/scripts"))
+SKILL_CREATOR_SCRIPTS = ROOT / "daymade-skill/skill-creator/scripts"
+REQUIRED_HELPERS = ("release_readiness.py", "release_distribution.py", "packaging_policy.py")
+_missing_helpers = [name for name in REQUIRED_HELPERS if not (SKILL_CREATOR_SCRIPTS / name).is_file()]
+if _missing_helpers:
+    sys.stderr.write(
+        "skill release blocked: missing Skill Creator helper(s) "
+        f"({', '.join(_missing_helpers)}) under {SKILL_CREATOR_SCRIPTS}; "
+        "in a sparse worktree, materialize the hook closure with "
+        "'git sparse-checkout add daymade-skill/skill-creator'\n"
+    )
+    raise SystemExit(3)
+
+sys.path.insert(0, str(SKILL_CREATOR_SCRIPTS))
 from release_readiness import git, verify, receipt_path, scope
 from packaging_policy import should_exclude_skill_relative, inclusion_policy_metadata
 

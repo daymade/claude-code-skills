@@ -398,6 +398,42 @@ class ReleaseTests(MainlineGuardTests):
         rr.attest(self.repo, integrated, [self.skill], review_not_required="format-only", reason="fixture unchanged content, new exact head")
         self.assertEqual(check(integrated).returncode, 0)
 
+    def test_missing_sparse_skill_creator_helpers_reports_actionable_error(self):
+        rr.attest(self.repo, self.head, [self.skill], review_not_required="format-only", reason="fixture attested candidate")
+        stdin = f"refs/heads/feature {self.head} refs/heads/feature {'0'*40}\n"
+        env = self.env.copy()
+        helper = self.repo / "daymade-skill/skill-creator/scripts/release_readiness.py"
+        original = helper.read_bytes()
+        try:
+            helper.unlink()
+            direct = run(
+                self.repo, sys.executable, "scripts/ci/check_skill_release.py",
+                "--repo", str(self.repo), "--base", self.base, "--candidate", self.head,
+                check=False,
+            )
+            self.assertEqual(direct.returncode, 3, direct.stdout + direct.stderr)
+            self.assertIn("git sparse-checkout add daymade-skill/skill-creator", direct.stderr)
+            self.assertIn("release_readiness.py", direct.stderr)
+            self.assertNotIn("Traceback", direct.stderr)
+            self.assertNotIn("ModuleNotFoundError", direct.stderr)
+
+            hook = run(
+                self.repo, "bash", ".githooks/pre-push", "origin", str(self.remote),
+                input_text=stdin, env=env, check=False,
+            )
+            self.assertEqual(hook.returncode, 2, hook.stdout + hook.stderr)
+            self.assertIn("git sparse-checkout add daymade-skill/skill-creator", hook.stderr)
+            self.assertNotIn("current Skill release evidence is not ready", hook.stderr)
+            self.assertNotIn("Traceback", hook.stderr)
+        finally:
+            helper.write_bytes(original)
+
+        restored = run(
+            self.repo, "bash", ".githooks/pre-push", "origin", str(self.remote),
+            input_text=stdin, env=env, check=False,
+        )
+        self.assertEqual(restored.returncode, 0, restored.stdout + restored.stderr)
+
 
 # Inheritance supplies fixture setup only; avoid rerunning parent cases with a new baseline.
 for _name in list(vars(MainlineGuardTests)):
