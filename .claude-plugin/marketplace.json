@@ -1467,13 +1467,14 @@
     },
     {
       "name": "sol-orchestrator",
-      "description": "Coordinates parallel local Codex CLI workers from an orchestrator such as Antigravity or Claude Code. Use for delegated implementation, disjoint workspaces, independent Git review, warm Codex resume, or an Antigravity /swarm bridge. Supports stdio MCP and a standalone CLI.",
+      "description": "Coordinates local Codex CLI workers from WorkBuddy, Claude Code, or Antigravity CLI. Use for parallel implementation, independent Git review, resuming workers with feedback, or the Antigravity /swarm bridge. If asked to install or use this Skill inside Codex itself, explain the host choice and skip setup.",
       "source": "./sol-orchestrator",
       "strict": false,
-      "version": "1.0.0",
+      "version": "1.0.1",
       "category": "developer-tools",
       "keywords": [
         "codex",
+        "workbuddy",
         "antigravity",
         "mcp",
         "orchestration",

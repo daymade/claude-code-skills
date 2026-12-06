@@ -7,6 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **sol-orchestrator** (v1.0.0 → v1.0.1). Skip setup when Codex is the host, document WorkBuddy installation and MCP registration, and verify the first worker from the orchestrator.
 - **macos-permissions** (`daymade-macos` v1.35.1 → v1.35.2). Add removable-volume TCC denial fingerprint: a `tcc-mechanics.md` section (stat-passes/content-ops-EPERM across all external volumes at once, `ps`-ancestry attribution, Files & Folders fix path, grant-flip zero-byte tmp residue) plus trap-table and decision-tree rows routing to it.
 - **tunnel-doctor** (`tunnel-doctor` v1.18.10 → v1.18.11). Add bounded GitHub consumer-route runbook (`references/github-consumer-route.md`), read-only consumer probe (`scripts/github_route_probe.py`) with fail-closed repo/ref/proxy/cwd validation and dual-case `HTTPS_PROXY`/`https_proxy` propagation, and unit tests (`tests/test_github_route_probe.py`).
 - **ghostty-use** (`ghostty-use` v1.20.3 → v1.20.4). Clarify `unmapped_tab_ttys` / `sessions_without_tab` coverage boundaries in `SKILL.md` and document `list_sessions(preserve_duplicates=True)` TTY joins in `references/session_liveness.md` so repeated conversation IDs and `session: null` surfaces are resolved per TTY before acting on a tab.
