@@ -82,6 +82,7 @@ stand down without waiting for a human to disable it.
 | SRE alert layering (page vs ticket, fatigue numbers) | `references/alert-discipline.md` |
 | Watchdog alerts spamming a shared team channel, or repeating every poll despite a cooldown/renotify window | `references/alert-discipline.md` § Channel isolation and fingerprint stability |
 | Monitoring an adaptive/quiet-hours scheduler or preventing silent channel/probe blackouts | `references/alert-discipline.md` § Adaptive cadences, quiet windows, and startup delays & § Primary-channel blackout and probe blindness |
+| An append-only log reader keeps re-firing historical errors or escalating known non-zero degraded runs to critical faults | `references/alert-discipline.md` § Append-only log readers and non-zero degraded exits |
 | A watchdog alert appears under Script Editor or its sender is unclear | `references/alert-discipline.md` § Message content; inspect the delivered card |
 | A local notification was sent but the user cannot see it | `references/alert-discipline.md` § Local notifications are not visible; verify the requested display surface |
 

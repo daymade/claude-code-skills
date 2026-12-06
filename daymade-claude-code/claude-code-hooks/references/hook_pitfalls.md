@@ -3778,3 +3778,37 @@ action, and a nonblocking fault must not be reported as a healthy no-match.
   `{"command": null, "patch": "..."}` payload (expect no fallback), and Codex
   rollout `Stop` fixtures covering unverified block, one-bite
   `stop_hook_active: true` pass, and verified pass.
+
+## 80. Inline long CJK arguments can fail a guard's request parsing — route the payload through a file
+
+- **Symptom:** `git commit -m "<multi-line CJK message>"` containing full-width
+  parentheses and dashes was rejected in-session by a policy-layer hook with a
+  shlex-shaped `No closing quotation`, while the identical message committed via
+  `git commit -F <file>` passed every guard untouched. Note the reviewed rule
+  library itself fails OPEN on shlex parse errors (explicit convention comment
+  "引号不闭合 → fail-open" in `repo_policy_pure.py`), so a rejection carrying
+  this text indicates behavior outside that library's documented path.
+- **Cause (observed, mechanism unverified):** the hooks inspect the whole Bash
+  command string before deciding; something in the long multibyte payload breaks
+  that inspection and the parser never names the failing token. Treat a guard's
+  parse-shaped error as a property of the request format, not of the underlying
+  git operation.
+- **Fix:** write long or CJK-heavy commit messages to a file and commit with
+  `-F <file>`; route other guarded commands' long payloads the same way. On the
+  hook side, distinguish parse exceptions from real inspection failures before
+  fail-closing.
+
+## 81. An unverified Skill-tool launch can leave the editing gate unsatisfied until a full SKILL.md read
+
+- **Symptom:** the skill-creator editing gate rejects an edit with "load
+  skill-creator first" even though the Skill tool launched it earlier in the
+  session; its coverage tracker reported the SKILL.md as
+  "response-empty-or-unknown (0/N verified bytes)". Only a full Read of the
+  SKILL.md cleared the gate.
+- **Cause (observed, mechanism unverified):** the gate accepts either the Skill
+  tool or a full read, but its byte-coverage tracker did not attribute the
+  Skill-tool launch to a verified read, so the gate stayed unsatisfied.
+- **Fix:** when the gate names a skill you already launched, read its SKILL.md
+  in full once and retry — do not relaunch the Skill tool in a loop. If this
+  recurs across sessions, verify the tracker against the guard source and
+  calibrate both channels (Skill-tool launch and Read) before changing it.

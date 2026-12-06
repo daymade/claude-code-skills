@@ -106,6 +106,7 @@ Determine which scenario applies:
 - **Container healthcheck `(unhealthy)` but app runs fine** → Lowercase proxy env var leak (Step 2G-4, fix: clear `http_proxy`+`HTTP_PROXY`)
 - **`docker build` can't fetch base images** → VM/container proxy propagation (Step 2G)
 - **`docker pull` works but `docker build` still dies fetching base-image tokens (TLS/i-o timeout) on a WSL2 + Docker Desktop host, or every runbook proxy port on a Windows+v2rayN host silently died after a v2rayN upgrade** → buildkit direct-dials past the DD proxy override / v2rayN ≥7.17 LAN-port split (references/windows_host_tun_wsl_cascade.md §2026-08-23)
+- **Containers reach public IPs (`1.1.1.1`) while host `curl` reaches LAN/WSL targets (`192.168.0.x`, `172.28.x`), yet containers time out on those LAN/WSL targets and get `Connection refused` from the gateway IP (e.g. `192.168.0.1:80`)** → Docker bridge IPAM subnet collision hijacking LAN/WSL routes inside the Docker VM (Step 2G-5)
 - **`git clone` fails with `Connection closed by 198.18.x.x`** → two different mechanisms produce this; Step 2H separates them
 - **`gh api` / GitHub Actions reads fail with EOF or reset, or a proxy-generated 403 while ordinary HTTPS works** → first consult `~/.claude/references/site-access-matrix.md`; `gh` does not inherit the system proxy, so use its recorded explicit proxy and bounded retry. Treat remote Actions `pending/queued` as remote queue state, not proof of a local tunnel failure. A GitHub-origin `403`/`429` is separate: inspect rate-limit headers, error text, authentication and permissions before retrying or changing network path.
 - **Every domestic/DIRECT-rule site fails at once (TLS `unexpected EOF` mid-handshake, proxy-port CONNECT returns 503, Node CLIs report `UNKNOWN_CERTIFICATE_VERIFICATION_ERROR`) while proxied overseas sites keep working** → TUN DIRECT split-brain (Step 2J)
@@ -147,6 +148,7 @@ before changing the guest, then retest the original failed step.
 - If host `curl https://...` works but `docker pull` times out → Layer 5 (VM proxy propagation).
 - If `docker pull` works but `docker build` `RUN apk add` fails instantly with `Connection refused` → OrbStack transparent proxy broken by TUN (Step 2G-1).
 - If container healthcheck shows `(unhealthy)` but app works → lowercase `http_proxy` leaked into container (Step 2G-4).
+- If containers reach public IPs while host reaches LAN/WSL targets, yet containers get `Connection refused` on the LAN gateway IP (e.g. `192.168.0.1:80`) and time out on other LAN/WSL hosts → a Docker bridge subnet overlaps the LAN or WSL2 vSwitch (Step 2G-5); restarting Docker Desktop preserves the colliding bridge and does not fix it.
 - If DNS resolves to `198.18.x.x` virtual IPs → a TUN is active, which is **not** by itself a diagnosis: under TUN every hostname resolves this way, on success as well as failure. Go to Step 2H to find out which mechanism you have.
 - If fake-IP connections fail but a fresh-IP `curl --resolve` succeeds, hostname-dependent resolution/forwarding is a suspect, not a proven cause. Use Step 2J for the multi-domain DIRECT failure pattern; for one recently moved domain, use [single-host DNS migration](references/single-host-dns-migration.md).
 - If `nc -z` succeeds on port 22 but SSH gets no banner (`kex_exchange_identification`) → Tailscale SSH proxy intercept (Step 5A). Confirm with `tcpdump -i any port 22` on the remote — 0 packets means Tailscale intercepts above the kernel.
@@ -750,6 +752,45 @@ docker inspect --format '{{json .Config.Env}}' "$CONTAINER" | python3 -c 'import
 
 Pull/build tests above apply only when those operations are failing; they do not
 verify an internal RPC route and are not prerequisites for its repair.
+
+#### 2G-5: Docker bridge IPAM subnet collision hijacks LAN or WSL2 routes
+
+**Symptom**: Host (or WSL) `curl` reaches LAN or WSL2 targets (`HTTP 200`), and containers reach public IPs (`1.1.1.1`), yet containers — including `docker run --network host` on Docker Desktop — time out reaching those LAN/WSL targets and get `Connection refused` from the LAN gateway IP (e.g. `192.168.0.1:80`).
+
+**Why this looks like a proxy bug (and why restarting Docker Desktop wastes an outage)**: Because public egress works while RFC 1918 targets fail, it mimics a wedged VpnKit transparent proxy. Do **not** restart Docker Desktop before checking the Docker VM route table: a restart brings the same colliding bridge networks right back up while interrupting every running container.
+
+**Root cause**: Accumulated or orphaned bridge networks exhaust Docker's default `172.17–31.0.0/16` IPAM pools and spill into `192.168.0.0/20` (assigning `192.168.0.1` to an empty local bridge — which immediately answers TCP 80 with `Connection refused` while blackholing every other `192.168.0.x` host) or directly overlap the host's WSL2 Hyper-V vSwitch subnet (e.g. `172.28.0.0/16`).
+
+**Diagnose (read-only)**:
+
+```bash
+# Inspect routes inside the Docker VM network namespace
+docker run --rm --network host --entrypoint sh alpine -c "ip route"
+# Look for a local bridge (br-*) claiming your LAN subnet (e.g. 192.168.0.0/20)
+# or WSL2 vSwitch subnet (e.g. 172.28.0.0/16).
+
+docker network ls
+docker network inspect <bridge-id> \
+  --format 'Name={{.Name}} Subnet={{json .IPAM.Config}} Containers={{len .Containers}}'
+```
+
+**Zero-downtime fix**:
+
+1. **Empty orphan colliding bridge (`Containers=0`)**: re-verify `len .Containers == 0` and run `docker network rm <network>`. LAN routing from all running containers recovers immediately with zero restarts.
+2. **Active colliding bridge on an idle single container**: confirm the container's workload is idle, attach a temporary non-overlapping bridge (`docker network create --subnet 10.239.253.0/24 ...`), disconnect and remove the colliding bridge, recreate the original named network with an explicit non-overlapping `--subnet` (e.g. `10.239.254.0/24`) and its original labels, reconnect the container with its original aliases, then disconnect and remove the temporary bridge.
+3. **Prevent future collisions**: configure `default-address-pools` in Docker `daemon.json` outside your LAN and WSL2 subnets (effective for newly created networks after the next planned Docker daemon restart):
+
+```json
+{
+  "default-address-pools": [
+    { "base": "10.240.0.0/16", "size": 24 }
+  ]
+}
+```
+
+4. **Single-file bind-mount caveat**: if you also update a single-file bind-mounted scrape or proxy config (e.g. host file mounted to `/etc/vmagent/scrape.json`), back up the original first and write **in-place** to preserve the inode; `mv` / `os.replace` swaps the inode and leaves the running container reading the stale config across hot reloads (`/-/reload`).
+
+**Verify**: Probe the original LAN/WSL endpoints from the affected container's network namespace (`HTTP 200`), then read back the consuming service's own target/health endpoint (e.g. `/api/v1/targets`) to confirm every recovered target reports `up`.
 
 ### Step 2H: SSH/Git Failing Through a TUN (`Connection closed by 198.18.x.x`)
 
