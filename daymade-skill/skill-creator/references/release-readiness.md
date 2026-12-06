@@ -272,7 +272,9 @@ python3 <skill-creator-path>/scripts/release_readiness.py review-template \
   --output <new-private-review-path>
 ```
 
-Repeat `--skill-path` for each review-required root. The standard procedure passes
+Repeat `--skill-path` for each review-required root; each value is repository-relative
+(e.g. `ghostty-use`), never absolute — an absolute path fails `attest` with
+`unsafe repository-relative path` even though the review evidence itself is fine. The standard procedure passes
 `--rebind-dependency daymade-skill/skill-creator/scripts/packaging_policy.py` to declare
 zero additional repository dependencies beyond the packaging-policy owner that the
 distribution already binds. When actual additional dependencies exist, repeat

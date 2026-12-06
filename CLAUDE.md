@@ -1287,6 +1287,13 @@ Diagnose CI version comparisons through the
 branch merge admission or snapshot/tag publication, follow
 [release readiness](daymade-skill/skill-creator/references/release-readiness.md).
 
+First-ship quick reference (all enforced mechanically, in this order): `main` is a
+read-only runtime mirror — commit on a feature branch and land via PR; a content
+change needs a `marketplace.json` version bump plus a `CHANGELOG.md` entry naming
+the plugin and both versions (the guard prints the exact required format); `push`
+needs a release receipt for the exact head from `release_readiness.py attest`,
+whose `--skill-path` values are repository-relative.
+
 ## Available Skills
 
 Current plugin names, versions, sources, and suite membership are defined only

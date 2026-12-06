@@ -16,6 +16,23 @@ The same applies to rebased branches: rebasing rewrites shas, so the pre-rebase 
 
 The only trustworthy question is: **is the branch's content already contained in the base?**
 
+## Squash containment after the branch ref is deleted
+
+The trial-merge recipe needs the branch ref. Once `--delete-branch` removed it, two
+surviving SHAs still prove containment: the PR head SHA (PR page, `gh pr view --json headRefOid`,
+or the reflog) and the squash commit on main. GitHub builds the squash commit from the PR
+head's tree, so when the base tip at merge time equals the head's parent, the two trees are
+identical:
+
+```bash
+git rev-parse <pr-head-sha>^{tree} <squash-sha>^{tree}   # equal trees ⇒ content identical
+```
+
+Equal tree hashes are a stronger equality than file-by-file comparison: one hash covers the
+whole tree including modes and deletions. If the trees differ, the base moved between review
+and merge — run the trial merge against the squash commit's parent with the raw PR head SHA;
+`git merge-tree` accepts SHAs without refs.
+
 ## The sound content check (a trial merge, not a heuristic)
 
 `scripts/git_verify_branch_merged.sh <branch> [base]` answers that question with Git's own merge
