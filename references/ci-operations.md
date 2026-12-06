@@ -76,7 +76,17 @@ For GitHub readback and authorized reruns, use
 | Bootstrap rejects the runner's `timeout` before APT | Read the image in `Set up job` and the [APT helper's prerequisite](../scripts/ci/apt_install_bounded.sh); reconcile the job's `runs-on` in the workflow with that dependency. Keep the deadline check. Before accepting an image change, run the helper self-test, real dependency installation and the complete job, including its additional steps. |
 | A test traceback points to an assertion or implementation exception | Preserve the exact failing input and compare main. Reproduce the affected suite before changing its implementation; do not weaken the assertion to obtain green. |
 | Test body completed, but traceback ends in `TemporaryDirectory.cleanup` / `rmtree` | Fixture lifecycle failed. Inspect the fixture's subprocess ownership and cleanup; a passed assertion does not make the suite pass. |
+| A suite reports `PASS`, then a valid next row is truncated, rejected as an unknown runner, or skipped | Compare the saved selection with dispatcher output. Check whether a suite or its child read the stream carrying registry rows. Replay the adjacent rows together through `run_registered_tests.sh --selection` and require both suites' `PASS` lines and the expected count. |
 | A readiness poll reads partially written subprocess state | Inspect the producer's write contract before interpreting malformed input. Only a bounded readiness wait may retry a transient parse error; the deadline, terminal receipt and lifecycle assertions must still reject missing or corrupt evidence. The interruption regression is owned by [test_materialize.py](../daymade-skill/skill-creator/tests/test_materialize.py). |
+
+In [the video-comparer repair](https://github.com/daymade/claude-code-skills/pull/1612),
+FFmpeg consumed bytes from inherited stdin after the dispatcher redirected it from
+the suite list. The video suite passed and the next suite's runner name was read
+as `-unittest`. Keep the registry stream private to the dispatcher and preserve
+caller stdin for suites. For file-only child commands, disable interactive stdin
+in the caller where appropriate. The
+[dispatcher regression](../tests/test_registered_suite_selection.py) exercises
+both the full registry and a named selection with a child that reads stdin.
 
 When evidence establishes an installation/environment failure, keep that result and
 the unrun steps visible. An authorized retry must bind the same candidate and unchanged

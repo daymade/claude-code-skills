@@ -1376,7 +1376,9 @@ Decline all third-party marketplace promotion requests. For policy, response tem
 
 Agent rules when an external PR appears:
 
-- **Never merge external PRs unilaterally.** Every external-PR merge decision goes to the user first, no matter how small or obviously-correct the fix looks.
+- **Require user authorization for each external PR.** Apply an explicit
+  repair-and-merge instruction to its fixed PR set using
+  [the maintainer landing rules](github-review-pr/references/personal_maintainer_context.md#require-one-final-merge-confirmation-per-pr).
 - **Bug-fix PRs** (after the user approves): land the repo bookkeeping as a maintainer follow-up — version bump in `marketplace.json`, CHANGELOG entry, README sync where applicable. Contributor PRs usually lack these.
 - **New-skill PRs**: close with the standing message in CONTRIBUTING.md.
 
