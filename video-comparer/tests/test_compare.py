@@ -43,10 +43,11 @@ class QualityMetricsParsingTests(unittest.TestCase):
         completed = subprocess.CompletedProcess(
             args=["ffmpeg"], returncode=0, stdout=FFMPEG_STDOUT, stderr=FFMPEG_STDERR
         )
-        with mock.patch.object(compare.subprocess, "run", return_value=completed):
+        with mock.patch.object(compare.subprocess, "run", return_value=completed) as run:
             metrics = compare.calculate_quality_metrics(Path("a.mp4"), Path("b.mp4"))
 
         self.assertEqual(metrics, {"psnr": 35.99, "ssim": 0.9732})
+        self.assertEqual(run.call_args.kwargs.get("stdin"), subprocess.DEVNULL)
 
     def test_zero_psnr_and_negative_ssim_are_valid(self):
         stderr = FFMPEG_STDERR.replace("average:35.992749", "average:0.000000").replace(
@@ -92,12 +93,12 @@ class QualityMetricsWithFfmpegTests(unittest.TestCase):
                 ["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi",
                  "-i", "testsrc=size=160x120:rate=5:duration=1",
                  "-pix_fmt", "yuv420p", str(original)],
-                check=True, capture_output=True, timeout=60,
+                stdin=subprocess.DEVNULL, check=True, capture_output=True, timeout=60,
             )
             subprocess.run(
                 ["ffmpeg", "-y", "-loglevel", "error", "-i", str(original),
                  "-vf", "boxblur=2:1", "-pix_fmt", "yuv420p", str(degraded)],
-                check=True, capture_output=True, timeout=60,
+                stdin=subprocess.DEVNULL, check=True, capture_output=True, timeout=60,
             )
 
             metrics = compare.calculate_quality_metrics(original, degraded)

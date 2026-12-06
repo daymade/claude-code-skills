@@ -110,6 +110,7 @@ def check_ffmpeg_installed() -> None:
         try:
             subprocess.run(
                 [tool, '-version'],
+                stdin=subprocess.DEVNULL,
                 capture_output=True,
                 timeout=5,
                 check=True
@@ -152,6 +153,7 @@ def run_ffmpeg_command(
     try:
         result = subprocess.run(
             args,
+            stdin=subprocess.DEVNULL,
             capture_output=True,
             timeout=timeout,
             check=True,
