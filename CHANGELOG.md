@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **report-with-html** (`report-with-html` v1.7.7 → v1.7.8). Treat per-item thumbnail/cover walls as data encodings rather than decoration (prohibiting repeated or cross-category placeholder pools in favor of verified entity-scoped assets or neutral missing-asset tiles), and require 2–4 lightweight concept mockups before coding novel visual layouts while locking approved layout/styling during follow-up data fixes.
+- **data-visualization-discipline** (`data-visualization-discipline` v1.1.10 → v1.1.11). Extend Stage 2 data validation to require strict multi-entity isolation for both distributions and visual asset pools and to prohibit inferring classifications from indirect proxy metrics when ground-truth records or media exist (wired into Stage 2 handoff check #5), and extend Stage 4 encoding discipline to treat thumbnail/cover walls as category encodings free of cross-category or repeated placeholder contamination (wired into Stage 4 handoff check #2).
 - **frontend-visual-qa** (v1.22.22 → v1.22.23). Document SSR + production CSS visual-QA harness and lazy-image readiness scoping for heavy/external-volume workspaces, plus horizontal card-row baseline alignment, real-sprite legend preference, and incremental-patch duplicate-strip checks.
 - **git-safety-net** (v1.33.12 → v1.33.13). Clarify `git_prepare_sparse_worktree.py init --path` relative-path syntax vs `git sparse-checkout add /<root>` (with zsh `xargs`/`--stdin`) and post-commit `verify --base <HEAD>` usage.
 - **github-review-pr** (v1.4.11 → v1.4.12). Route repair, closure, approval, and merge through their operation-specific checks.
