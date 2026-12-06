@@ -103,12 +103,20 @@ log show --predicate 'process == "launchd"' --last 15m | grep <label>
 
 | Key | Use |
 |---|---|
-| `Nice` (1-20) | Lower CPU priority; watchdogs should yield to interactive work |
-| `LowPriorityIO: true` | Lower I/O priority for background scans |
-| `ProcessType: Background` | Hint the scheduler this is non-interactive |
+| `Nice` (1-20) | Lower CPU priority for truly deferrable scans; avoid on monitors or deadline-bound jobs (high `Nice` delays startup under host load) |
+| `LowPriorityIO: true` | Lower I/O priority for background scans; omit on central monitors, alert watchers, and interactive workbenches |
+| `ProcessType` | Choose by responsiveness need: `Interactive` for local UI/workbench servers; `Standard` for central monitors, alert watchers, and core ops jobs; `Background` only for deferrable low-priority work (under heavy host load, `Background` + `LowPriorityIO` starves startup and triggers spurious timeouts) |
 | `EnvironmentVariables` | Explicit env; launchd jobs do NOT inherit the user's shell env (a watchdog that reads proxy vars from ~/.zprofile works interactively and fails under launchd) |
 | `WorkingDirectory` | Pin cwd if the script uses relative paths |
 | `UserName`/`GroupName` | (LaunchDaemon only) run as a non-root user |
+
+### Headless Mac domains (`Bootstrap failed: 125`)
+
+On a remote headless Mac without an active graphical console login, `launchctl bootstrap gui/<uid>` exits with `125: Domain does not support specified action`. Inspect the active domain first (`launchctl print user/<uid>/<label>`); when no `gui/<uid>` domain exists, load into `user/<uid>` (or `launchctl load -w <plist>` where supported by the host), then verify the job's real listener or output rather than treating exit status alone as proof.
+
+### Dedicated SSH port-forwarding LaunchAgents
+
+Always pass `-o ControlMaster=no -o ControlPath=none` in `ProgramArguments` for a LaunchAgent that owns an `-L` port forward. Without it, the launched `ssh` process can attach its forward to an existing shared SSH ControlMaster socket and exit `0`, stripping PID ownership from launchd. To reclaim a misattached forward without terminating the shared ControlMaster or other sessions riding it, cancel only that forward (`ssh -S <control-socket> -O cancel -L <bind:port:host:port> <target>`), then reload the hardened plist and verify listener PID ownership.
 
 ## TCC / permissions under launchd
 
