@@ -32,8 +32,6 @@ comment or local agent review is not itself a GitHub approval.
 
 In the personal-maintainer profile, apply the
 [landing authority rules](personal_maintainer_context.md#resolve-landing-authority).
-Distinguish final confirmation for one reviewed snapshot from an explicit instruction
-to repair and merge a fixed set of PRs during this task.
 
 Before every public-repository push or merge, query and report the base and head
 repositories' visibility, star count, fork count, and authenticated permissions.
@@ -41,8 +39,7 @@ Never infer visibility or ownership from a URL or account name.
 
 ## Revalidate Before Every Write
 
-Re-query the REST PR object, live base branch, required checks, and repository merge
-settings. Require:
+Re-query the REST PR object and live base branch. Require:
 
 - The PR remains open and targets the expected base repository and branch.
 - The live head equals the reviewed or expected head SHA.
@@ -50,10 +47,11 @@ settings. Require:
   has been rerun against the new base.
 - The authorized actor has the required permission.
 
-Before approving or merging, require zero unresolved `P0` or `P1`
-PR-owned/shared findings on the reviewed candidate. For an authorized repair
-push, validate the proposed repair and its push prerequisites. For an authorized
-closure, verify the policy or supersession basis and the target snapshot.
+Before approving or merging, re-read required checks and repository merge settings.
+Require zero unresolved `P0` or `P1` PR-owned/shared findings on the reviewed candidate.
+Use the [repair push prerequisites](#establish-push-authority) for a repair, and
+the [decline](#close-a-declined-pr-safely) or [supersession](#close-a-superseded-pr-safely)
+procedure for a closure.
 
 Stop on mismatch. Never silently apply an old approval, fix, or merge decision to a
 new head.

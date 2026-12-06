@@ -538,13 +538,8 @@ For endpoint throttling or exhausted quota, follow its
 Process exit alone does not establish the measured result.
 
 A `tests/` directory under a Skill does **not** automatically run in CI.
-[The registry](scripts/ci/test-suites.txt) owns suite admission and membership;
-[the selector](scripts/ci/select_registered_suites.py) owns diff-based suite selection
-and on-demand tool flags;
-[the dispatcher](scripts/ci/run_registered_tests.sh) owns their execution commands.
-[The workflow](.github/workflows/ci.yml) owns job environments, dependency installation,
-timeouts and additional test steps. For required-check readback, bootstrap mismatches, installation stalls,
-test failures and temporary-Git cleanup, follow [CI operations](references/ci-operations.md).
+Use [CI operations](references/ci-operations.md) for suite admission sources,
+required-check readback, runner setup, test failures and temporary-Git cleanup.
 
 For CI demand, notification overload, exhausted allowance, PR-to-merge validation
 reuse or overlapping PR checks,
@@ -1044,9 +1039,8 @@ For branch or ref retirement, follow
 For unmerged historical branches or dirty worktrees, require per-item disposition under
 [Mode E](git-safety-net/SKILL.md#mode-e--retire-worktrees-stashes-and-branches-safely)
 instead of packing unresolved work into a catch-all offline backup.
-When evidence or source identity drifts before an authorized recovery-artifact deletion, enter
-[Evidence rebind before apply](git-safety-net/SKILL.md#evidence-rebind-before-apply--rebuild-every-derived-binding-after-drift);
-that section owns the complete rebind, preflight and fresh-review sequence.
+Follow its **Evidence rebind before apply** procedure if evidence or source identity
+drifts before an authorized recovery-artifact deletion.
 For live or scheduled runtime WIP, follow
 [staged runtime WIP landing](git-safety-net/references/merge_verification.md#production-runtime-wip--land-in-batches-before-touching-the-runtime-original);
 for offsite backup claims, follow
@@ -1372,15 +1366,11 @@ Decline all third-party marketplace promotion requests. For policy, response tem
 
 ## External Contributor PRs (Curation Policy)
 
-**Policy SSOT: [CONTRIBUTING.md](./CONTRIBUTING.md)** — this is a curated marketplace of our own skills; bug fixes are welcome, new-skill PRs are not accepted.
-
-Agent rules when an external PR appears:
-
-- **Require user authorization for each external PR.** Apply an explicit
-  repair-and-merge instruction to its fixed PR set using
-  [the maintainer landing rules](github-review-pr/references/personal_maintainer_context.md#resolve-landing-authority).
-- **Bug-fix PRs** (after the user approves): land the repo bookkeeping as a maintainer follow-up — version bump in `marketplace.json`, CHANGELOG entry, README sync where applicable. Contributor PRs usually lack these.
-- **New-skill PRs**: close with the standing message in CONTRIBUTING.md.
+Use [CONTRIBUTING.md](./CONTRIBUTING.md) for contribution eligibility and
+maintainer bookkeeping. Require user authorization for each external PR write
+and follow [the operation-specific gates](github-review-pr/references/remediation_and_landing.md#interpret-authorization-narrowly).
+In personal-maintainer mode, apply
+[the landing authority rules](github-review-pr/references/personal_maintainer_context.md#resolve-landing-authority).
 
 ## Best Practices Reference
 

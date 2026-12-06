@@ -25,7 +25,7 @@ Welcome. To submit a fix:
 Notes:
 
 - **Keep the fix minimal and scoped to the bug.** Drive-by refactors, reformatting, or unrelated "improvements" will be asked to be split into separate PRs.
-- **Don't worry about version numbers, CHANGELOG, or README bookkeeping** — the maintainer handles those in a follow-up commit (repo rules require a `marketplace.json` version bump for every skill-file change, and contributor PRs almost never include it).
+- **Leave release bookkeeping to the maintainer.** The maintainer handles version numbers, changelog entries, and any affected README entries. The PR must satisfy the release checks before it merges.
 
 ## What We Don't Accept
 
@@ -38,7 +38,7 @@ If you've built a skill worth sharing:
 - **Publish it as your own marketplace.** The format is open — anyone can add your repo with `claude plugin marketplace add <your-repo>` exactly the way this one is added. Our [marketplace-dev](https://github.com/daymade/claude-code-skills/tree/main/daymade-claude-code/marketplace-dev) skill automates the marketplace.json generation, validation, and packaging if you want it.
 - **Think it belongs here specifically?** Open an issue describing what it does and why. If we're convinced, we'll **re-author it ourselves** under our conventions rather than merge your PR.
 
-New-skill PRs are closed with this standing message:
+Use this standing message when posting a new-skill PR closure explanation:
 
 > Thanks for taking the time to build this! This repository is a curated marketplace of our own skills — we only accept bug fixes to existing skills, not new-skill PRs. You're very welcome to publish it as your own marketplace.
 
