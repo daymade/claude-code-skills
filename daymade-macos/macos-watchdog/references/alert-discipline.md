@@ -137,6 +137,14 @@ or host-permission gap and its next action. Preserve the original job's state an
 notification deduplication; this diagnosis does not authorize re-running its
 business action or changing delivery channels.
 
+### Append-only log readers and non-zero degraded exits
+
+Three observer patterns generate recurring false critical pages even when cooldown and deduplication are in place:
+
+- **Scope append-only log parsing to the latest run block.** Never test for historical failure tokens (e.g. a past timeout or broken-runtime abort) across the entire tail of an append-only `StandardErrorPath` or daily log; one earlier incident will permanently mask subsequent healthy or partially degraded runs. Split from the latest run header first, and still fail closed to `fault` if any crash or timeout signature appears *after* the expected degraded marker in that latest block.
+- **Extract timeout and host-pressure signals before truncating summaries.** When formatting failure snippets to a display length cap (e.g. 160 characters), detect timeout signatures and pressure-correlation flags on the full untruncated error text first — long command arguments otherwise push `timed out after Ns` past the cap and hide load-storm correlation.
+- **Model expected non-zero degraded exits explicitly.** When a periodic job exits non-zero (e.g. `rc=1`) during an intentional quiet/cooldown deferral because it also reports a known degraded sub-state (such as pending acknowledgements or quarantined backlog), returning `"healthy"` from the evidence reader causes an outer non-zero exit guard to reject the explanation and escalate it to a false critical fault. Classify that combination explicitly as `degraded`, subject to freshness bounds and a trailing-crash check.
+
 ## Anti-patterns
 
 - **Notify on every cycle** — the "all failed" message re-sent every interval. This is the single most common way a watchdog burns its channel.
