@@ -14,7 +14,7 @@ core workflow; change only the ownership and landing decision.
 - [Decide Ownership Before Severity](#decide-ownership-before-severity)
 - [Reduce Contributor Maintenance Tax](#reduce-contributor-maintenance-tax)
 - [Allow Land-Then-Fix Only Under All Gates](#allow-land-then-fix-only-under-all-gates)
-- [Require One Final Merge Confirmation Per PR](#require-one-final-merge-confirmation-per-pr)
+- [Resolve Landing Authority](#resolve-landing-authority)
 - [Block Unsafe Changes Before Landing](#block-unsafe-changes-before-landing)
 - [Correct Drifted Review Narratives](#correct-drifted-review-narratives)
 - [Present the Maintainer Decision First](#present-the-maintainer-decision-first)
@@ -176,11 +176,14 @@ to mutate GitHub. Treat a later explicit instruction to execute the named merge-
 plan as authorization for those named actions only; keep comments, admin bypass,
 auto-merge, branch deletion, and unrelated cleanup out of scope.
 
-## Require One Final Merge Confirmation Per PR
+<a id="require-one-final-merge-confirmation-per-pr"></a>
 
-Never merge directly from a queue result or a general statement of intent. After every
-repair and fresh re-review, present one PR's URL/number, live head SHA, reviewed current
-base SHA, checks, merge strategy, and any residual base race.
+## Resolve Landing Authority
+
+For snapshot confirmation, present one PR's URL/number, live head SHA, reviewed
+current base SHA, checks, merge strategy, and any residual base race after repair
+and fresh review. A review queue or general statement of intent carries no landing
+authority.
 
 Treat a direct affirmative reply to that single-PR confirmation card—such as
 "continue", "confirm", "merge", "go ahead", "继续", "确认", "合并", or
@@ -192,18 +195,33 @@ Do not invalidate confirmation merely because GitHub refreshed an equivalent pas
 result. Do not demand a magic phrase or make the maintainer repeat an unambiguous PR
 number.
 
-A repair changes the head and therefore expires any merge confirmation bound to the
-old head. A base move invalidates the reviewed integration. Re-review first, then ask
-again. Under this profile, a blanket instruction such as "merge all ready PRs" is not
-per-PR confirmation; surface the next ready PR and obtain confirmation one at a time.
+For snapshot confirmation, a changed head or base requires fresh review and a new
+confirmation. For a blanket instruction such as "merge all ready PRs," surface the
+next ready PR and obtain confirmation one at a time.
 Never carry a contextual confirmation to the next PR or treat it as authorization for
 comments, branch updates, repair pushes, auto-merge, admin bypass, or branch deletion.
-When multiple PRs or external actions are pending, ask which one; a request to inspect
-further is not confirmation.
+When the target of a short confirmation is ambiguous, ask which PR or action it
+covers.
 
-This rule narrows merge authority only. Commenting, submitting a formal review,
-updating a branch, or pushing repair commits still require their own exact
-authorizations under the core workflow.
+Apply a current, explicit repair-and-merge instruction without a second
+confirmation when the maintainer identifies a fixed PR set, directly or by
+unambiguous reference to the preceding review, and authorizes the maintainer to
+repair and merge the eligible PRs in that set. Apply the stated value criterion
+to each PR. Before each landing, review the actual repair against live base,
+require passing checks and use the normal merge guard. Bounded repairs made under
+that instruction and base advances from verified earlier merges in the set require
+fresh integration evidence. The original instruction continues to cover them.
+
+For example, after discussing a fixed set, "Close A. Repair and merge the other
+PRs in this set if they add value. Handle the fixes ourselves" authorizes closing
+A and repairing and merging eligible PRs from that same set. If a contributor
+updates a head, the base advances outside the verified landings, or a repair needs
+a new product decision or material change of scope, pause the affected landing,
+re-review, and obtain fresh authorization. Apply ordinary snapshot confirmation
+to targets outside the instruction when the user separately requests landing.
+
+Keep comments, formal reviews, auto-merge, bypasses, and branch deletion tied to
+their own authorization under the core workflow.
 
 ## Block Unsafe Changes Before Landing
 

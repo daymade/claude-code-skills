@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **github-review-pr** (v1.4.10 → v1.4.11). Carry explicit repair-and-merge authorization through bounded maintainer repairs to an identified PR set, with fresh integration checks before each landing.
+- **Repository CI**. Isolate the suite registry from child-process stdin so every selected suite runs.
 - **video-comparer** (v1.0.0 → v1.0.1). Report FFmpeg PSNR and SSIM summaries, including valid zero and negative results, and support current FFmpeg frame extraction.
 - **douban-skill** (v1.1.0 → v1.1.1). Traverse all collection offset windows, retain URL-only subjects, and preserve prior CSVs when fetching fails.
 - **read-claude-code-history**, **read-codex-history** (`daymade-claude-code` v5.3.44 → v5.3.45). Read UTF-8 session files in `stats` regardless of the system locale.

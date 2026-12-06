@@ -37,7 +37,8 @@ fi
 total=0
 failed=0
 
-while read -r runner target _rest; do
+# Keep the suite list on a private descriptor and leave caller stdin to suites.
+while read -r runner target _rest <&3; do
   case "${runner:-}" in ''|'#'*) continue ;; esac
 
   total=$((total + 1))
@@ -73,14 +74,14 @@ while read -r runner target _rest; do
       ;;
   esac
 
-  if "${command[@]}"; then
+  if "${command[@]}" 3<&-; then
     echo "PASS: $target"
   else
     echo "FAIL: $target"
     failed=$((failed + 1))
   fi
   echo
-done < "$REGISTRY"
+done 3< "$REGISTRY"
 
 if [ "$total" -eq 0 ]; then
   echo "FAIL: the registry declares no suites — CI would report success without testing anything"

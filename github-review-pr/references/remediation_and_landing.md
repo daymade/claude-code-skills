@@ -30,10 +30,10 @@ Match any bypass grant to this PR, actor and action before using it. Otherwise
 satisfy the required reviews through the authorized review workflow; a normal
 comment or local agent review is not itself a GitHub approval.
 
-The personal-maintainer profile narrows this rule. When a repair changes the head,
-merge authorization bound to the old head expires; finish the repair, re-review, and
-obtain a fresh per-PR confirmation under the personal-context rules. Never carry a
-queue-wide or blanket merge instruction across multiple PRs under that profile.
+In the personal-maintainer profile, apply the
+[landing authority rules](personal_maintainer_context.md#resolve-landing-authority).
+Distinguish final confirmation for one reviewed snapshot from an explicit instruction
+to repair and merge a fixed set of PRs during this task.
 
 Before every public-repository push or merge, query and report the base and head
 repositories' visibility, star count, fork count, and authenticated permissions.
@@ -49,7 +49,11 @@ settings. Require:
 - The live base equals the SHA used for the latest three-way analysis, or the review
   has been rerun against the new base.
 - The authorized actor has the required permission.
-- No unresolved `P0` or `P1` PR-owned/shared finding remains.
+
+Before approving or merging, require zero unresolved `P0` or `P1`
+PR-owned/shared findings on the reviewed candidate. For an authorized repair
+push, validate the proposed repair and its push prerequisites. For an authorized
+closure, verify the policy or supersession basis and the target snapshot.
 
 Stop on mismatch. Never silently apply an old approval, fix, or merge decision to a
 new head.
@@ -267,27 +271,22 @@ contains its complete intended behavior.
 
 ## Land the PR
 
-### Obtain the personal per-PR confirmation
+<a id="obtain-the-personal-per-pr-confirmation"></a>
 
-When personal-maintainer policy is active, present the final reviewed PR number/URL,
-live head SHA, current-base SHA, checks, strategy, and residual race, then wait for an
-unambiguous confirmation for that single surfaced PR under the personal-context rule.
-Do not require the maintainer to repeat the number. Do not merge from an all-open
-review table, from "merge all ready PRs", or from a confirmation tied to an earlier
-head/base.
+### Resolve personal-maintainer landing authority
 
-If repair, contributor work, branch update, or base movement changes an OID, re-review
-and obtain a new confirmation. After the reply, refresh the live PR state, head, base,
-checks, and three-way result. When the exact reviewed OIDs and tree are unchanged,
-reuse tests and scans only when their dependencies, configuration, toolchain, and
-material environment inputs are also unchanged; do not repeat a full validation run
-solely because the maintainer answered with a short contextual confirmation.
+When personal-maintainer policy is active, use its
+[final confirmation and explicit repair-and-merge criteria](personal_maintainer_context.md#resolve-landing-authority)
+to resolve authority for this PR. Before the merge, refresh the live PR state,
+head, base, checks, and three-way result. When the exact reviewed OIDs and tree
+are unchanged, reuse tests and scans whose dependencies, configuration,
+toolchain, and material environment inputs also match.
 
 ### Advance a sequential landing queue
 
 Process a ready queue one PR at a time. Every completed landing changes the live base
-and invalidates every later PR's prior integration verdict and confirmation, even when
-that later head is unchanged. Before surfacing the next PR:
+and invalidates each later PR's prior integration verdict and any confirmation
+bound to that snapshot, even when the later head is unchanged. Before the next PR:
 
 1. Resolve its live head and the new live base, then recompute the three-way result and
    current-base landing diff.
@@ -303,7 +302,7 @@ that later head is unchanged. Before surfacing the next PR:
 4. Stop for new authorization when repair was not covered. Stop for contributor input
    when the conflict requires product, architecture, provenance, or behavioral intent.
 
-Never land the next PR from its earlier queue row or confirmation.
+Use the refreshed verdict for the next PR and check its own landing authority.
 
 ### Pass the final race gate
 

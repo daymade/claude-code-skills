@@ -134,8 +134,9 @@ before reporting its final row. Preserve newest-to-oldest order in both progress
 updates and the final queue.
 
 In personal-maintainer mode, follow the history, curation, contributor-credit, and
-per-PR confirmation rules in the personal context. The queue output is a decision
-ledger for the maintainer, not a license to bulk-close, bulk-repair, or bulk-merge.
+[landing authority rules](references/personal_maintainer_context.md#resolve-landing-authority).
+Require a maintainer instruction that covers each named PR before acting on a
+review queue.
 
 ## Review Workflow
 

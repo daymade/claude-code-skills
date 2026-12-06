@@ -1,6 +1,7 @@
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -235,6 +236,38 @@ class SelectionTests(unittest.TestCase):
                 (root / scope.REGISTRY).write_text(content)
                 with self.assertRaises(ValueError):
                     scope.select([], root)
+
+
+class DispatchTests(unittest.TestCase):
+    def test_suite_stdin_cannot_consume_the_next_registry_row(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            registry = root / scope.REGISTRY
+            registry.parent.mkdir(parents=True)
+            script = registry.with_name("run_registered_tests.sh")
+            shutil.copyfile(scope.ROOT / script.relative_to(root), script)
+            registry.write_text("python-unittest first\npython-unittest second\n")
+            selection = root / "selection.txt"
+            shutil.copyfile(registry, selection)
+            (root / "first").mkdir()
+            (root / "second").mkdir()
+            registry.with_name("run_unittest_parallel.py").write_text(
+                "import os, sys\n"
+                "if sys.argv[1] == 'first':\n"
+                "    print(f'child stdin: {os.read(0, 1)!r}')\n"
+            )
+
+            for args in ([], ["--selection", str(selection)]):
+                with self.subTest(args=args):
+                    result = subprocess.run(
+                        ["bash", str(script), *args], input="caller input\n",
+                        capture_output=True, text=True, timeout=10,
+                    )
+                    self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                    self.assertIn("child stdin: b'c'", result.stdout)
+                    self.assertIn("PASS: first", result.stdout)
+                    self.assertIn("PASS: second", result.stdout)
+                    self.assertIn("OK: 2 registered suite(s) passed", result.stdout)
 
 
 if __name__ == "__main__":
