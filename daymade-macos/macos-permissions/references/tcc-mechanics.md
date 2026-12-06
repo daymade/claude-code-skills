@@ -64,6 +64,26 @@ Every grant is a `(service, client)` pair. Service strings start with `kTCCServi
 macOS has never run before can be unblocked by a one-time Developer Tools grant (System Settings →
 Privacy & Security → Developer Tools), which is sometimes a cleaner fix than Full Disk Access.
 
+## Removable-volume denial fingerprint
+
+A removable-volume TCC wall reads differently from a per-file or per-app wall, and the
+fingerprint decides the fix before any System Settings click (2026-12-06, Ghostty/WD4T incident):
+
+- **Fingerprint**: path lookup still works (an explicit `stat` of a named path succeeds) while
+  readdir, write and even `xattr -l` all fail `Operation not permitted` — and **every external
+  volume denies at once** while the volume itself mounts clean (APFS, `noowners`, not read-only).
+  Rule out the host sandbox first by comparing sandboxed vs unsandboxed probes: identical EPERM
+  under both means system TCC, not the agent host's sandbox.
+- **Cheap attribution**: walk the ancestor chain with `ps -o pid=,ppid=,comm=` from `$$` up to
+  launchd — the GUI app at the top is the grant subject. Prefer this over TCC log queries:
+  `log show` with a TCC predicate can return zero hits without proving absence (instrument
+  limitation; the "0 hits" rule in SKILL.md applies).
+- **Fix**: System Settings → Privacy & Security → Files & Folders → <hosting app> → Removable
+  Volumes (or Full Disk Access). A stuck record resets by toggling off→on.
+- **Side effect at the grant-flip moment**: sessions racing the flip leave zero-byte residue
+  files in tool tmp dirs (e.g. git-lfs `tmp/`); safe to delete after confirming no git-lfs
+  process is in flight.
+
 ## Schema (stable core of the `access` table)
 
 ```sql

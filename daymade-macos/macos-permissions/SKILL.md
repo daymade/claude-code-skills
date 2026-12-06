@@ -45,6 +45,7 @@ Several common traps need different fixes:
 | **Grant doesn't survive** | Worked, then a binary/uv/CLI update → prompt returns | `references/uv-fda-trap.md` |
 | **Silent denial** | Feature "unavailable", no dialog, grant looks ON | `references/tcc-mechanics.md` § auth_value |
 | **Can't read TCC.db** | `Permission denied` reading the DB; need FDA to diagnose FDA | `references/tcc-mechanics.md` § SIP |
+| **Removable-volume wall** | CLI ops on every external volume fail `Operation not permitted` (path lookup works, readdir/write/xattr denied) | [Removable-volume denial fingerprint](references/tcc-mechanics.md#removable-volume-denial-fingerprint) |
 
 ## The attribution trap
 
@@ -87,6 +88,7 @@ before choosing a permission repair.
 | Dialog reappears after clicking Allow; or a LaunchAgent / `uv run` job prompts every few minutes | `references/uv-fda-trap.md` (identify the requester; follow the automated repair route before adding a grant) |
 | Need the full kTCCService catalog, schema, auth_value/auth_reason semantics, `tccutil` | `references/tcc-mechanics.md` |
 | Reading TCC.db gives "Permission denied" | `references/tcc-mechanics.md` § SIP and the FDA bootstrap |
+| All external volumes deny the terminal at once (stat OK, readdir/write/xattr all EPERM) | [Removable-volume denial fingerprint](references/tcc-mechanics.md#removable-volume-denial-fingerprint) — `ps` ancestry names the hosting app; grant it under Files & Folders → Removable Volumes (or FDA) |
 | A granted permission silently stopped working after an update, rebuild or signer change | [Signed-app replacement](references/tcc-mechanics.md#signed-app-replacement-with-an-enabled-but-ineffective-grant); distinguish a stale code requirement from a changed requester before repairing |
 | Grant won't stick for Automation / Apple Events | `references/tcc-mechanics.md` — BOTH controller AND target need the grant |
 
