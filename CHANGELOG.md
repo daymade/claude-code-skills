@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **frontend-visual-qa** (v1.22.22 → v1.22.23). Document SSR + production CSS visual-QA harness and lazy-image readiness scoping for heavy/external-volume workspaces, plus horizontal card-row baseline alignment, real-sprite legend preference, and incremental-patch duplicate-strip checks.
+- **git-safety-net** (v1.33.12 → v1.33.13). Clarify `git_prepare_sparse_worktree.py init --path` relative-path syntax vs `git sparse-checkout add /<root>` (with zsh `xargs`/`--stdin`) and post-commit `verify --base <HEAD>` usage.
 - **github-review-pr** (v1.4.11 → v1.4.12). Route repair, closure, approval, and merge through their operation-specific checks.
 - **github-review-pr** (v1.4.10 → v1.4.11). Carry explicit repair-and-merge authorization through bounded maintainer repairs to an identified PR set, with fresh integration checks before each landing.
 - **Repository CI**. Isolate the suite registry from child-process stdin so every selected suite runs.
