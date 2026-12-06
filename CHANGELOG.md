@@ -7,6 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **read-claude-code-history**, **read-codex-history** (`daymade-claude-code` v5.3.44 → v5.3.45). Read UTF-8 session files in `stats` regardless of the system locale.
 - **macos-cleaner** (`daymade-macos` v1.35.2 → v1.35.3). Honor explicitly requested whole-startup-disk audits even when the request names a suspected app.
 - **sol-orchestrator** (v1.0.2 → v1.0.3). Route repository installation guidance through the Skill's host check and bind first-time login to the worker's Codex configuration.
 - **sol-orchestrator** (v1.0.1 → v1.0.2). Reuse the worker's existing ChatGPT login, verify it with a real turn, and resolve the worker's executable and authentication configuration before OAuth recovery.
