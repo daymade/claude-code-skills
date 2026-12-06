@@ -179,8 +179,8 @@ multilingual `404.html` pages), read `innerText` rather than `textContent`:
 
 On large workspaces or external drives, launching an in-process dev server
 (`vite.createServer` with file watching) for headless component screenshots can
-stall during directory scanning before the first page load. Three small harness
-rules eliminate that failure class:
+stall during directory scanning before the first page load. Use these harness
+practices to eliminate that failure class:
 
 - **Prefer static SSR + compiled production CSS for pure layout/visual checks.**
   When the visual audit targets a React component or view whose compiled CSS is
@@ -192,12 +192,15 @@ rules eliminate that failure class:
   middleware HTML entry served through Vite + React Fast Refresh must pass
   through `server.transformIndexHtml(url, html)`; raw HTML responses trigger
   `@vitejs/plugin-react-swc can't detect preamble` and leave the root unmounted.
-- **Scope image-readiness waits to the visible region with a bounded fallback.**
+- **Scope image-readiness waits to the visible region with decode and a bounded fallback.**
   `Promise.all(Array.from(document.querySelectorAll('img'))...)` deadlocks on
   pages with offscreen `loading="lazy"` images that never start loading until
   scrolled into view. Query only the visible/audited container (for example,
-  above-the-fold landmarks) and attach a per-image timeout fallback so stalled
-  assets surface as `broken` metrics instead of hanging the capture script.
+  above-the-fold landmarks), await `img.decode().catch(() => {})` after `load`
+  so `decoding="async"` raster sprites finish painting before capture, and
+  attach a per-image timeout fallback so stalled assets are classified as
+  `still loading` rather than conflated with `broken` (`naturalWidth === 0` or
+  failed decode) or hanging the capture script.
 
 ## Fixed-Overlay Screenshot Collapse
 

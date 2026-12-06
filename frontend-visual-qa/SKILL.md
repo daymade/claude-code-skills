@@ -359,7 +359,7 @@ against failing and healthy cases. These supplement the existing necessity check
 not a style score.
 
 For multi-round visual polish, use the [double-blind critique and convergence stop gate](references/history-derived-checklist.md#double-blind-visual-critique-and-convergence-stop-gate)
-and the four [visual and responsive craft checks](references/history-derived-checklist.md#visual-and-responsive-craft-checks).
+and the [visual and responsive craft checks](references/history-derived-checklist.md#visual-and-responsive-craft-checks).
 
 Some defects produce no diagnostic anywhere: a global reset outranking a
 component's own styles, a library renaming its internal DOM classes so whole
@@ -764,8 +764,10 @@ check the available agent tools can perform.
 - references/markdown-reader-handoff.md — complete-figure comparison in the actual
   Markdown reader, dependency diagnosis and authorized readable-image repair.
 - references/auth-session-and-environment-traps.md — authenticated-SPA login and
-  post-login navigation driving traps plus environment hijack diagnostics
-  (proxy, CSP entry point, server-log triangulation).
+  post-login navigation driving traps, environment hijack diagnostics
+  (proxy, CSP entry point, server-log triangulation), and headless SSR/dev-server
+  capture-harness traps (file-watcher stalls, virtual HTML preambles, visible
+  image decode/readiness waits).
 - references/data_viz_tier_and_token_audit.md — conditional data-viz,
   reference-tier, token, and palette audit.
 - references/interaction-complexity-and-motion.md — UX complexity-elimination
