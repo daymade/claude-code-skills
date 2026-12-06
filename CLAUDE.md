@@ -264,6 +264,9 @@ as the route rather than a second copy of those procedures.
 For customer-approved report forms, follow
 [skill-creator's report-template contract](daymade-skill/skill-creator/references/authoring-and-reuse.md#show-the-result-not-just-the-work).
 
+For installing or verifying Sol Orchestrator, start at its
+[host check](sol-orchestrator/SKILL.md#check-the-host-first).
+
 For Codex login, account switching, credential recovery or session recovery after login changes,
 quota-query ownership or quota-driven continuation, enter
 [local-codex authentication](daymade-codex/local-codex/SKILL.md#authentication-chatgpt-oauth).

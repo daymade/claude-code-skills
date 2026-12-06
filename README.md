@@ -209,12 +209,7 @@ codex plugin add daymade-codex@daymade-skills
 
 These skills are bundle-only under `daymade-codex`.
 
-**Sol Orchestrator** for Claude Code:
-```bash
-claude plugin install sol-orchestrator@daymade-skills
-```
-
-Use the [Sol Orchestrator setup](./sol-orchestrator/SKILL.md#check-the-host-first) for WorkBuddy or Antigravity CLI. If Codex is your host, skip this Skill.
+[Sol Orchestrator setup](./sol-orchestrator/SKILL.md#check-the-host-first)
 
 **Claude Code Operations Suite** (shared namespace for Claude Code power-user workflows):
 ```bash
@@ -3832,20 +3827,12 @@ Use ai-quota-calibrator to calibrate my current Antigravity Gemini and Claude qu
 
 ### **sol-orchestrator** - Parallel Local Codex CLI Workers
 
-> **Install**: `claude plugin install sol-orchestrator@daymade-skills`
-
-Coordinate local Codex CLI workers from WorkBuddy, Claude Code, or Antigravity CLI
-through stdio MCP or the command line. Skip this Skill when working directly in
-Codex.
-
 **When to use:**
 - Split implementation and testing across workers with disjoint write scopes.
 - Verify Git changes independently and send review feedback into an existing Codex session.
 - Use local Codex workers from the Antigravity Swarm board.
 
-**Requirements**: Git, Python 3.10+, and Codex CLI with ChatGPT login on macOS or Linux.
-
-📚 **Documentation**: [Quick setup, MCP registration, and first worker](./sol-orchestrator/SKILL.md#quick-setup).
+[Sol Orchestrator setup](./sol-orchestrator/SKILL.md#check-the-host-first)
 
 ---
 
