@@ -141,10 +141,11 @@ terminal surfaces, with tab titles, `name override`, per-surface TTY/PID/cwd)
 through the Ghostty scripting dictionary when available; window/tab mapping
 then reads known in the report and manifest, unknown on fallback. If the user supplies a tab count, record it with `snapshot --expected-tabs <N>`;
 do not use matching session/TTY totals as proof of current-window coverage.
-Use the [per-surface identity check](references/session_liveness.md#resolve-artifacts-and-identity)
-for an unmatched TTY. It can belong to an ordinary terminal or to an unresolved
-or duplicate AI process. `sessions_without_tab` records session TTYs absent from
-the captured tree. An empty observation
+State the window/tab coverage boundary before the update. `unmapped_tab_ttys`
+are terminal surfaces with `session: null` in this join. Before treating one as
+an ordinary shell, use the [per-surface identity check](references/session_liveness.md#resolve-artifacts-and-identity).
+`sessions_without_tab` are session records without a match in the captured tree.
+An empty observation
 refuses to replace the previous backup. Non-AI commands and unresolved argv are
 evidence, not instructions to execute automatically.
 Use `restore --dry-run` to preview the reopen commands without GUI actions.

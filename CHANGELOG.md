@@ -7,6 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **ghostty-use** (`ghostty-use` v1.20.3 → v1.20.4). Clarify `unmapped_tab_ttys` / `sessions_without_tab` coverage boundaries in `SKILL.md` and document `list_sessions(preserve_duplicates=True)` TTY joins in `references/session_liveness.md` so repeated conversation IDs and `session: null` surfaces are resolved per TTY before acting on a tab.
 - **skill-creator** (`daymade-skill` v1.84.24 → v1.84.25). Add check-calibration guidance in `references/change-verification.md` requiring contract/doctor validators to mirror every downstream consumer's accessed paths and variants, CLI validation flags to fail closed on empty values/`NaN`/bools/hostless URLs, and dynamically `exec_module`-loaded scripts to avoid import-time sibling file I/O.
 - **git-safety-net** (v1.33.11 → v1.33.12). Preserve commits reachable only through stale remote-tracking tips or reflogs before pruning.
 
