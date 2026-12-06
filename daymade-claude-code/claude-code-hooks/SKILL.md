@@ -418,6 +418,8 @@ When the host registers a shared dispatcher, follow
   host (for Antigravity, a fresh `agy -p` run). For Antigravity `PreInvocation`
   reminders and `Stop` continuations, follow the
   [turn-scoped transcript and termination checks](references/hook_pitfalls.md#75-antigravity-stop-can-continue-without-setting-continuationactive).
+  For porting Claude write or Stop hooks to Codex, follow the
+  [Codex `apply_patch` and rollout JSONL checks](references/hook_pitfalls.md#79-porting-a-claude-hook-matcher-and-transcript-parser-verbatim-to-codex-leaves-a-trusted-dead-hook).
 - **If the guard needs a release valve, make it a *human* gate, not an env var.**
   A static `GUARD_OK=1` escape hatch is no gate — the model can set the env var
   itself. Use a native macOS dialog (`osascript` — the model can't click);
