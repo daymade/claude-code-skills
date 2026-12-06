@@ -51,10 +51,14 @@ deletion. Sparse configuration success does not prove files were materialized.
 Because `git_prepare_sparse_worktree.py` uses non-cone literal sparse patterns,
 root-level files (such as `CHANGELOG.md` or root configuration files) are not
 materialized automatically the way cone mode does; include every root file you
-will edit or that repository hooks read in the initial `--path` list. If you
+will edit or that repository hooks read in the initial `--path` list using
+repository-relative paths **without** a leading slash (for example,
+`--path package.json` — `init` refuses leading `/` paths). By contrast, if you
 later add a single root file manually with `git sparse-checkout add`, prefix it
 with a leading slash (for example, `/CHANGELOG.md`) so Git matches only that
-root path instead of matching same-named files in subdirectories.
+root path instead of matching same-named files in subdirectories, and in `zsh`
+pipe multi-line path lists through `xargs` or `--stdin` instead of unquoted
+`$VAR` expansion (which `zsh` passes as one newline-joined argument).
 
 For an LFS-bearing repository, a linked worktree shares the registered repository's common Git directory and LFS object storage; an independent clone has a separate store. Prefer the linked worktree when publication or verification requires existing LFS objects. Do not bulk-copy a large `.git/lfs/objects` tree as a setup shortcut: check `df` first and preserve the existing store identity. Missing LFS objects remain an environment gap, not permission to disable smudge or bypass the owning audit.
 
@@ -78,8 +82,9 @@ python3 "<git-safety-net-dir>/scripts/git_prepare_sparse_worktree.py" verify \
 Repeat `--allow-path` for each authorized file or directory. It accepts changes
 and deletions inside that literal scope and rejects changes outside it; a parent
 directory authorizes all its descendants. Omit it to require a clean baseline.
-Supply the current intended commit after committing; the check refuses a moved
-HEAD, missing/empty index or unresolved entries. JSON reports counts and bounded
+After committing, pass the new `HEAD` commit SHA (not the pre-commit branch
+base) to `--base`: the check refuses a moved HEAD (`HEAD moved from --base`),
+missing/empty index or unresolved entries. JSON reports counts and bounded
 records per change category. Exit 0 means verified, 1 means refused,
 and 2 means an argument, filesystem or Git failure; read the reason in either
 failure case.

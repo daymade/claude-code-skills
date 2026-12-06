@@ -169,7 +169,14 @@ Check:
 - whether the primary work surface appears before explanation and decoration;
 - whether persistent rails have a named role;
 - whether same-row fields share label, control, helper/error, and action axes;
-- whether repeated specimens share widths, baselines, and edge alignment;
+- whether repeated specimens share widths, baselines, and edge alignment — when
+  sibling cards sit in one horizontal row, give variable-length inline elements
+  (such as status pills alongside titles) dedicated row tracks instead of
+  relying on inline `flex-wrap`, which causes some cards to wrap to two lines
+  and stair-step every row baseline beneath them across viewports;
+- whether visual legends use verified real product/asset sprites when those
+  assets already exist in the repository instead of hand-drawn cartoon SVGs,
+  and whether corner micro-badges overlap sprite edges;
 - whether fixed heights clip content after localization or data changes;
 - whether dense calendars, timelines, event blocks, labels, tags, or annotation
   lanes overlap one another, obscure adjacent targets, or become inoperable with
@@ -214,10 +221,15 @@ same failure class have been examined; do not expand into unrelated workflows.
    boundaries. Inspect brand versus product identity, repeated axes and units,
    section titles that restate visible objects, status words echoing navigation,
    explanatory subtitles, provenance/process descriptions and permanent footer
-   bands. Include producer notes, audit claims, implementation identifiers and
-   self-defense about what the page is or is not doing. Inspect all groups,
-   including ones the script did not flag. These are review candidates, not a
-   forbidden-word list: assess their function in the actor's task.
+   bands. Watch specifically for incremental-patch duplication — appending a
+   second comparison strip or legend band below an existing switcher to answer a
+   new requirement instead of fusing the useful visual cue into the primary
+   switcher, which repeats the same comparisons and pushes the core work surface
+   below the fold. Include producer notes, audit claims, implementation
+   identifiers and self-defense about what the page is or is not doing. Inspect
+   all groups, including ones the script did not flag. These are review
+   candidates, not a forbidden-word list: assess their function in the actor's
+   task.
 4. For each ancillary group, ask the falsifiable counterfactual: **what specific
    mistake would this actor make if it were absent here?** Check whether another
    visible encoding already supplies that information. “It explains the section”,

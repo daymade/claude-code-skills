@@ -175,6 +175,30 @@ JavaScript by hiding alternate-language sibling spans (common on static
 multilingual `404.html` pages), read `innerText` rather than `textContent`:
 `textContent` concatenates hidden sibling spans and produces false mismatches.
 
+### 5. External-volume dev-server stalls, virtual HTML preambles, and lazy-image deadlocks
+
+On large workspaces or external drives, launching an in-process dev server
+(`vite.createServer` with file watching) for headless component screenshots can
+stall during directory scanning before the first page load. Three small harness
+rules eliminate that failure class:
+
+- **Prefer static SSR + compiled production CSS for pure layout/visual checks.**
+  When the visual audit targets a React component or view whose compiled CSS is
+  already built, render markup with `react-dom/server` (`renderToStaticMarkup`),
+  serve the built CSS bundles plus local media fixtures over a minimal
+  `node:http` server, and capture in headless Chromium. This avoids file-watcher
+  hangs and guarantees CSS parity with the production build.
+- **Transform virtual HTML when using Vite dev middleware.** Any custom
+  middleware HTML entry served through Vite + React Fast Refresh must pass
+  through `server.transformIndexHtml(url, html)`; raw HTML responses trigger
+  `@vitejs/plugin-react-swc can't detect preamble` and leave the root unmounted.
+- **Scope image-readiness waits to the visible region with a bounded fallback.**
+  `Promise.all(Array.from(document.querySelectorAll('img'))...)` deadlocks on
+  pages with offscreen `loading="lazy"` images that never start loading until
+  scrolled into view. Query only the visible/audited container (for example,
+  above-the-fold landmarks) and attach a per-image timeout fallback so stalled
+  assets surface as `broken` metrics instead of hanging the capture script.
+
 ## Fixed-Overlay Screenshot Collapse
 
 Element-scoped screenshots of `position: fixed` overlays (drawers, modals,
