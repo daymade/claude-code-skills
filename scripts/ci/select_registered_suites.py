@@ -30,6 +30,7 @@ TOOL_SUITES = {
         "daymade-audio/",
         "youtube-downloader/",
         "bilibili-source/",
+        "video-comparer/",
     ),
 }
 APT_SELF_TEST_PATHS = frozenset({

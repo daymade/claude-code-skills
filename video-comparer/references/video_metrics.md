@@ -40,7 +40,7 @@ Where:
 SSIM is a perceptual metric that quantifies image quality degradation based on structural information changes rather than pixel-level differences.
 
 ### Scale
-- **Range**: 0.0 to 1.0
+- **Range**: Up to 1.0. Dissimilar structures can yield zero or negative scores.
 - **Higher is better**: More structural similarity
 
 ### Quality Interpretation

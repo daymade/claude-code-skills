@@ -31,12 +31,12 @@ ffprobe -v quiet -show_entries format=duration -show_entries stream=width,height
 
 ### Extract Frames at Intervals
 ```bash
-ffmpeg -i input.mp4 -vf "select='not(mod(t\,5))',setpts=N/FRAME_RATE/TB" -vsync 0 output_%03d.jpg
+ffmpeg -i input.mp4 -vf "select='not(mod(t\,5))',setpts=N/FRAME_RATE/TB" -fps_mode passthrough output_%03d.jpg
 ```
 
 ### Extract Every Nth Frame
 ```bash
-ffmpeg -i input.mp4 -vf "select='not(mod(n\,150))',scale=-1:800" -vsync 0 -q:v 2 frame_%03d.jpg
+ffmpeg -i input.mp4 -vf "select='not(mod(n\,150))',scale=-1:800" -fps_mode passthrough -q:v 2 frame_%03d.jpg
 ```
 
 ### Extract Frames with Timestamp
@@ -44,9 +44,13 @@ ffmpeg -i input.mp4 -vf "select='not(mod(n\,150))',scale=-1:800" -vsync 0 -q:v 2
 ffmpeg -i input.mp4 -vf "fps=1/5,scale=-1:800" -q:v 2 frame_%05d.jpg
 ```
 
+On older FFmpeg versions that lack the output option `-fps_mode`, use `-vsync 0` in the frame extraction examples.
+
 ## Quality Metrics Calculation
 
 ### PSNR Calculation
+
+Read the filter summaries from stderr. Identical inputs can produce infinite PSNR. Zero is a valid PSNR or SSIM result, and SSIM can also be negative.
 ```bash
 ffmpeg -i original.mp4 -i compressed.mp4 -lavfi "[0:v][1:v]psnr=stats_file=-" -f null -
 ```

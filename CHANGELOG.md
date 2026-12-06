@@ -7,6 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **video-comparer** (v1.0.0 → v1.0.1). Report FFmpeg PSNR and SSIM summaries, including valid zero and negative results, and support current FFmpeg frame extraction.
 - **douban-skill** (v1.1.0 → v1.1.1). Traverse all collection offset windows, retain URL-only subjects, and preserve prior CSVs when fetching fails.
 - **read-claude-code-history**, **read-codex-history** (`daymade-claude-code` v5.3.44 → v5.3.45). Read UTF-8 session files in `stats` regardless of the system locale.
 - **macos-cleaner** (`daymade-macos` v1.35.2 → v1.35.3). Honor explicitly requested whole-startup-disk audits even when the request names a suspected app.

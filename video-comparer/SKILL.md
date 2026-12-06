@@ -90,7 +90,7 @@ The script calculates two standard quality metrics:
 
 **PSNR (Peak Signal-to-Noise Ratio):** Pixel-level similarity measurement (20-50 dB scale, higher is better)
 
-**SSIM (Structural Similarity Index):** Perceptual similarity measurement (0.0-1.0 scale, higher is better)
+**SSIM (Structural Similarity Index):** Perceptual similarity measurement (higher is better). Dissimilar images can produce zero or negative scores. A missing filter summary is shown as N/A.
 
 For detailed interpretation scales and quality thresholds, consult `references/video_metrics.md`.
 

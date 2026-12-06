@@ -110,6 +110,7 @@ def check_ffmpeg_installed() -> None:
         try:
             subprocess.run(
                 [tool, '-version'],
+                stdin=subprocess.DEVNULL,
                 capture_output=True,
                 timeout=5,
                 check=True
@@ -130,7 +131,8 @@ def check_ffmpeg_installed() -> None:
 def run_ffmpeg_command(
     args: List[str],
     timeout: int = FFMPEG_TIMEOUT,
-    description: str = "FFmpeg operation"
+    description: str = "FFmpeg operation",
+    return_stderr: bool = False
 ) -> str:
     """
     Run FFmpeg command with security measures.
@@ -139,9 +141,11 @@ def run_ffmpeg_command(
         args: Command arguments as list (prevents shell injection)
         timeout: Maximum execution time in seconds
         description: Human-readable description for error messages
+        return_stderr: Return stderr instead of stdout (ffmpeg writes filter
+            summaries such as PSNR/SSIM to stderr)
 
     Returns:
-        Command output (stdout)
+        Command output (stdout, or stderr when return_stderr is True)
 
     Raises:
         FFmpegError: If command fails
@@ -149,12 +153,13 @@ def run_ffmpeg_command(
     try:
         result = subprocess.run(
             args,
+            stdin=subprocess.DEVNULL,
             capture_output=True,
             timeout=timeout,
             check=True,
             text=True
         )
-        return result.stdout
+        return result.stderr if return_stderr else result.stdout
     except subprocess.TimeoutExpired:
         raise FFmpegError(
             f"{description} timed out after {timeout} seconds. "
@@ -304,61 +309,38 @@ def get_video_metadata(video_path: Path) -> Dict:
     }
 
 
-def calculate_quality_metrics(video1: Path, video2: Path) -> Dict:
-    """
-    Calculate PSNR and SSIM quality metrics between two videos.
+def calculate_quality_metrics(video1: Path, video2: Path) -> Dict[str, Optional[float]]:
+    """Read PSNR and SSIM filter summaries. Use None for a missing metric."""
+    args = [
+        'ffmpeg',
+        '-i', str(video1),
+        '-i', str(video2),
+        '-lavfi', '[0:v][1:v]psnr;[0:v][1:v]ssim',
+        '-f', 'null',
+        '-',
+    ]
+    stderr = run_ffmpeg_command(
+        args,
+        timeout=FFMPEG_TIMEOUT,
+        description="Quality metrics calculation",
+        return_stderr=True,
+    )
 
-    Args:
-        video1: Path to first video (original)
-        video2: Path to second video (compressed)
-
-    Returns:
-        Dictionary with PSNR and SSIM metrics
-
-    Raises:
-        FFmpegError: If metric calculation fails
-    """
-    # Create temporary file for metrics output
-    with tempfile.NamedTemporaryFile(mode='w', suffix='.log', delete=False) as f:
-        log_file = f.name
-
-    try:
-        # Calculate PSNR and SSIM in one pass for efficiency
-        args = [
-            'ffmpeg',
-            '-i', str(video1),
-            '-i', str(video2),
-            '-lavfi', '[0:v][1:v]psnr=stats_file=-;[0:v][1:v]ssim=stats_file=-',
-            '-f', 'null',
-            '-'
-        ]
-
-        output = run_ffmpeg_command(
-            args,
-            timeout=FFMPEG_TIMEOUT,
-            description="Quality metrics calculation"
-        )
-
-        # Parse PSNR from stderr (ffmpeg outputs to stderr)
-        # Example: "PSNR mean:38.123456 min:35.123456 max:42.123456"
-        psnr_match = re.search(r'PSNR.*?mean:([\d.]+)', output)
-        psnr = float(psnr_match.group(1)) if psnr_match else 0.0
-
-        # Parse SSIM from stderr
-        # Example: "SSIM mean:0.956789 min:0.923456 max:0.987654"
-        ssim_match = re.search(r'SSIM.*?mean:([\d.]+)', output)
-        ssim = float(ssim_match.group(1)) if ssim_match else 0.0
-
-        return {
-            'psnr': round(psnr, 2),
-            'ssim': round(ssim, 4)
-        }
-    finally:
-        # Clean up temporary file
-        try:
-            os.unlink(log_file)
-        except OSError:
-            pass
+    # Input metadata is written to stderr too. Match only filter summary lines.
+    psnr = re.search(
+        r'^\[Parsed_psnr_\d+ @ [^\]\n]+\] PSNR [^\n]*?\baverage:(inf|[\d.]+)(?=\s|$)',
+        stderr,
+        re.MULTILINE,
+    )
+    ssim = re.search(
+        r'^\[Parsed_ssim_\d+ @ [^\]\n]+\] SSIM [^\n]*?\bAll:(-?[\d.]+)(?=\s|$)',
+        stderr,
+        re.MULTILINE,
+    )
+    return {
+        'psnr': round(float(psnr.group(1)), 2) if psnr else None,
+        'ssim': round(float(ssim.group(1)), 4) if ssim else None,
+    }
 
 
 def extract_frames(
@@ -399,15 +381,20 @@ def extract_frames(
         'ffmpeg',
         '-i', str(video_path),
         '-vf', f"select='not(mod(n\\,{frame_interval}))'",
-        '-vsync', '0',
-        output_pattern
     ]
-
-    run_ffmpeg_command(
-        args,
-        timeout=FFMPEG_TIMEOUT,
-        description="Frame extraction"
-    )
+    try:
+        run_ffmpeg_command(
+            args + ['-fps_mode', 'passthrough', output_pattern],
+            description="Frame extraction",
+        )
+    except FFmpegError as error:
+        # Older FFmpeg builds only support the equivalent global option.
+        if "Unrecognized option 'fps_mode'" not in str(error):
+            raise
+        run_ffmpeg_command(
+            args + ['-vsync', '0', output_pattern],
+            description="Frame extraction",
+        )
 
     # Collect extracted frames with timestamps
     frames = []
@@ -514,7 +501,7 @@ def analyze_comparison_results(
             strengths.append(f'<strong>编码保持</strong>: 保持 {comp_codec} 编码，压缩效率较高')
 
     # Analyze PSNR
-    if psnr > 0:  # Valid PSNR
+    if psnr is not None:
         if psnr < 25:
             problems.append(f'<strong>PSNR 偏低</strong>: {psnr:.2f} dB 表示存在明显的压缩伪影和细节损失')
         elif psnr < 30:
@@ -532,7 +519,7 @@ def analyze_comparison_results(
         )
 
     # Analyze SSIM
-    if ssim > 0:  # Valid SSIM
+    if ssim is not None:
         if ssim < 0.85:
             problems.append(f'<strong>结构相似度低</strong>: SSIM {ssim:.3f} 说明画面结构有明显变化')
         elif ssim < 0.95:
@@ -753,7 +740,7 @@ def generate_html_report(
     )
 
     # Step 7: Replace SSIM
-    if ssim_val > 0:  # Valid SSIM
+    if ssim_val is not None:
         ssim_display = f'{ssim_val * 100:.1f}%'
         ssim_subtitle = 'SSIM'
     else:  # Invalid SSIM
@@ -768,7 +755,7 @@ def generate_html_report(
     )
 
     # Step 8: Replace PSNR
-    if psnr_val > 0:  # Valid PSNR
+    if psnr_val is not None:
         psnr_display = f'{psnr_val:.2f} dB'
         if psnr_val < 25:
             psnr_subtitle = '偏低'
@@ -951,7 +938,11 @@ Supported formats: .mp4, .mov, .avi, .mkv, .webm
         start_time = time.time()
         quality_metrics = calculate_quality_metrics(original_path, compressed_path)
         elapsed = time.time() - start_time
-        print(f"✓ PSNR: {quality_metrics['psnr']:.2f} dB, SSIM: {quality_metrics['ssim']:.4f} ({elapsed:.1f}s)")
+        psnr = quality_metrics['psnr']
+        ssim = quality_metrics['ssim']
+        psnr_display = f'{psnr:.2f} dB' if psnr is not None else 'N/A'
+        ssim_display = f'{ssim:.4f}' if ssim is not None else 'N/A'
+        print(f"✓ PSNR: {psnr_display}, SSIM: {ssim_display} ({elapsed:.1f}s)")
 
         # Extract frames
         print(f"\n[5/7] Extracting frames (every {args.interval} seconds)...")
@@ -1001,8 +992,8 @@ Supported formats: .mp4, .mov, .avi, .mkv, .webm
             / original_metadata['size'] * 100
         )
         print(f"Size reduction:    {size_reduction:>6.1f}%")
-        print(f"Quality (PSNR):    {quality_metrics['psnr']:>6.2f} dB")
-        print(f"Quality (SSIM):    {quality_metrics['ssim']:>6.4f}")
+        print(f"Quality (PSNR):    {psnr_display}")
+        print(f"Quality (SSIM):    {ssim_display}")
         print(f"Frames compared:   {len(original_frames):>6}")
         print("\n✓ Comparison complete! Open the HTML report in your browser.")
 
