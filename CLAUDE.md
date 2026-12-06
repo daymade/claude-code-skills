@@ -1378,7 +1378,7 @@ Agent rules when an external PR appears:
 
 - **Require user authorization for each external PR.** Apply an explicit
   repair-and-merge instruction to its fixed PR set using
-  [the maintainer landing rules](github-review-pr/references/personal_maintainer_context.md#require-one-final-merge-confirmation-per-pr).
+  [the maintainer landing rules](github-review-pr/references/personal_maintainer_context.md#resolve-landing-authority).
 - **Bug-fix PRs** (after the user approves): land the repo bookkeeping as a maintainer follow-up — version bump in `marketplace.json`, CHANGELOG entry, README sync where applicable. Contributor PRs usually lack these.
 - **New-skill PRs**: close with the standing message in CONTRIBUTING.md.
 

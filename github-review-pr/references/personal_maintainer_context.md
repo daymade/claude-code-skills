@@ -14,7 +14,7 @@ core workflow; change only the ownership and landing decision.
 - [Decide Ownership Before Severity](#decide-ownership-before-severity)
 - [Reduce Contributor Maintenance Tax](#reduce-contributor-maintenance-tax)
 - [Allow Land-Then-Fix Only Under All Gates](#allow-land-then-fix-only-under-all-gates)
-- [Require One Final Merge Confirmation Per PR](#require-one-final-merge-confirmation-per-pr)
+- [Resolve Landing Authority](#resolve-landing-authority)
 - [Block Unsafe Changes Before Landing](#block-unsafe-changes-before-landing)
 - [Correct Drifted Review Narratives](#correct-drifted-review-narratives)
 - [Present the Maintainer Decision First](#present-the-maintainer-decision-first)
@@ -176,7 +176,9 @@ to mutate GitHub. Treat a later explicit instruction to execute the named merge-
 plan as authorization for those named actions only; keep comments, admin bypass,
 auto-merge, branch deletion, and unrelated cleanup out of scope.
 
-## Require One Final Merge Confirmation Per PR
+<a id="require-one-final-merge-confirmation-per-pr"></a>
+
+## Resolve Landing Authority
 
 For snapshot confirmation, present one PR's URL/number, live head SHA, reviewed
 current base SHA, checks, merge strategy, and any residual base race after repair

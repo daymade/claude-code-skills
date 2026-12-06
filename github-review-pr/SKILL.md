@@ -134,7 +134,7 @@ before reporting its final row. Preserve newest-to-oldest order in both progress
 updates and the final queue.
 
 In personal-maintainer mode, follow the history, curation, contributor-credit, and
-[landing authority rules](references/personal_maintainer_context.md#require-one-final-merge-confirmation-per-pr).
+[landing authority rules](references/personal_maintainer_context.md#resolve-landing-authority).
 Require a maintainer instruction that covers each named PR before acting on a
 review queue.
 

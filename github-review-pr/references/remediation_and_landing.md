@@ -31,7 +31,7 @@ satisfy the required reviews through the authorized review workflow; a normal
 comment or local agent review is not itself a GitHub approval.
 
 In the personal-maintainer profile, apply the
-[landing authority rules](personal_maintainer_context.md#require-one-final-merge-confirmation-per-pr).
+[landing authority rules](personal_maintainer_context.md#resolve-landing-authority).
 Distinguish final confirmation for one reviewed snapshot from an explicit instruction
 to repair and merge a fixed set of PRs during this task.
 
@@ -49,7 +49,11 @@ settings. Require:
 - The live base equals the SHA used for the latest three-way analysis, or the review
   has been rerun against the new base.
 - The authorized actor has the required permission.
-- No unresolved `P0` or `P1` PR-owned/shared finding remains.
+
+Before approving or merging, require zero unresolved `P0` or `P1`
+PR-owned/shared findings on the reviewed candidate. For an authorized repair
+push, validate the proposed repair and its push prerequisites. For an authorized
+closure, verify the policy or supersession basis and the target snapshot.
 
 Stop on mismatch. Never silently apply an old approval, fix, or merge decision to a
 new head.
@@ -267,10 +271,12 @@ contains its complete intended behavior.
 
 ## Land the PR
 
-### Obtain the personal per-PR confirmation
+<a id="obtain-the-personal-per-pr-confirmation"></a>
+
+### Resolve personal-maintainer landing authority
 
 When personal-maintainer policy is active, use its
-[final confirmation and explicit repair-and-merge criteria](personal_maintainer_context.md#require-one-final-merge-confirmation-per-pr)
+[final confirmation and explicit repair-and-merge criteria](personal_maintainer_context.md#resolve-landing-authority)
 to resolve authority for this PR. Before the merge, refresh the live PR state,
 head, base, checks, and three-way result. When the exact reviewed OIDs and tree
 are unchanged, reuse tests and scans whose dependencies, configuration,
