@@ -125,7 +125,7 @@ The generated HTML report includes:
   - 30-35 dB: Acceptable quality
   - 35-40 dB: Good quality
   - 40+ dB: Excellent quality
-- **SSIM**: Structural Similarity Index (0.0-1.0)
+- **SSIM**: Structural Similarity Index. Scores can be zero or negative, with 1.0 indicating identical structure.
   - 0.90-0.95: Good quality
   - 0.95-0.98: Very good quality
   - 0.98+: Excellent quality

@@ -44,6 +44,8 @@ ffmpeg -i input.mp4 -vf "select='not(mod(n\,150))',scale=-1:800" -fps_mode passt
 ffmpeg -i input.mp4 -vf "fps=1/5,scale=-1:800" -q:v 2 frame_%05d.jpg
 ```
 
+On older FFmpeg versions that lack the output option `-fps_mode`, use `-vsync 0` in the frame extraction examples.
+
 ## Quality Metrics Calculation
 
 ### PSNR Calculation
