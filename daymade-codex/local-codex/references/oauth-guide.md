@@ -24,6 +24,11 @@ Use **ChatGPT OAuth** through the supported Codex login flow. Keep this route se
 - Preserve an explicitly authorized **TRANSFER** of a verified login as a separate single-owner recovery case. Confirm which source consumers will stop using the grant before the target takes ownership; the transfer does not authorize concurrent copying, refreshing or re-login against that grant. Do not repeatedly reinstall rejected credentials.
 - Back up credential bytes for local recovery, but do not treat that backup as a way to reverse server-side revocation. Never use destructive logout as an account diagnostic.
 
+### Redact OAuth URLs and browser observations
+- Persist full authorization URLs, callback URLs, authorization codes and tokens only in the task-owned private recovery area: directory mode `0700`, file mode `0600`. When a login command emits them, retain raw output in that private area and expose only a sanitized status; use the full authorization URL only through the authorized browser controller.
+- Do not echo or copy secret-bearing URLs into agent console diagnostics, ordinary receipts, issues, pull requests, Skills, SOPs or logs. For browser navigation observations, record at most the origin, a known non-sensitive pathname and the visible page state. Strip query and fragment by default; do not print raw `page.url()` / `location.href`, copied address-bar text, screenshots or DOM/JSON snapshots that may contain them.
+- Treat accidental full-URL disclosure as a sensitive-data handling error. Stop propagating the value, use only the sanitized form in subsequent records and remediation, and never repeat the exposed query or fragment while explaining the mistake.
+
 ### Bind refresh ownership before native queries
 - Treat even a nominally read-only quota query as potentially refreshing credentials, including native workspace 401 recovery. File equality before/after a query and access-token expiry gating cannot enforce no server-side refresh.
 - Before initializing a native client or quota collector, bind an authorized refresh-owning source. Reuse the project's deployed provider/query owner when present; apply the actual consumer's refresh-ownership contract; separate query and execution roots alone do not require independent grants. If ownership is unknown, stop that native query rather than testing it against a copied grant.
@@ -239,6 +244,27 @@ tool and whose `turnId` identifies its turn; do not test wrapper fields as if
 they were the item. Keep missing, ambiguous or malformed reads unknown and do
 not replay them. Enqueue success, an active status, and tool execution are separate
 from the original task's finished business result.
+
+### Cross-check an unresponsive app-server proxy
+
+When `codex app-server proxy` does not answer `initialize`, keep daemon health
+`unknown`; do not restart the owner or start a login merely to test connectivity.
+Resolve the stable control link to its actual Unix socket and use an existing
+authorized native client's direct socket transport rather than installing another
+client. Verify the kernel peer's PID/birth, `CODEX_HOME` and executable identity,
+bind refresh ownership, then attempt `initialize` and a read-only account query
+through that same socket.
+
+A direct success establishes that this owner responded at that time and separates
+it from the proxy/client path. It does not establish the proxy's root cause,
+account validity or any session's continuation. A direct failure also remains
+`unknown` until the endpoint and owner have been verified. Preserve any original
+login/request ID and reconcile it before another attempt.
+
+In one inspected **0.175.0-alpha.3** installation, two proxy `initialize` attempts
+produced no response while direct Unix-socket `initialize` and account reads
+succeeded against the unchanged owner. Treat this as a version-scoped diagnostic
+example, not evidence that `app-server proxy` is generally broken.
 
 ## Existing native owner OAuth adoption
 
