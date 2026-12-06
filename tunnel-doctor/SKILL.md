@@ -126,6 +126,8 @@ Determine which scenario applies:
 
 ### GitHub API and Actions under TUN
 
+Start the [GitHub consumer-route runbook](references/github-consumer-route.md) when `gh` or Git reports a transport error during publication or verification. Its read-only probe identifies the affected consumer and checks the exact repository or ref before any write retry.
+
 - The site-access matrix is the authority for `api.github.com`; do not infer the route from a fake IP or from one successful browser request. When it specifies an explicit proxy, set it on the `gh` process itself and keep retries bounded.
 - A local EOF does not establish that a GitHub Actions run stopped. Query the exact run through the working API path, or from a clean observer, and separate `queued`, `in_progress`, `completed/failure` from transport failure.
 - A GitHub-origin `403` or `429` is not a transport symptom. Read `x-ratelimit-*`, `retry-after`, the error message and the authenticated identity first; back off or correct auth/permissions instead of reflexively switching tunnel route.
