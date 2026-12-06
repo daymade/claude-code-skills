@@ -160,11 +160,12 @@ def preflight_check(user_id):
 def fetch_all_interests(user_id, type_name, status):
     """Fetch all items for a given type+status combination.
 
-    Paginates through the API, checking against the reported total
-    (not page size) to handle pages with fewer items due to delisted content.
+    Traverse offset windows through the reported total, including empty pages
+    left by delisted content. Raise on incomplete traversal before CSV writes.
     """
     api_path = f'/api/v2/user/{user_id}/interests'
     all_items = []
+    seen = set()
     start = 0
     total = None
     retries = 0
@@ -188,7 +189,7 @@ def fetch_all_interests(user_id, type_name, status):
             if retries > max_retries:
                 print(f'  Error: HTTP {status_code} after {max_retries} retries, stopping.')
                 print(f'  See references/troubleshooting.md for common errors.')
-                break
+                raise RuntimeError('Export incomplete: page request exhausted retries')
             delay = 5 * (2 ** (retries - 1))
             print(f'  HTTP {status_code}, retry {retries}/{max_retries}, waiting {delay}s...')
             time.sleep(delay)
@@ -196,25 +197,37 @@ def fetch_all_interests(user_id, type_name, status):
 
         retries = 0
 
+        if (not isinstance(data, dict)
+                or type(data.get('total')) is not int or data['total'] < 0
+                or not isinstance(data.get('interests'), list)):
+            raise RuntimeError('Export incomplete: invalid pagination response')
         if total is None:
-            total = data.get('total', 0)
+            total = data['total']
             if total == 0:
+                if data['interests']:
+                    raise RuntimeError('Export incomplete: zero total with returned interests')
                 return []
             print(f'  Total: {total}')
+        elif data['total'] != total:
+            raise RuntimeError('Export incomplete: collection changed during pagination')
 
-        interests = data.get('interests', [])
-        if not interests:
-            break
-
-        all_items.extend(interests)
+        interests = data['interests']
+        for interest in interests:
+            subject = interest.get('subject', {})
+            url = subject_url(subject, type_name)
+            if not isinstance(url, str) or not url:
+                all_items.append(interest)
+            elif url not in seen:
+                seen.add(url)
+                all_items.append(interest)
         print(f'  Fetched {start}-{start + len(interests)} ({len(all_items)}/{total})')
 
-        if len(all_items) >= total:
-            break
-        start += len(interests)
+        start += ITEMS_PER_PAGE
+        if start >= total:
+            return all_items
         time.sleep(PAGE_DELAY)
 
-    return all_items
+    raise RuntimeError('Export incomplete: pagination safety limit reached')
 
 
 def extract_rating(interest):
@@ -235,19 +248,23 @@ def extract_rating(interest):
     return '★' * max(0, min(5, stars))
 
 
+def subject_url(subject, type_name):
+    """Return the URL used to identify and export a subject."""
+    sid = subject.get('id', '')
+    prefix = URL_PREFIX.get(type_name, 'https://www.douban.com/subject/')
+    return f'{prefix}{sid}/' if sid else subject.get('url', '')
+
+
 def interest_to_row(interest, type_name, status_cn):
     """Convert a single Frodo API interest object to a CSV row dict."""
     subject = interest.get('subject', {})
-    sid = subject.get('id', '')
-    prefix = URL_PREFIX.get(type_name, 'https://www.douban.com/subject/')
-    url = f'{prefix}{sid}/' if sid else subject.get('url', '')
 
     date_raw = interest.get('create_time', '') or ''
     date = date_raw[:10] if re.match(r'\d{4}-\d{2}-\d{2}', date_raw) else ''
 
     return {
         'title': subject.get('title', ''),
-        'url': url,
+        'url': subject_url(subject, type_name),
         'date': date,
         'rating': extract_rating(interest),
         'status': status_cn,
