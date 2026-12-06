@@ -1,18 +1,32 @@
 """Deterministic stdlib-only unit and CLI tests for varun-reset-antigravity."""
 from __future__ import annotations
 
+from contextlib import redirect_stderr, redirect_stdout
 from datetime import datetime, timedelta, timezone
+import importlib.util
+from io import StringIO
 import json
 import os
 from pathlib import Path
+import re
 import stat
+from statistics import median
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
+from zoneinfo import ZoneInfo
 
 SKILL_DIR = Path(__file__).resolve().parents[1]
 SCRIPTS_DIR = SKILL_DIR / "scripts"
+
+
+def load_script(name: str):
+    spec = importlib.util.spec_from_file_location(name, SCRIPTS_DIR / f"{name}.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
 def run_script(script_name: str, args: list[str], *, stdin_text: str | None = None, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
@@ -30,9 +44,9 @@ def run_script(script_name: str, args: list[str], *, stdin_text: str | None = No
 
 def sample_agy_payload(
     *,
-    gemini_weekly_rem: float = 0.865977,
+    gemini_weekly_rem: float = 0.75,
     gemini_weekly_reset: str = "2026-12-12T21:51:28Z",
-    gemini_5h_rem: float = 0.706518,
+    gemini_5h_rem: float = 0.60,
     gemini_5h_reset: str = "2026-12-06T12:51:28Z",
     p3_weekly_rem: float = 1.0,
     p3_weekly_reset: str = "1970-01-01T00:00:00Z",
@@ -91,6 +105,7 @@ class QueryAntigravityUsageTests(unittest.TestCase):
 
             out = json.loads(proc.stdout)
             self.assertTrue(out["ok"])
+            self.assertIsNone(out["snapshot"]["account_id"])
             buckets = {b["id"]: b for b in out["snapshot"]["buckets"]}
             self.assertEqual(buckets["gemini-weekly"]["status"], "SOFT_LOCKOUT")
             self.assertEqual(buckets["gemini-weekly"]["implied_window_start_utc"], "2026-12-05T21:51:28Z")
@@ -121,7 +136,7 @@ class QueryAntigravityUsageTests(unittest.TestCase):
             )
             p1 = run_script(
                 "query_antigravity_usage.py",
-                ["--input-json", str(snap1), "--observed-at", "2026-12-05T15:00:00Z", "--state-dir", str(state), "--record"],
+                ["--input-json", str(snap1), "--observed-at", "2026-12-05T15:00:00Z", "--state-dir", str(state), "--account-id", "primary", "--record"],
             )
             self.assertEqual(p1.returncode, 0, p1.stderr)
             ledger = state / "usage-snapshots.jsonl"
@@ -147,10 +162,12 @@ class QueryAntigravityUsageTests(unittest.TestCase):
             )
             p2 = run_script(
                 "query_antigravity_usage.py",
-                ["--input-json", str(snap2), "--observed-at", "2026-12-06T02:00:00Z", "--state-dir", str(state), "--diff", "--record"],
+                ["--input-json", str(snap2), "--observed-at", "2026-12-06T02:00:00Z", "--state-dir", str(state), "--account-id", "primary", "--diff", "--record"],
             )
             self.assertEqual(p2.returncode, 0, p2.stderr)
             out2 = json.loads(p2.stdout)
+            self.assertEqual(out2["snapshot"]["account_id"], "primary")
+            self.assertEqual(out2["diff"]["account_binding"], "verified")
             self.assertTrue(out2["diff"]["any_candidate_reset_jump"])
             tr = {x["id"]: x for x in out2["diff"]["transitions"]}
             self.assertEqual(tr["gemini-weekly"]["kind"], "premature_jump_candidate")
@@ -173,7 +190,7 @@ class QueryAntigravityUsageTests(unittest.TestCase):
             )
             p3 = run_script(
                 "query_antigravity_usage.py",
-                ["--input-json", str(snap3), "--observed-at", "2026-12-06T06:00:00Z", "--state-dir", str(state), "--diff", "--markdown"],
+                ["--input-json", str(snap3), "--observed-at", "2026-12-06T06:00:00Z", "--state-dir", str(state), "--account-id", "primary", "--diff", "--markdown"],
             )
             self.assertEqual(p3.returncode, 0, p3.stderr)
             self.assertIn("premature_jump_candidate", p3.stdout)
@@ -198,6 +215,92 @@ class QueryAntigravityUsageTests(unittest.TestCase):
 
             p3 = run_script("query_antigravity_usage.py", ["--agy-bin", "/nonexistent/agy-bin-xyz"])
             self.assertEqual(p3.returncode, 1)
+
+
+    def test_no_ledger_displays_quota_and_rejects_history_flags_before_io(self) -> None:
+        usage = load_script("query_antigravity_usage")
+        with (
+            patch.object(usage, "default_state_dir", side_effect=AssertionError("resolved state directory")),
+            patch.object(usage, "load_snapshots", side_effect=AssertionError("read ledger")),
+            patch.object(usage, "append_snapshot", side_effect=AssertionError("wrote ledger")),
+            patch.object(usage, "fetch_live_agy_usage", return_value=sample_agy_payload()) as fetch,
+        ):
+            with redirect_stdout(StringIO()) as stdout:
+                self.assertEqual(usage.main(["--markdown", "--no-ledger"]), 0)
+            self.assertIn("gemini-weekly", stdout.getvalue())
+            self.assertIn("3p-weekly", stdout.getvalue())
+            fetch.assert_called_once()
+            for extra in (["--diff"], ["--record"], ["--diff", "--record"]):
+                with self.subTest(extra=extra), redirect_stderr(StringIO()) as stderr:
+                    self.assertEqual(usage.main(["--no-ledger", *extra]), 2)
+                    self.assertIn("--no-ledger cannot be combined", json.loads(stderr.getvalue())["error"])
+            fetch.assert_called_once()
+
+    def test_diff_blocks_unbound_mismatched_and_non_monotonic_observations(self) -> None:
+        usage = load_script("query_antigravity_usage")
+        before = usage.normalize_usage_payload(
+            sample_agy_payload(gemini_weekly_rem=0.15),
+            usage.parse_utc("2026-12-06T10:00:00Z", "before"), "primary",
+        )
+        after = usage.normalize_usage_payload(
+            sample_agy_payload(gemini_weekly_rem=0.9),
+            usage.parse_utc("2026-12-06T11:00:00Z", "after"), "primary",
+        )
+        self.assertTrue(usage.diff_snapshots(before, after)["any_candidate_reset_jump"])
+        legacy = {key: value for key, value in before.items() if key != "account_id"}
+        for prior, current, expected_kind, expected_binding in (
+            (legacy, after, "unverified_account_binding", "unverified"),
+            (before, {**after, "account_id": None}, "unverified_account_binding", "unverified"),
+            (before, {**after, "account_id": " "}, "unverified_account_binding", "unverified"),
+            (before, {**after, "account_id": "secondary"}, "account_mismatch", "mismatch"),
+            (before, {**after, "observed_at_utc": before["observed_at_utc"]}, "non_monotonic_observation", "verified"),
+            (before, {**after, "observed_at_utc": "2026-12-06T09:00:00Z"}, "non_monotonic_observation", "verified"),
+        ):
+            with self.subTest(kind=expected_kind, account=current["account_id"], time=current["observed_at_utc"]):
+                diff = usage.diff_snapshots(prior, current)
+                self.assertEqual(diff["account_binding"], expected_binding)
+                self.assertFalse(diff["any_candidate_reset_jump"])
+                self.assertEqual(len(diff["transitions"]), 4)
+                weekly = next(t for t in diff["transitions"] if t["id"] == "gemini-weekly")
+                self.assertEqual(weekly["kind"], expected_kind)
+                self.assertFalse(weekly["candidate_reset_jump"])
+                self.assertEqual(weekly["remaining_delta_pct"], 75.0)
+
+    def test_rejects_malformed_snapshot_rows_without_appending(self) -> None:
+        usage = load_script("query_antigravity_usage")
+        valid = usage.normalize_usage_payload(sample_agy_payload(), datetime(2026, 12, 6, tzinfo=timezone.utc))
+        malformed = [
+            ([], "object"), ({**valid, "observed_at_utc": []}, "observed_at_utc"),
+            ({**valid, "observed_at_utc": "yesterday"}, "observed_at_utc"),
+            ({**valid, "observed_at_utc": "0001-01-01T00:00:00+01:00"}, "observed_at_utc"),
+            ({**valid, "buckets": [None]}, "buckets[0]"),
+        ]
+        first_bucket = valid["buckets"][0]
+        invalid_fields = {
+            "id": [], "pool": " ", "window": 7, "status": "NA",
+            "remaining_fraction": True, "remaining_pct": "75", "reset_time_utc": "yesterday",
+        }
+        for field, invalid in invalid_fields.items():
+            malformed.append(({**valid, "buckets": [{**first_bucket, field: invalid}]}, field))
+            if field != "reset_time_utc":
+                bucket = {key: value for key, value in first_bucket.items() if key != field}
+                malformed.append(({**valid, "buckets": [bucket]}, field))
+        with tempfile.TemporaryDirectory() as tmp:
+            ledger = Path(tmp) / "usage-snapshots.jsonl"
+            legacy = {key: value for key, value in valid.items() if key != "account_id"}
+            ledger.write_text(json.dumps(legacy) + "\n", encoding="utf-8")
+            self.assertEqual(usage.load_snapshots(ledger), [legacy])
+            usage.append_snapshot(ledger, valid)
+            self.assertEqual(usage.load_snapshots(ledger), [legacy, valid])
+            for row, field in malformed:
+                with self.subTest(field=field, row=row):
+                    original = (json.dumps(legacy) + "\n" + json.dumps(row) + "\n").encode()
+                    ledger.write_bytes(original)
+                    with self.assertRaises(usage.UsageQueryError) as error:
+                        usage.append_snapshot(ledger, valid)
+                    self.assertIn(field, str(error.exception))
+                    self.assertIn("line 2", str(error.exception))
+                    self.assertEqual(ledger.read_bytes(), original)
 
 
 class FetchSignalsTests(unittest.TestCase):
@@ -376,6 +479,119 @@ class FetchSignalsTests(unittest.TestCase):
             self.assertEqual(tl["posts"][0]["hints"]["model_scope_hint"], "all_models")
 
 
+    def test_status_id_boundary_in_urls_and_html(self) -> None:
+        signals = load_script("fetch_signals")
+        root = "https://x.com/example_user/status/"
+        sid = "1" * 25
+        for suffix in ("", "/", "?", "#", " ", '"', "'", "<", ">"):
+            with self.subTest(suffix=suffix):
+                self.assertEqual(signals.parse_x_status_url(root + sid + suffix), ("example_user", sid))
+        self.assertIsNone(signals.parse_x_status_url(root + sid + "2"))
+        self.assertIsNone(signals.parse_x_status_url(root + sid + "x"))
+        html = f'<a href="{root}{sid}2">invalid</a><a href="{root}{sid}">valid</a>'
+        self.assertEqual(signals.parse_secondary_history_html(html, 5)["total_status_links"], 1)
+
+    def test_negated_reset_and_model_scope_hints(self) -> None:
+        signals = load_script("fetch_signals")
+        for phrase in ("will not reset", "won't reset", "not resetting", "no reset", "didn't reset", "not going to reset"):
+            with self.subTest(phrase=phrase):
+                hints = signals.classify_post_hints(f"We {phrase} Gemini quota tomorrow.")
+                self.assertTrue(hints["mentions_reset"])
+                self.assertFalse(hints["reset_teaser_hint"])
+                self.assertFalse(hints["reset_completed_hint"])
+        for phrase in ("not across all models", "not all models"):
+            with self.subTest(phrase=phrase):
+                self.assertEqual(
+                    signals.classify_post_hints(f"Resetting Gemini quota, {phrase}.")["model_scope_hint"],
+                    "gemini_only",
+                )
+        hints = signals.classify_post_hints("We will reset quota across all models tomorrow.")
+        self.assertTrue(hints["reset_teaser_hint"])
+        self.assertEqual(hints["model_scope_hint"], "all_models")
+
+    def test_fxtwitter_requires_post_identity_full_text_and_timestamp(self) -> None:
+        signals = load_script("fetch_signals")
+        sid = "1234567890123456789"
+        tweet = {
+            "id": sid, "text": "Resetting Gemini quota.", "created_at": "2026-12-05T22:05:13Z",
+            "author": {"screen_name": "_MOHANSOLO"},
+        }
+        for field, invalids in (
+            ("author", (None, [], {}, {"screen_name": None}, {"screen_name": 123}, {"screen_name": ""}, {"screen_name": "bad/handle"})),
+            ("id", (None, "", "9876543210123456789")),
+            ("text", (None, 1, " \n")),
+            ("created_at", (None, " ", "unparseable", "2026-12-05T22:05:13")),
+        ):
+            for invalid in invalids:
+                with self.subTest(field=field, invalid=invalid):
+                    with self.assertRaisesRegex(signals.SignalFetchError, f"tweet.{field}|author.screen_name"):
+                        signals.parse_fxtwitter_payload(json.dumps({"tweet": {**tweet, field: invalid}}), "_mohansolo", sid)
+        good = signals.parse_fxtwitter_payload(json.dumps({"tweet": tweet}), "_mohansolo", sid)
+        self.assertTrue(good["verified_full_text"])
+        self.assertEqual(good["authority"], "first_party")
+        self.assertEqual(good["status_id"], sid)
+        self.assertEqual(good["created_at_utc"], "2026-12-05T22:05:13Z")
+
+    def test_failed_live_posts_do_not_discard_later_success(self) -> None:
+        signals = load_script("fetch_signals")
+        ids = ["1234567890123456780", "1234567890123456781", "1234567890123456782", "1234567890123456783"]
+        valid_body = json.dumps({"tweet": {
+            "id": ids[-1], "text": "Resetting Gemini quota.", "created_at": "2026-12-05T22:05:13Z",
+            "author": {"screen_name": "_mohansolo"},
+        }})
+        args = ["--skip-resetnow"]
+        for sid in ids:
+            args.extend(["--status-id", sid])
+        with patch.object(signals, "http_get_text", side_effect=[
+            (200, "{broken JSON"), ValueError("bad value"), TypeError("bad type"), (200, valid_body),
+        ]) as fetch, redirect_stdout(StringIO()) as stdout:
+            self.assertEqual(signals.main(args), 0)
+        self.assertEqual(fetch.call_count, len(ids))
+        posts = json.loads(stdout.getvalue())["verified_posts"]
+        self.assertEqual([post["status_id"] for post in posts], ids)
+        self.assertEqual([post["status"] for post in posts], ["failed_unknown"] * 3 + ["checked"])
+        self.assertTrue(posts[-1]["verified_full_text"])
+
+    def test_malformed_fixture_returns_post_failure_with_discovery_intact(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fx = Path(tmp) / "broken.json"
+            fx.write_text("{not JSON", encoding="utf-8")
+            discovery = Path(tmp) / "discovery.json"
+            discovery.write_text('{"entries":[]}', encoding="utf-8")
+            sid = "1234567890123456789"
+            proc = run_script("fetch_signals.py", [
+                "--fixture-resetnow", str(discovery), "--fixture-fxtwitter", str(fx), "--status-id", sid,
+            ])
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            report = json.loads(proc.stdout)
+            self.assertEqual(report["sources"]["resetnow"]["status"], "checked")
+            self.assertEqual(len(report["verified_posts"]), 1)
+            post = report["verified_posts"][0]
+            self.assertEqual(post["status"], "failed_unknown")
+            self.assertEqual(post["status_id"], sid)
+
+    def test_twitter_cli_nonzero_exit_is_not_checked(self) -> None:
+        signals = load_script("fetch_signals")
+        for raw, reason in (
+            ("[]", "twitter-cli exited 7"),
+            ('{"ok":true,"data":[]}', "twitter-cli exited 7"),
+            ("{broken", "twitter-cli exited 7"),
+            ("", "twitter-cli exited 7"),
+            ('{"ok":false,"error":{"code":"AUTH_NEEDED"}}', "twitter-cli error: AUTH_NEEDED"),
+        ):
+            with self.subTest(raw=raw), patch.object(
+                signals.subprocess, "run", return_value=subprocess.CompletedProcess([], 7, stdout=raw),
+            ):
+                report = signals.fetch_twitter_cli_timeline("_mohansolo", 5, 1.0, sys.executable)
+                self.assertEqual(report["status"], "failed_unknown")
+                self.assertEqual(report["reason"], reason)
+                self.assertEqual(report["posts"], [])
+        with patch.object(signals.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, stdout="[]")):
+            self.assertEqual(
+                signals.fetch_twitter_cli_timeline("_mohansolo", 5, 1.0, sys.executable)["status"], "checked",
+            )
+
+
 class ResetAttributionTests(unittest.TestCase):
     def run_gate(self, bundle: dict) -> tuple[int, dict]:
         proc = run_script("reset_attribution.py", [], stdin_text=json.dumps(bundle))
@@ -388,6 +604,7 @@ class ResetAttributionTests(unittest.TestCase):
                 "transitions": [
                     {
                         "before": {
+                            "account_id": "primary",
                             "pool": "gemini",
                             "window": "weekly",
                             "status": "ACTIVE",
@@ -396,6 +613,7 @@ class ResetAttributionTests(unittest.TestCase):
                             "reset_time_utc": "2026-12-08T10:00:00Z",
                         },
                         "after": {
+                            "account_id": "primary",
                             "pool": "gemini",
                             "window": "weekly",
                             "status": "ACTIVE",
@@ -449,6 +667,7 @@ class ResetAttributionTests(unittest.TestCase):
     def test_single_local_jump_cannot_claim_global_without_two_independent_reports(self) -> None:
         base_transition = {
             "before": {
+                "account_id": "primary",
                 "pool": "gemini",
                 "window": "weekly",
                 "status": "ACTIVE",
@@ -457,6 +676,7 @@ class ResetAttributionTests(unittest.TestCase):
                 "reset_time_utc": "2026-12-08T10:00:00Z",
             },
             "after": {
+                "account_id": "primary",
                 "pool": "gemini",
                 "window": "weekly",
                 "status": "UNOPENED",
@@ -465,13 +685,18 @@ class ResetAttributionTests(unittest.TestCase):
                 "reset_time_utc": None,
             },
         }
-        # 1 independent + 1 non-independent mirror + 1 unverified official summary -> still blocked!
+        first_report = {
+            "kind": "community_report", "independent_source": True,
+            "source_url": "https://example.com/reports/one", "published_at_utc": "2026-12-05T14:30:00Z",
+        }
+        second_report = {**first_report, "source_url": "https://example.com/reports/two"}
+        # One independent report plus a mirror and an unverified official summary remain insufficient.
         rc, out = self.run_gate(
             {
                 "transitions": [base_transition],
                 "events": [
-                    {"kind": "community_report", "independent_source": True},
-                    {"kind": "community_report", "independent_source": False},
+                    first_report,
+                    {**second_report, "independent_source": False},
                     {"kind": "official_announcement", "model_scope": "gemini_only", "user_scope": "all_users", "verified_full_text": False},
                 ],
             }
@@ -486,8 +711,8 @@ class ResetAttributionTests(unittest.TestCase):
             {
                 "transitions": [base_transition],
                 "events": [
-                    {"kind": "community_report", "independent_source": True},
-                    {"kind": "community_report", "independent_source": True},
+                    first_report,
+                    second_report,
                 ],
             }
         )
@@ -513,6 +738,7 @@ class ResetAttributionTests(unittest.TestCase):
                 "transitions": [
                     {
                         "before": {
+                            "account_id": "primary",
                             "pool": "gemini",
                             "window": "5h",
                             "status": "ACTIVE",
@@ -521,6 +747,7 @@ class ResetAttributionTests(unittest.TestCase):
                             "reset_time_utc": "2026-12-06T10:00:00Z",
                         },
                         "after": {
+                            "account_id": "primary",
                             "pool": "gemini",
                             "window": "5h",
                             "status": "ACTIVE",
@@ -548,6 +775,172 @@ class ResetAttributionTests(unittest.TestCase):
             }
         )
         self.assertEqual(rc_bad, 2)
+
+
+    @staticmethod
+    def premature_pair() -> dict:
+        before = {
+            "pool": "gemini", "window": "weekly", "status": "ACTIVE", "account_id": "primary",
+            "remaining_fraction": 0.15, "checked_at_utc": "2026-12-05T14:00:00Z",
+            "reset_time_utc": "2026-12-08T10:00:00Z",
+        }
+        return {"before": before, "after": {
+            **before, "remaining_fraction": 0.87, "checked_at_utc": "2026-12-06T00:00:00Z",
+            "reset_time_utc": "2026-12-12T10:00:00Z",
+        }}
+
+    def test_newer_teaser_survives_earlier_equal_or_unverified_completion(self) -> None:
+        teaser = {
+            "kind": "official_teaser", "model_scope": "gemini_only", "verified_full_text": True,
+            "published_at_utc": "2026-12-05T18:00:00Z",
+        }
+        announcement = {
+            **teaser, "kind": "official_announcement", "model_scope": "all_models", "user_scope": "all_users",
+        }
+        for completion in (
+            {**announcement, "published_at_utc": "2026-12-04T18:00:00Z"},
+            announcement,
+            {**announcement, "published_at_utc": "2026-12-06T18:00:00Z", "verified_full_text": False},
+        ):
+            with self.subTest(completion=completion):
+                rc, report = self.run_gate({"events": [teaser, completion]})
+                self.assertEqual(rc, 0)
+                self.assertEqual(report["verdict"], "teaser_pending")
+                self.assertEqual(report["claim_gates"]["claim_teaser_pending"]["decision"], "allow")
+                self.assertEqual(report["evidence_counts"]["verified_teasers"], 1)
+                self.assertEqual(report["evidence_counts"]["verified_official_resets"], int(completion["verified_full_text"]))
+
+    def test_teaser_fulfillment_requires_model_coverage_for_each_teaser(self) -> None:
+        teaser = {"kind": "official_teaser", "verified_full_text": True, "published_at_utc": "2026-12-05T18:00:00Z"}
+        completion = {
+            "kind": "official_announcement", "verified_full_text": True,
+            "user_scope": "all_users", "published_at_utc": "2026-12-05T19:00:00Z",
+        }
+        for promised, completed, expected in (
+            ("gemini_only", "gemini_only", "block"),
+            ("gemini_only", "gemini_and_argon", "block"),
+            ("all_models", "all_models", "block"),
+            ("gemini_and_argon", "all_models", "block"),
+            ("unspecified", "gemini_only", "block"),
+            ("all_models", "gemini_and_argon", "allow"),
+            ("gemini_and_argon", "gemini_only", "allow"),
+            ("gemini_only", "unspecified", "allow"),
+        ):
+            with self.subTest(promised=promised, completed=completed):
+                rc, report = self.run_gate({"events": [
+                    {**teaser, "model_scope": promised}, {**completion, "model_scope": completed},
+                ]})
+                self.assertEqual(rc, 0)
+                self.assertEqual(report["claim_gates"]["claim_teaser_pending"]["decision"], expected)
+                if completed == "gemini_only" and promised == "gemini_and_argon":
+                    self.assertEqual(report["verdict"], "official_global_gemini")
+        rc, report = self.run_gate({"events": [
+            {**teaser, "model_scope": "gemini_only"},
+            {**teaser, "model_scope": "all_models", "published_at_utc": "2026-12-05T20:00:00Z"},
+            {**completion, "model_scope": "gemini_only"},
+        ]})
+        self.assertEqual(rc, 0)
+        self.assertEqual(report["evidence_counts"]["verified_teasers"], 2)
+        self.assertEqual(report["verdict"], "teaser_pending")
+        self.assertEqual(report["claim_gates"]["claim_teaser_pending"]["decision"], "allow")
+
+    def test_verified_official_events_require_valid_publication_timestamps(self) -> None:
+        for kind in ("official_teaser", "official_announcement"):
+            for published in (None, "", "yesterday", "2026-12-05T18:00:00"):
+                with self.subTest(kind=kind, published=published):
+                    rc, report = self.run_gate({"events": [{
+                        "kind": kind, "verified_full_text": True, "published_at_utc": published,
+                    }]})
+                    self.assertEqual(rc, 2)
+                    self.assertIn("published_at_utc", report["error"])
+
+    def test_global_scope_must_be_supported_by_one_announcement(self) -> None:
+        partial = {
+            "kind": "official_announcement", "verified_full_text": True,
+            "model_scope": "all_models", "published_at_utc": "2026-12-05T18:00:00Z",
+        }
+        users = {**partial, "model_scope": "unspecified", "user_scope": "all_users"}
+        rc, report = self.run_gate({"events": [partial, users]})
+        self.assertEqual(rc, 0)
+        self.assertEqual(report["verdict"], "official_reset_scope_partial")
+        self.assertEqual(report["claim_gates"]["claim_global_reset"]["decision"], "block")
+        self.assertEqual(report["claim_gates"]["claim_all_models_reset"]["decision"], "allow")
+        rc, report = self.run_gate({"events": [partial, {**users, "model_scope": "gemini_only", "user_scope": "paid_plans"}]})
+        self.assertEqual(rc, 0)
+        self.assertEqual(report["verdict"], "official_global_gemini")
+        self.assertEqual(report["claim_gates"]["claim_global_reset"]["decision"], "allow")
+
+    def test_community_reports_require_opt_in_unique_source_and_time_correlation(self) -> None:
+        good = {
+            "kind": "community_report", "independent_source": True,
+            "source_url": "https://example.com/post/one",
+            "published_at_utc": "2026-12-05T13:00:00Z",  # before minus one hour, inclusive
+        }
+        second = {
+            **good, "source_url": "https://example.com/post/two",
+            "published_at_utc": "2026-12-07T00:00:00Z",  # after plus 24 hours, inclusive
+        }
+        for invalid in (
+            {key: value for key, value in second.items() if key != "independent_source"},
+            {**second, "independent_source": False}, {**second, "source_url": None},
+            {**second, "source_url": "not a url"}, {**second, "published_at_utc": None},
+            {**second, "source_url": " HTTPS://EXAMPLE.COM/post/one/?tracking=1#reply "},
+            {**second, "published_at_utc": "2026-12-05T12:59:59Z"},
+            {**second, "published_at_utc": "2026-12-07T00:00:01Z"},
+        ):
+            with self.subTest(report=invalid):
+                rc, report = self.run_gate({"transitions": [self.premature_pair()], "events": [good, invalid]})
+                self.assertEqual(rc, 0)
+                self.assertEqual(report["evidence_counts"]["independent_community_reports"], 1)
+                self.assertEqual(report["claim_gates"]["claim_global_reset"]["decision"], "block")
+        for transitions, expected_count, decision in (
+            ([self.premature_pair()], 2, "allow"),
+            ([], 0, "block"),
+        ):
+            rc, report = self.run_gate({"transitions": transitions, "events": [good, second]})
+            self.assertEqual(rc, 0)
+            self.assertEqual(report["evidence_counts"]["independent_community_reports"], expected_count)
+            self.assertEqual(report["claim_gates"]["claim_global_reset"]["decision"], decision)
+
+    def test_attribution_requires_verified_same_account_and_strict_time_order(self) -> None:
+        for side, label, shape in (
+            ("before", None, "unverified_account_binding"),
+            ("after", None, "unverified_account_binding"),
+            ("after", "secondary", "account_mismatch"),
+            ("after", " primary ", "premature_quota_jump"),
+        ):
+            with self.subTest(side=side, label=label):
+                pair = self.premature_pair()
+                pair[side]["account_id"] = label
+                rc, report = self.run_gate({"transitions": [pair]})
+                self.assertEqual(rc, 0)
+                self.assertEqual(report["transitions"][0]["shape"], shape)
+                self.assertEqual(report["transitions"][0]["premature_jump"], shape == "premature_quota_jump")
+        for timestamp in ("2026-12-05T14:00:00Z", "2026-12-05T13:59:59Z"):
+            pair = self.premature_pair()
+            pair["after"]["checked_at_utc"] = timestamp
+            rc, report = self.run_gate({"transitions": [pair]})
+            self.assertEqual(rc, 2)
+            self.assertIn("strictly after", report["error"])
+        for invalid in ([], {}, False, "", " "):
+            pair = self.premature_pair()
+            pair["after"]["account_id"] = invalid
+            rc, report = self.run_gate({"transitions": [pair]})
+            self.assertEqual(rc, 2)
+            self.assertIn("account_id", report["error"])
+
+    def test_attribution_rejects_malformed_object_and_enum_shapes(self) -> None:
+        for field in ("kind", "model_scope", "user_scope"):
+            for invalid in ([], {}, False, None):
+                with self.subTest(field=field, invalid=invalid):
+                    event = {"kind": "community_report", field: invalid}
+                    rc, report = self.run_gate({"events": [event]})
+                    self.assertEqual(rc, 2)
+                    self.assertIn(field, report["error"])
+        for bundle in ({"events": [[]]}, {"transitions": [None]}, {"transitions": [{"after": []}]}):
+            rc, report = self.run_gate(bundle)
+            self.assertEqual(rc, 2)
+            self.assertIn("must be an object", report["error"])
 
 
 class ForecastLogTests(unittest.TestCase):
@@ -633,7 +1026,7 @@ class ForecastLogTests(unittest.TestCase):
             rec.write_text(
                 json.dumps(
                     {
-                        "window_start_utc": (now + timedelta(hours=24)).isoformat(),
+                        "window_start_utc": (now - timedelta(hours=24)).isoformat(),
                         "window_end_utc": (now + timedelta(hours=96)).isoformat(),
                         "model_scope": "gemini_only",
                         "confidence": "medium",
@@ -655,7 +1048,7 @@ class ForecastLogTests(unittest.TestCase):
                     {
                         "forecast_id": fid[:8],
                         "outcome": "hit",
-                        "actual_event_at_utc": (now + timedelta(hours=48)).isoformat(),
+                        "actual_event_at_utc": (now - timedelta(hours=1)).isoformat(),
                         "catalyst_actual": "Model update reset",
                         "lesson": "Mid-week model launch matched 4d rhythm.",
                         "evidence_refs": ["https://x.com/_mohansolo/status/2130000000000000000"],
@@ -740,6 +1133,159 @@ class ForecastLogTests(unittest.TestCase):
             self.assertEqual(p4.returncode, 2)
             self.assertIn("Corrupted JSONL", p4.stderr)
 
+    def test_forecast_review_enforces_current_clock_and_window_boundaries(self) -> None:
+        journal = load_script("forecast_log")
+        start = datetime(2026, 12, 8, 8, tzinfo=timezone.utc)
+        end = start + timedelta(hours=2)
+        epsilon = timedelta(seconds=1)
+        with tempfile.TemporaryDirectory() as tmp:
+            state = Path(tmp)
+            with patch.object(journal, "now_utc", return_value=start - timedelta(hours=1)):
+                forecast = journal.cmd_record_forecast(state, {
+                    "window_start_utc": start.isoformat(), "window_end_utc": end.isoformat(),
+                    "confidence": "medium", "catalyst_expected": "Fixture rollout", "revision_trigger": "Launch delay",
+                }, full=True)
+            ledger = state / "forecasts.jsonl"
+            for outcome, event, now, rejected in (
+                ("hit", None, end, True),
+                ("hit", start - epsilon, end, True),
+                ("hit", start, start, False),
+                ("hit", end, end, False),
+                ("hit", end + epsilon, end + epsilon, True),
+                ("hit", end, end - epsilon, True),  # Inside the window but still in the future.
+                ("miss_early", None, end, True),
+                ("miss_early", start, end, True),
+                ("miss_early", start - epsilon, start, False),
+                ("miss_late", start, end + epsilon, True),
+                ("miss_late", end, end + epsilon, True),
+                ("miss_late", end + epsilon, end + epsilon, False),
+                ("miss_late", None, end - epsilon, True),
+                ("miss_late", None, end, True),
+                ("miss_late", None, end + epsilon, False),
+                ("unknown", end, end - epsilon, True),
+                ("confirmed_unscored", None, start, False),
+            ):
+                with self.subTest(outcome=outcome, event=event, now=now), patch.object(journal, "now_utc", return_value=now):
+                    payload = {
+                        "forecast_id": forecast["id"], "outcome": outcome, "lesson": "Synthetic review",
+                    }
+                    if event is not None:
+                        payload["actual_event_at_utc"] = event.isoformat()
+                    prior = ledger.read_bytes()
+                    if rejected:
+                        with self.assertRaises(journal.LedgerError):
+                            journal.cmd_review_forecast(state, payload, full=True)
+                        self.assertEqual(ledger.read_bytes(), prior)
+                    else:
+                        review = journal.cmd_review_forecast(state, payload, full=True)
+                        self.assertEqual(journal.read_jsonl(ledger)[-1], review)
+                        self.assertEqual(review["outcome"], outcome)
+                        self.assertEqual(review["actual_event_at_utc"], payload.get("actual_event_at_utc"))
+
+    def test_forecast_write_cli_requires_object_inputs(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            state = root / "state"
+            fixture = root / "input.json"
+            for command in ("finding", "announce", "record", "review"):
+                for raw in ("[]", "null", "17", '"text"'):
+                    with self.subTest(command=command, raw=raw):
+                        fixture.write_text(raw, encoding="utf-8")
+                        proc = run_script("forecast_log.py", ["--state-dir", str(state), command, "--input", str(fixture)])
+                        self.assertEqual(proc.returncode, 2, proc.stderr)
+                        self.assertEqual(json.loads(proc.stderr)["error"], f"{command} input must be an object")
+                        self.assertFalse(state.exists())
+
+    def test_ledger_readers_fail_closed_on_malformed_stored_rows(self) -> None:
+        base = {"id": "fixture-id", "recorded_at": "2026-12-05T12:00:00Z"}
+        cases = (
+            ("findings.jsonl", [], "must be an object"),
+            ("findings.jsonl", {"id": "fixture-id"}, "record_type"),
+            ("findings.jsonl", {**base, "record_type": "finding", "readings": {}}, "endpoints"),
+            ("findings.jsonl", {
+                **base, "record_type": "finding", "readings": {}, "invocation": "monitor",
+                "query": "synthetic check", "endpoints": ["https://example.com"], "invalidates": [{}],
+            }, "invalidates"),
+            ("announcements.jsonl", {**base, "record_type": "official_announcement"}, "published_at_utc"),
+            ("forecasts.jsonl", {**base, "record_type": "forecast"}, "window_start_utc"),
+            ("forecasts.jsonl", {**base, "record_type": "review", "outcome": []}, "outcome"),
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            state = Path(tmp)
+            for name, row, field in cases:
+                path = state / name
+                path.write_text(json.dumps(row) + "\n", encoding="utf-8")
+                commands = [["summary"], ["show", "--id", "fixture-id"]]
+                if name == "findings.jsonl":
+                    commands += [["findings"], ["handoff"]]
+                for command in commands:
+                    with self.subTest(name=name, field=field, command=command):
+                        proc = run_script("forecast_log.py", ["--state-dir", str(state), *command])
+                        self.assertEqual(proc.returncode, 2, proc.stderr)
+                        self.assertIn(f"{name} line 1", json.loads(proc.stderr)["error"])
+                        self.assertIn(field, json.loads(proc.stderr)["error"])
+                path.unlink()
+
+    def test_secret_patterns_reject_nested_keys_without_echoing_credentials(self) -> None:
+        journal = load_script("forecast_log")
+        with tempfile.TemporaryDirectory() as tmp:
+            state = Path(tmp) / "state"
+            fixture = Path(tmp) / "finding.json"
+            for key in ("Bearer " + "A" * 20, "sk-" + "B" * 20, "AIza" + "C" * 20, "auth_token=" + "D" * 20):
+                with self.subTest(prefix=key[:4]):
+                    fixture.write_text(json.dumps({
+                        "invocation": "monitor", "query": "synthetic check", "endpoints": [],
+                        "readings": {"nested": [{key: "synthetic"}]},
+                    }), encoding="utf-8")
+                    with redirect_stderr(StringIO()) as stderr:
+                        self.assertEqual(journal.main(["--state-dir", str(state), "finding", "--input", str(fixture)]), 2)
+                    error = json.loads(stderr.getvalue())["error"]
+                    self.assertIn("Secret-like token rejected", error)
+                    self.assertNotIn(key, error)
+                    self.assertFalse(state.exists())
+
+    def test_fchmod_failure_closes_both_ledgers_without_appending(self) -> None:
+        journal = load_script("forecast_log")
+        usage = load_script("query_antigravity_usage")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            input_usage = root / "usage.json"
+            input_usage.write_text(json.dumps(sample_agy_payload()), encoding="utf-8")
+            input_finding = root / "finding.json"
+            input_finding.write_text(json.dumps({
+                "invocation": "monitor", "query": "synthetic check", "endpoints": [], "readings": {},
+            }), encoding="utf-8")
+            for module, filename, args, exit_code in (
+                (journal, "findings.jsonl", ["finding", "--input", str(input_finding)], 2),
+                (usage, "usage-snapshots.jsonl", ["--record", "--input-json", str(input_usage)], 1),
+            ):
+                for existing in (False, True):
+                    with self.subTest(filename=filename, existing=existing):
+                        state = root / f"{filename}-{existing}"
+                        argv = ["--state-dir", str(state), *args]
+                        ledger = state / filename
+                        prior = b""
+                        if existing:
+                            with redirect_stdout(StringIO()):
+                                self.assertEqual(module.main(argv), 0)
+                            prior = ledger.read_bytes()
+                            self.assertTrue(prior)
+                            ledger.chmod(0o644)
+                        with patch.object(module.os, "fchmod", side_effect=PermissionError("fixture denial")) as secure:
+                            with redirect_stderr(StringIO()) as stderr:
+                                self.assertEqual(module.main(argv), exit_code)
+                            secure.assert_called_once()
+                            fd, mode = secure.call_args.args
+                            self.assertEqual(mode, 0o600)
+                            with self.assertRaises(OSError):
+                                os.fstat(fd)
+                            self.assertIn("fixture denial", json.loads(stderr.getvalue())["error"])
+                        self.assertEqual(ledger.read_bytes(), prior)
+                        with redirect_stdout(StringIO()):
+                            self.assertEqual(module.main(argv), 0)
+                        self.assertEqual(stat.S_IMODE(ledger.stat().st_mode), 0o600)
+                        self.assertEqual(len(ledger.read_bytes().splitlines()), 2 if existing else 1)
+
     def test_minimal_path_help_smoke_all_scripts(self) -> None:
         minimal_env = {"PATH": "/usr/bin:/bin:/usr/sbin:/sbin"}
         for name in (
@@ -750,6 +1296,41 @@ class ForecastLogTests(unittest.TestCase):
         ):
             p = run_script(name, ["--help"], env=minimal_env)
             self.assertEqual(p.returncode, 0, f"{name} failed --help under minimal PATH: {p.stderr}")
+
+
+class ReferenceTests(unittest.TestCase):
+    def test_managed_lookup_documents_the_no_ledger_command(self) -> None:
+        skill = (SKILL_DIR / "SKILL.md").read_text(encoding="utf-8")
+        for section in (
+            skill.split("## 先判宿主", 1)[1].split("## 入口分流", 1)[0],
+            skill.split("## 入口分流", 1)[1].split("## 输出合同", 1)[0],
+        ):
+            self.assertIn("python3 scripts/query_antigravity_usage.py --markdown --no-ledger", section)
+        self.assertIn("历史对比只用宿主明确授权并提供的上一条观测", skill)
+        self.assertIn("非托管交互或本地巡检", skill)
+        self.assertIn("--account-id primary", skill)
+
+    def test_history_cadence_and_pacific_example_match_timestamped_rows(self) -> None:
+        history = (SKILL_DIR / "references/reset-history-and-patterns.md").read_text(encoding="utf-8")
+        completed = sorted(datetime.fromisoformat(stamp.replace("Z", "+00:00")) for stamp in re.findall(
+            r"^\| `(\d{4}-\d{2}-\d{2}T[\d:]+Z)` [^\n]* \| Completed \|", history, re.M,
+        ))
+        self.assertEqual(len(completed), 6)
+        gaps = [(after - before).total_seconds() / 86400 for before, after in zip(completed, completed[1:])]
+        self.assertEqual(len(gaps), 5)
+        self.assertIn(f"{min(gaps):.2f} to {max(gaps):.2f} days", history)
+        self.assertIn(f"median {median(gaps):.2f} days", history)
+        self.assertAlmostEqual(gaps[3], 4.9586574074)
+        pacific = completed[-1].astimezone(ZoneInfo("America/Los_Angeles"))
+        self.assertIn(pacific.strftime("%A at `%H:%M:%S %Z`"), history)
+
+    def test_finding_example_labels_synthetic_quota(self) -> None:
+        reference = (SKILL_DIR / "references/forecast-feedback.md").read_text(encoding="utf-8")
+        example = reference.split("### 2. Record a Finding or Monitor Handoff", 1)[1]
+        schema, fenced = example.split("```json", 1)
+        json_body = fenced.split("```", 1)[0]
+        self.assertIn("synthetic local quota readings", schema)
+        self.assertEqual(json.loads(json_body)["readings"]["gemini_weekly_remaining_pct"], 75.0)
 
 
 if __name__ == "__main__":

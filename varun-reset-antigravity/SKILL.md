@@ -42,11 +42,11 @@ Google Antigravity（Google DeepMind）没有固定的每周加餐日历，但�
 在读写任何本地状态之前，先判断当前运行宿主：
 
 - **如果本轮由外部监控平台托管运行**（例如 DeepAlpha `agentResearch` 或类似的只读研究子任务，prompt 中明确列出本轮允许使用的私有来源或禁止写本地状态）：
-  - **绝对禁止**读取或写入 `${XDG_STATE_HOME:-~/.local/state}/varun-reset-antigravity/`（不得运行 `forecast_log.py`，也不得给 `query_antigravity_usage.py` 传 `--record`）。
-  - **只访问**公开第一方/追踪器信号以及当轮 prompt 明确授权的只读命令（例如只读执行 `query_antigravity_usage.py` 不带 `--record`）。
+  - **只访问**公开第一方/追踪器信号以及当轮 prompt 明确授权的只读命令。查当前额度用 `python3 scripts/query_antigravity_usage.py --markdown --no-ledger`。本轮禁止访问本地账本或运行 `forecast_log.py`。
+  - 历史对比只用宿主明确授权并提供的上一条观测。缺少该观测时，只报当前额度与公开信号，标明历史对比不可用。
   - 所有判断直接输出到托管研究报告中，由宿主负责持久化与通知路由。
 - **如果是交互式用户会话或本地独立巡检**：
-  - 允许按需使用 `query_antigravity_usage.py --diff --record` 记录本机配额快照，以及使用 `forecast_log.py` 维护追加式发现、公告与预测账本。
+  - `--diff` 和 `--record` 仅用于非托管交互或本地巡检。用 `query_antigravity_usage.py --account-id primary --diff --record` 对比和记录本机快照，用 `forecast_log.py` 维护追加式发现、公告与预测账本。
   - 状态文件始终位于 Skill 目录之外的 `${XDG_STATE_HOME:-~/.local/state}/varun-reset-antigravity/`，绝不写入 Skill 自身目录，且绝不记录任何 cookie、token 或凭据。
 
 ## 入口分流
@@ -54,14 +54,14 @@ Google Antigravity（Google DeepMind）没有固定的每周加餐日历，但�
 按用户实际问题选择最短路径，不机械跑完全部步骤：
 
 1. **“是谁在重置 Antigravity / 最近刚重置了吗 / 昨天剩 10% 今天怎么满了？”**
-   - 并行执行：`scripts/fetch_signals.py --limit 8 --verify-top 3`（查公开索引并回源 `fxtwitter` 原文） + `scripts/query_antigravity_usage.py --diff`（只读查本机 `agy /usage`，交互模式下可加 `--record`）。
+   - 并行执行 `python3 scripts/fetch_signals.py --limit 8 --verify-top 3` 查公开索引与原文，并用 `python3 scripts/query_antigravity_usage.py --markdown --no-ledger` 查当前额度。历史对比按宿主规则取证。
    - 把观察结果封装进证据包交给 `scripts/reset_attribution.py`，只输出过闸（`allow`）的结论。
 2. **“现在有没有预告 / 下一次什么时候重置 / 我要不要赶紧把额度用完？”**
    - 跑 `scripts/fetch_signals.py --limit 8 --verify-top 3`（若本机有已认证 `twitter-cli`，加 `--twitter-cli` 覆盖 `@_mohansolo` 主时间线），检查是否存在尚未落地的预告帖（`reset_teaser_hint: true`）。
-   - 同时跑 `scripts/query_antigravity_usage.py` 看当前 Gemini 池与 3P 池分别还剩多少、距离自然滚窗还有多久。
+   - 同时跑 `python3 scripts/query_antigravity_usage.py --markdown --no-ledger` 看当前 Gemini 池与 3P 池的剩余额度和滚窗到期时间。
    - 若用户要求预测窗口，结合 [references/reset-history-and-patterns.md](references/reset-history-and-patterns.md) 给出带诱因与修正触发器的区间；非托管模式下用 `scripts/forecast_log.py record` 落盘待复盘。
 3. **“日常监测轮（cron / 托管巡检）”**
-   - 按下方「监测轮」执行，严格交代本轮查了哪些源、哪些源未覆盖（如 X 回复流、无官方状态页），不编造新信号。
+   - 按宿主规则查信号、额度和归因。非托管本地巡检再执行下方「监测轮与预测复盘」。交代本轮覆盖的来源及盲区，例如 X 回复流。
 4. **越界转交**
    - 问 ChatGPT / Codex / Tibo 重置或 banked reset → 转 `tibo-reset-codex`。
    - 问 Antigravity 100% 配额折合多少 API 美元或哪个会话烧光了额度 → 转 `ai-quota-calibrator`。
@@ -101,18 +101,20 @@ python3 scripts/fetch_signals.py --limit 8 --verify-top 3
 执行：
 
 ```bash
-# 只读查看（托管研究任务必须用此形态，禁加 --record）
-python3 scripts/query_antigravity_usage.py --markdown
+# 只读查看（默认及托管研究任务）
+python3 scripts/query_antigravity_usage.py --markdown --no-ledger
 
-# 交互会话中与上次快照比对并追加新快照
-python3 scripts/query_antigravity_usage.py --diff --record
+# 非托管交互或本地巡检中对比并追加快照
+python3 scripts/query_antigravity_usage.py --account-id primary --diff --record
 ```
+
+成对取证时，先确认两次读数来自同一账号，再在两次快照与归因证据包中填写相同的本地标签，例如 `primary`。避免使用邮箱等可识别个人的信息。账号标签缺失时仍可查看当前额度。
 
 脚本调用本机 `agy -p /usage --output-format json`，标准化输出四个常见桶（`gemini-weekly`、`gemini-5h`、`3p-weekly`、`3p-5h`）：
 - `reset_time == "1970-01-01T00:00:00Z"` → 标记 `status: "UNOPENED"`，不伪造开窗时间。
 - `0 < remaining_fraction < 0.01` → 标记 `status: "SOFT_LOCKOUT"`（1% 预留门槛）。
 - `implied_window_start_utc = reset_time - window` → 仅标注为“重置后首次请求开窗时刻”，不得宣称为官方执行重置的精确服务器时刻。
-- 若启用 `--diff`，区分 `premature_jump_candidate`（提前跃升或未到期滚窗大幅前移）与 `natural_rollover_candidate`（已过原到期时刻的自然滚窗）。详细机制见 [references/quota-mechanics-and-attribution.md](references/quota-mechanics-and-attribution.md)。
+- 若启用 `--diff`，区分 `premature_jump_candidate`（提前跃升或未到期滚窗大幅前移）与 `natural_rollover_candidate`（已过原到期时刻的自然滚窗）。只有标签相同且观测时间递增的快照才能报提前跃升。详细机制见 [references/quota-mechanics-and-attribution.md](references/quota-mechanics-and-attribution.md)。
 
 ### 3. 归因过闸（机械拦截越级结论）
 
@@ -123,11 +125,11 @@ python3 scripts/reset_attribution.py --input /path/to/bundle.json
 ```
 
 脚本按默认拒绝（default-deny）返回 `verdict` 与 7 项 `claim_gates`：
-- `claim_global_reset`：需已核验第一方全局/付费全员公告，**或**本机提前跃升 + ≥2 条独立社区报告。
+- `claim_global_reset` 由同一则已核验公告给出模型范围与全员或全付费范围，或由同账号提前跃升与 ≥2 条同期独立社区报告共同支持。
 - `claim_all_models_reset`：仅当第一方原文明确写出 `all_models` 时才 `allow`。
 - `claim_3p_affected`：仅当 `all_models` 公告或本机 `3p` 桶实测提前跃升时才 `allow`。
 - `claim_gemini_reset`：已核验覆盖 Gemini 的官方公告或本机 `gemini` 桶提前跃升时 `allow`。
-- `claim_teaser_pending`：存在已核验预告且包内无后续落地公告时 `allow`。
+- `claim_teaser_pending` 在至少一则已核验预告尚无时间更晚、覆盖其模型范围的已核验完成公告时为 `allow`。
 - `claim_local_reset_observed`：仅当成对快照实测提前跃升时 `allow`。
 - `claim_exact_reset_timestamp`：**恒为 `block`**（强制只报公告发布时刻与滚窗开窗边界区间）。
 

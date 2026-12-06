@@ -16,9 +16,9 @@ ${XDG_STATE_HOME:-~/.local/state}/varun-reset-antigravity/
 
 Safety invariants enforced by `scripts/forecast_log.py`:
 - **Read-only commands never create files or directories** (`summary`, `handoff`, `findings`, `show`).
-- **Append-only with `flock` locking, `0600` file permissions, and `fsync`**.
+- **Append-only with `flock` locking and `fsync`**. The writer sets `0600` on the opened file before appending. If setting permissions fails, the write exits with code `2`.
 - **Fail-closed on corrupted JSONL**: Any malformed line aborts reads and writes with exit code `2` instead of silently skipping rows.
-- **Credential guard**: Rejects secret-like values (`Bearer ...`, `sk-...`, `AIza...`, `auth_token=...`, `ct0=...`) and forbidden keys (`cookie`, `cookies`, `authorization`, `api_key`, `secret`, `auth_token`, `ct0`).
+- **Credential guard** rejects secret-like strings in keys and values (`Bearer ...`, `sk-...`, `AIza...`, `auth_token=...`, `ct0=...`) and forbidden keys (`cookie`, `cookies`, `authorization`, `api_key`, `secret`, `auth_token`, `ct0`).
 
 ## CLI Commands
 
@@ -39,7 +39,7 @@ python3 scripts/forecast_log.py show --id <uuid-or-unique-prefix>
 python3 scripts/forecast_log.py finding --input finding.json
 ```
 
-Schema:
+Schema with synthetic local quota readings:
 ```json
 {
   "invocation": "monitor",
@@ -52,7 +52,7 @@ Schema:
     "latest_official_status_id": "2129336314948681895",
     "latest_model_scope": "gemini_only",
     "active_teaser": false,
-    "gemini_weekly_remaining_pct": 86.6,
+    "gemini_weekly_remaining_pct": 75.0,
     "p3_weekly_status": "UNOPENED"
   },
   "notes": [
@@ -128,3 +128,5 @@ Schema:
 ```
 
 Allowed `outcome` values: `"hit"`, `"miss_early"`, `"miss_late"`, `"unknown"`, `"confirmed_unscored"`.
+
+Supply a past or current `actual_event_at_utc` when scoring a `hit` (inside the window, including both boundaries) or `miss_early` (strictly before the window). For `miss_late`, supply an actual event strictly after the window or omit the event once the current UTC time is strictly past the end. All review outcomes reject future event timestamps.

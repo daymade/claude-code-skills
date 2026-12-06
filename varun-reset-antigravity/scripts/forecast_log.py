@@ -34,6 +34,12 @@ VALID_MODEL_SCOPES = {"gemini_only", "gemini_and_argon", "all_models", "unspecif
 VALID_USER_SCOPES = {"all_users", "paid_plans", "unspecified"}
 VALID_CONFIDENCES = {"low", "medium", "high"}
 VALID_OUTCOMES = {"hit", "miss_early", "miss_late", "unknown", "confirmed_unscored"}
+VALID_ANNOUNCEMENT_KINDS = {"reset_completed", "reset_teaser"}
+JOURNAL_RECORD_TYPES = {
+    "findings.jsonl": {"finding"},
+    "announcements.jsonl": {"official_announcement"},
+    "forecasts.jsonl": {"forecast", "review"},
+}
 
 
 class LedgerError(ValueError):
@@ -62,11 +68,11 @@ def parse_utc(value: Any, label: str) -> datetime:
         raw = raw[:-1] + "+00:00"
     try:
         parsed = datetime.fromisoformat(raw)
-    except ValueError as exc:
+        if parsed.tzinfo is not None:
+            return parsed.astimezone(timezone.utc)
+    except (ValueError, OverflowError) as exc:
         raise LedgerError(f"{label} invalid ISO-8601 timestamp: {value!r}") from exc
-    if parsed.tzinfo is None:
-        raise LedgerError(f"{label} must include timezone offset")
-    return parsed.astimezone(timezone.utc)
+    raise LedgerError(f"{label} must include timezone offset")
 
 
 def check_no_secrets(obj: Any, path: str = "root") -> None:
@@ -79,9 +85,72 @@ def check_no_secrets(obj: Any, path: str = "root") -> None:
             check_no_secrets(item, f"{path}[{idx}]")
     elif isinstance(obj, dict):
         for k, v in obj.items():
-            if str(k).lower() in {"auth_token", "ct0", "cookie", "cookies", "authorization", "api_key", "secret"}:
+            key = str(k)
+            check_no_secrets(key, f"{path} (key)")
+            if key.lower() in {"auth_token", "ct0", "cookie", "cookies", "authorization", "api_key", "secret"}:
                 raise LedgerError(f"Forbidden credential key {k!r} at {path}")
-            check_no_secrets(v, f"{path}.{k}")
+            check_no_secrets(v, f"{path}.{key}")
+
+
+def require_object(value: Any, label: str) -> dict[str, Any]:
+    if not isinstance(value, dict):
+        raise LedgerError(f"{label} must be an object")
+    return value
+
+
+def require_choice(value: Any, choices: set[str], label: str) -> None:
+    if not isinstance(value, str) or value not in choices:
+        raise LedgerError(f"{label} must be one of {sorted(choices)}")
+
+
+def validate_stored_record(obj: Any, filename: str, label: str) -> dict[str, Any]:
+    row = require_object(obj, label)
+    record_type = row.get("record_type")
+    allowed_types = JOURNAL_RECORD_TYPES.get(filename)
+    if allowed_types is None:
+        raise LedgerError(f"Unknown journal {filename!r}")
+    require_choice(record_type, allowed_types, f"{label}.record_type")
+    parse_utc(row.get("recorded_at"), f"{label}.recorded_at")
+
+    text_fields = ("id",)
+    list_fields = ("evidence_refs",)
+    if record_type == "finding":
+        text_fields += ("invocation", "query")
+        list_fields = ("endpoints", "notes", "invalidates")
+        require_object(row.get("readings"), f"{label}.readings")
+        if "endpoints" not in row:
+            raise LedgerError(f"{label}.endpoints is required")
+    elif record_type == "official_announcement":
+        text_fields += ("source_url", "summary")
+        parse_utc(row.get("published_at_utc"), f"{label}.published_at_utc")
+        require_choice(row.get("event_kind"), VALID_ANNOUNCEMENT_KINDS, f"{label}.event_kind")
+        require_choice(row.get("model_scope"), VALID_MODEL_SCOPES, f"{label}.model_scope")
+        require_choice(row.get("user_scope"), VALID_USER_SCOPES, f"{label}.user_scope")
+    elif record_type == "forecast":
+        text_fields += ("catalyst_expected", "revision_trigger")
+        start = parse_utc(row.get("window_start_utc"), f"{label}.window_start_utc")
+        end = parse_utc(row.get("window_end_utc"), f"{label}.window_end_utc")
+        if end <= start:
+            raise LedgerError(f"{label}.window_end_utc must be after window_start_utc")
+        require_choice(row.get("model_scope"), VALID_MODEL_SCOPES, f"{label}.model_scope")
+        require_choice(row.get("confidence"), VALID_CONFIDENCES, f"{label}.confidence")
+    else:
+        text_fields += ("forecast_id", "lesson")
+        require_choice(row.get("outcome"), VALID_OUTCOMES, f"{label}.outcome")
+        if row.get("actual_event_at_utc") is not None:
+            parse_utc(row["actual_event_at_utc"], f"{label}.actual_event_at_utc")
+        if row.get("catalyst_actual") is not None:
+            text_fields += ("catalyst_actual",)
+
+    for field in text_fields:
+        value = row.get(field)
+        if not isinstance(value, str) or not value.strip():
+            raise LedgerError(f"{label}.{field} must be a non-empty string")
+    for field in list_fields:
+        values = row.get(field, [])
+        if not isinstance(values, list) or not all(isinstance(value, str) for value in values):
+            raise LedgerError(f"{label}.{field} must be a list of strings")
+    return row
 
 
 def read_jsonl(path: Path) -> list[dict[str, Any]]:
@@ -97,9 +166,7 @@ def read_jsonl(path: Path) -> list[dict[str, Any]]:
                 obj = json.loads(stripped)
             except json.JSONDecodeError as exc:
                 raise LedgerError(f"Corrupted JSONL in {path.name} line {lineno}: {exc}") from exc
-            if not isinstance(obj, dict) or not isinstance(obj.get("id"), str):
-                raise LedgerError(f"Malformed record in {path.name} line {lineno}")
-            rows.append(obj)
+            rows.append(validate_stored_record(obj, path.name, f"{path.name} line {lineno}"))
     return rows
 
 
@@ -114,11 +181,11 @@ def append_jsonl(state_dir: Path, filename: str, record: dict[str, Any]) -> dict
             # Verify existing file integrity before appending.
             read_jsonl(target)
             fd = os.open(str(target), os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
-            try:
-                os.chmod(str(target), 0o600)
-            except OSError:
-                pass
             with os.fdopen(fd, "w", encoding="utf-8") as out_fh:
+                try:
+                    os.fchmod(out_fh.fileno(), 0o600)
+                except OSError as exc:
+                    raise LedgerError(f"Cannot secure {filename} permissions: {exc}") from exc
                 out_fh.write(json.dumps(record, ensure_ascii=False, sort_keys=True) + "\n")
                 out_fh.flush()
                 os.fsync(out_fh.fileno())
@@ -191,14 +258,11 @@ def cmd_finding(state_dir: Path, payload: dict[str, Any], full: bool) -> dict[st
 
 def cmd_announce(state_dir: Path, payload: dict[str, Any], full: bool) -> dict[str, Any]:
     event_kind = payload.get("event_kind")
-    if event_kind not in {"reset_completed", "reset_teaser"}:
-        raise LedgerError("announce.event_kind must be 'reset_completed' or 'reset_teaser'")
+    require_choice(event_kind, VALID_ANNOUNCEMENT_KINDS, "announce.event_kind")
     model_scope = payload.get("model_scope", "unspecified")
-    if model_scope not in VALID_MODEL_SCOPES:
-        raise LedgerError(f"announce.model_scope must be one of {sorted(VALID_MODEL_SCOPES)}")
+    require_choice(model_scope, VALID_MODEL_SCOPES, "announce.model_scope")
     user_scope = payload.get("user_scope", "unspecified")
-    if user_scope not in VALID_USER_SCOPES:
-        raise LedgerError(f"announce.user_scope must be one of {sorted(VALID_USER_SCOPES)}")
+    require_choice(user_scope, VALID_USER_SCOPES, "announce.user_scope")
     published_at = parse_utc(payload.get("published_at_utc"), "announce.published_at_utc")
     source_url = payload.get("source_url")
     if not isinstance(source_url, str) or not source_url.startswith("https://"):
@@ -236,11 +300,9 @@ def cmd_record_forecast(state_dir: Path, payload: dict[str, Any], full: bool) ->
     if end <= current:
         raise LedgerError("new forecast window must end in the future")
     model_scope = payload.get("model_scope", "gemini_only")
-    if model_scope not in VALID_MODEL_SCOPES:
-        raise LedgerError(f"forecast.model_scope must be one of {sorted(VALID_MODEL_SCOPES)}")
+    require_choice(model_scope, VALID_MODEL_SCOPES, "forecast.model_scope")
     confidence = payload.get("confidence")
-    if confidence not in VALID_CONFIDENCES:
-        raise LedgerError(f"forecast.confidence must be one of {sorted(VALID_CONFIDENCES)}")
+    require_choice(confidence, VALID_CONFIDENCES, "forecast.confidence")
     catalyst = payload.get("catalyst_expected")
     if not isinstance(catalyst, str) or not catalyst.strip():
         raise LedgerError("forecast.catalyst_expected must be a non-empty string")
@@ -272,15 +334,26 @@ def cmd_review_forecast(state_dir: Path, payload: dict[str, Any], full: bool) ->
     existing = read_jsonl(state_dir / "forecasts.jsonl")
     forecasts = [r for r in existing if r.get("record_type") == "forecast"]
     fid = resolve_record_id(forecasts, payload.get("forecast_id", ""), "review.forecast_id")
+    target_f = next(r for r in forecasts if r["id"] == fid)
     outcome = payload.get("outcome")
-    if outcome not in VALID_OUTCOMES:
-        raise LedgerError(f"review.outcome must be one of {sorted(VALID_OUTCOMES)}")
+    require_choice(outcome, VALID_OUTCOMES, "review.outcome")
     lesson = payload.get("lesson")
     if not isinstance(lesson, str) or not lesson.strip():
         raise LedgerError("review.lesson must be a non-empty string")
-    actual_at = None
+    current = now_utc()
+    start = parse_utc(target_f["window_start_utc"], "forecast.window_start_utc")
+    end = parse_utc(target_f["window_end_utc"], "forecast.window_end_utc")
+    actual_dt = None
     if payload.get("actual_event_at_utc") is not None:
-        actual_at = fmt_utc(parse_utc(payload["actual_event_at_utc"], "review.actual_event_at_utc"))
+        actual_dt = parse_utc(payload["actual_event_at_utc"], "review.actual_event_at_utc")
+        if actual_dt > current:
+            raise LedgerError("review.actual_event_at_utc cannot be in the future")
+    if outcome == "hit" and (actual_dt is None or not start <= actual_dt <= end):
+        raise LedgerError("review hit requires an actual event within the forecast window")
+    if outcome == "miss_early" and (actual_dt is None or actual_dt >= start):
+        raise LedgerError("review miss_early requires an actual event before the forecast window")
+    if outcome == "miss_late" and (actual_dt if actual_dt is not None else current) <= end:
+        raise LedgerError("review miss_late requires an actual event after the window, or a window already elapsed")
     refs = payload.get("evidence_refs", [])
     if not isinstance(refs, list) or not all(isinstance(r, str) and r.strip() for r in refs):
         raise LedgerError("review.evidence_refs must be a list of non-empty strings")
@@ -289,10 +362,10 @@ def cmd_review_forecast(state_dir: Path, payload: dict[str, Any], full: bool) ->
         "schema_version": 1,
         "id": str(uuid.uuid4()),
         "record_type": "review",
-        "recorded_at": fmt_utc(now_utc()),
+        "recorded_at": fmt_utc(current),
         "forecast_id": fid,
         "outcome": outcome,
-        "actual_event_at_utc": actual_at,
+        "actual_event_at_utc": fmt_utc(actual_dt) if actual_dt is not None else None,
         "catalyst_actual": str(payload.get("catalyst_actual") or "").strip() or None,
         "lesson": lesson.strip(),
         "evidence_refs": refs,
@@ -411,8 +484,13 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     state_dir = args.state_dir.expanduser() if args.state_dir else default_state_dir()
     try:
-        if args.cmd == "finding":
-            out = cmd_finding(state_dir, json.loads(args.input.read_text(encoding="utf-8")), args.full)
+        write_commands = {
+            "finding": cmd_finding, "announce": cmd_announce,
+            "record": cmd_record_forecast, "review": cmd_review_forecast,
+        }
+        if args.cmd in write_commands:
+            payload = require_object(json.loads(args.input.read_text(encoding="utf-8")), f"{args.cmd} input")
+            out = write_commands[args.cmd](state_dir, payload, args.full)
         elif args.cmd == "findings":
             rows = read_jsonl(state_dir / "findings.jsonl")
             out = [
@@ -428,12 +506,6 @@ def main(argv: list[str] | None = None) -> int:
             ]
         elif args.cmd == "handoff":
             out = latest_handoff(state_dir)
-        elif args.cmd == "announce":
-            out = cmd_announce(state_dir, json.loads(args.input.read_text(encoding="utf-8")), args.full)
-        elif args.cmd == "record":
-            out = cmd_record_forecast(state_dir, json.loads(args.input.read_text(encoding="utf-8")), args.full)
-        elif args.cmd == "review":
-            out = cmd_review_forecast(state_dir, json.loads(args.input.read_text(encoding="utf-8")), args.full)
         elif args.cmd == "summary":
             out = cmd_summary(state_dir)
         elif args.cmd == "show":

@@ -41,11 +41,11 @@ def parse_utc(value: Any, label: str) -> datetime:
         raw = raw[:-1] + "+00:00"
     try:
         parsed = datetime.fromisoformat(raw)
-    except ValueError as exc:
+        if parsed.tzinfo is not None:
+            return parsed.astimezone(timezone.utc)
+    except (ValueError, OverflowError) as exc:
         raise UsageQueryError(f"{label} is not a valid ISO-8601 timestamp: {value!r}") from exc
-    if parsed.tzinfo is None:
-        raise UsageQueryError(f"{label} must include timezone offset: {value!r}")
-    return parsed.astimezone(timezone.utc)
+    raise UsageQueryError(f"{label} must include timezone offset: {value!r}")
 
 
 def fmt_utc(dt_obj: datetime | None) -> str | None:
@@ -85,7 +85,9 @@ def classify_bucket_status(remaining_fraction: float, reset_dt: datetime) -> str
     return "ACTIVE"
 
 
-def normalize_usage_payload(payload: dict[str, Any], observed_at: datetime) -> dict[str, Any]:
+def normalize_usage_payload(
+    payload: dict[str, Any], observed_at: datetime, account_id: str | None = None
+) -> dict[str, Any]:
     if not isinstance(payload, dict):
         raise UsageQueryError("agy output root must be a JSON object")
     status = payload.get("status")
@@ -185,6 +187,7 @@ def normalize_usage_payload(payload: dict[str, Any], observed_at: datetime) -> d
         "source": "agy -p /usage --output-format json",
         "observed_at_utc": fmt_utc(observed_at),
         "observed_at_bj": fmt_bj(observed_at),
+        "account_id": account_id,
         "buckets": buckets,
         "pools": pools_summary,
     }
@@ -223,6 +226,31 @@ def fetch_live_agy_usage(agy_bin: str, timeout: float) -> dict[str, Any]:
         raise UsageQueryError(f"agy /usage returned invalid JSON: {exc}") from exc
 
 
+def validate_snapshot(obj: Any, label: str) -> None:
+    if not isinstance(obj, dict) or not isinstance(obj.get("buckets"), list) or not obj["buckets"]:
+        raise UsageQueryError(f"{label} must be an object with a non-empty buckets array")
+    parse_utc(obj.get("observed_at_utc"), f"{label}.observed_at_utc")
+    for index, bucket in enumerate(obj["buckets"]):
+        prefix = f"{label}.buckets[{index}]"
+        if not isinstance(bucket, dict):
+            raise UsageQueryError(f"{prefix} must be an object")
+        for field in ("id", "pool", "window", "status"):
+            value = bucket.get(field)
+            if not isinstance(value, str) or not value.strip():
+                raise UsageQueryError(f"{prefix}.{field} must be a non-empty string")
+        if bucket["pool"] not in ("gemini", "3p", "other"):
+            raise UsageQueryError(f"{prefix}.pool is unknown")
+        if bucket["status"] not in ("ACTIVE", "UNOPENED", "SOFT_LOCKOUT", "LOCKED"):
+            raise UsageQueryError(f"{prefix}.status is unknown")
+        for field, maximum in (("remaining_fraction", 1), ("remaining_pct", 100)):
+            number = bucket.get(field)
+            if isinstance(number, bool) or not isinstance(number, (int, float)) or not 0 <= number <= maximum:
+                raise UsageQueryError(f"{prefix}.{field} must be a number in [0, {maximum}]")
+        reset_at = bucket.get("reset_time_utc")
+        if reset_at is not None:
+            parse_utc(reset_at, f"{prefix}.reset_time_utc")
+
+
 def load_snapshots(ledger_path: Path) -> list[dict[str, Any]]:
     if not ledger_path.exists():
         return []
@@ -238,8 +266,7 @@ def load_snapshots(ledger_path: Path) -> list[dict[str, Any]]:
                 raise UsageQueryError(
                     f"Corrupted JSONL in {ledger_path} line {lineno}: {exc}"
                 ) from exc
-            if not isinstance(obj, dict) or not isinstance(obj.get("buckets"), list):
-                raise UsageQueryError(f"Malformed snapshot record in {ledger_path} line {lineno}")
+            validate_snapshot(obj, f"Snapshot in {ledger_path} line {lineno}")
             rows.append(obj)
     return rows
 
@@ -253,11 +280,11 @@ def append_snapshot(ledger_path: Path, snapshot: dict[str, Any]) -> None:
             # Validate existing ledger before appending so corruption never hides.
             load_snapshots(ledger_path)
             fd = os.open(str(ledger_path), os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
-            try:
-                os.chmod(str(ledger_path), 0o600)
-            except OSError:
-                pass
             with os.fdopen(fd, "w", encoding="utf-8") as out_fh:
+                try:
+                    os.fchmod(out_fh.fileno(), 0o600)
+                except OSError as exc:
+                    raise UsageQueryError(f"Cannot secure snapshot ledger permissions: {exc}") from exc
                 out_fh.write(json.dumps(snapshot, ensure_ascii=False, sort_keys=True) + "\n")
                 out_fh.flush()
                 os.fsync(out_fh.fileno())
@@ -270,6 +297,19 @@ def diff_snapshots(previous: dict[str, Any], current: dict[str, Any]) -> dict[st
     curr_map = {b["id"]: b for b in current.get("buckets", []) if isinstance(b, dict) and "id" in b}
     prev_obs = parse_utc(previous["observed_at_utc"], "previous.observed_at_utc")
     curr_obs = parse_utc(current["observed_at_utc"], "current.observed_at_utc")
+    prev_acct = previous.get("account_id")
+    curr_acct = current.get("account_id")
+    if not all(isinstance(acct, str) and acct.strip() for acct in (prev_acct, curr_acct)):
+        account_binding = "unverified"
+    elif prev_acct != curr_acct:
+        account_binding = "mismatch"
+    else:
+        account_binding = "verified"
+    blocked_kind = None
+    if curr_obs <= prev_obs:
+        blocked_kind = "non_monotonic_observation"
+    elif account_binding == "mismatch":
+        blocked_kind = "account_mismatch"
 
     transitions: list[dict[str, Any]] = []
     for bid, curr in curr_map.items():
@@ -279,7 +319,7 @@ def diff_snapshots(previous: dict[str, Any], current: dict[str, Any]) -> dict[st
                 "id": bid,
                 "pool": curr["pool"],
                 "window": curr["window"],
-                "kind": "new_bucket",
+                "kind": blocked_kind or "new_bucket",
                 "candidate_reset_jump": False,
                 "cause": "unattributed",
             })
@@ -323,6 +363,13 @@ def diff_snapshots(previous: dict[str, Any], current: dict[str, Any]) -> dict[st
             kind = "unchanged"
             candidate_reset_jump = False
 
+        if blocked_kind is not None:
+            kind = blocked_kind
+            candidate_reset_jump = False
+        elif candidate_reset_jump and account_binding == "unverified":
+            kind = "unverified_account_binding"
+            candidate_reset_jump = False
+
         transitions.append({
             "id": bid,
             "pool": curr["pool"],
@@ -345,6 +392,8 @@ def diff_snapshots(previous: dict[str, Any], current: dict[str, Any]) -> dict[st
         "previous_observed_at_utc": fmt_utc(prev_obs),
         "current_observed_at_utc": fmt_utc(curr_obs),
         "elapsed_seconds": int((curr_obs - prev_obs).total_seconds()),
+        "account_binding": account_binding,
+        **({"kind": blocked_kind} if blocked_kind is not None else {}),
         "any_candidate_reset_jump": any(t["candidate_reset_jump"] for t in transitions),
         "transitions": transitions,
         "attribution_note": (
@@ -373,11 +422,12 @@ def render_markdown(snapshot: dict[str, Any], diff_obj: dict[str, Any] | None) -
         lines.append(
             f"Diff vs `{diff_obj['previous_observed_at_utc']}` "
             f"(elapsed {diff_obj['elapsed_seconds']}s, "
+            f"account_binding={diff_obj.get('account_binding', 'unverified')}, "
             f"any_candidate_reset_jump={diff_obj['any_candidate_reset_jump']}):"
         )
         for t in diff_obj["transitions"]:
-            if t["kind"] == "new_bucket":
-                lines.append(f"- `{t['id']}`: new bucket")
+            if "previous_status" not in t:
+                lines.append(f"- `{t['id']}`: {t['kind'].replace('_', ' ')}")
             else:
                 lines.append(
                     f"- `{t['id']}` ({t['kind']}): {t['previous_remaining_pct']:.2f}% → "
@@ -396,14 +446,23 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--input-json", type=Path, help="Read a saved `agy -p /usage --output-format json` file instead of calling agy")
     p.add_argument("--observed-at", help="Override observation UTC ISO timestamp (for offline replay)")
     p.add_argument("--state-dir", type=Path, help="Override local snapshot state directory")
-    p.add_argument("--record", action="store_true", help="Append normalized snapshot to usage-snapshots.jsonl")
-    p.add_argument("--diff", action="store_true", help="Compare against the latest stored snapshot")
+    p.add_argument("--record", action="store_true", help="Append a snapshot to the local ledger (non-managed runs only)")
+    p.add_argument("--diff", action="store_true", help="Compare against the latest local snapshot (non-managed runs only)")
+    p.add_argument("--no-ledger", action="store_true", help="Skip the local ledger and reject --diff or --record")
+    p.add_argument("--account-id", help="Local opaque label for the observed account, e.g. primary")
     p.add_argument("--markdown", action="store_true", help="Render human-readable Markdown instead of JSON")
     return p
 
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
+    if args.no_ledger and (args.diff or args.record):
+        print(json.dumps({"ok": False, "error": "--no-ledger cannot be combined with --diff or --record"}), file=sys.stderr)
+        return 2
+    account_id = args.account_id.strip() if args.account_id is not None else None
+    if account_id == "":
+        print(json.dumps({"ok": False, "error": "--account-id must be a non-empty opaque label"}), file=sys.stderr)
+        return 2
     if args.timeout <= 0 or args.timeout != args.timeout:
         print(json.dumps({"ok": False, "error": "timeout must be a positive number"}), file=sys.stderr)
         return 2
@@ -414,12 +473,13 @@ def main(argv: list[str] | None = None) -> int:
             raw_payload = json.loads(args.input_json.read_text(encoding="utf-8"))
         else:
             raw_payload = fetch_live_agy_usage(args.agy_bin, args.timeout)
-        snapshot = normalize_usage_payload(raw_payload, observed_at)
-
-        state_dir = args.state_dir.expanduser() if args.state_dir else default_state_dir()
-        ledger_path = state_dir / "usage-snapshots.jsonl"
+        snapshot = normalize_usage_payload(raw_payload, observed_at, account_id)
 
         diff_obj: dict[str, Any] | None = None
+        recorded_path: str | None = None
+        if args.diff or args.record:
+            state_dir = args.state_dir.expanduser() if args.state_dir else default_state_dir()
+            ledger_path = state_dir / "usage-snapshots.jsonl"
         if args.diff:
             existing = load_snapshots(ledger_path)
             if existing:
@@ -434,7 +494,6 @@ def main(argv: list[str] | None = None) -> int:
                     "attribution_note": "No previous snapshot in ledger; baseline established only if --record is passed.",
                 }
 
-        recorded_path: str | None = None
         if args.record:
             append_snapshot(ledger_path, snapshot)
             recorded_path = str(ledger_path)

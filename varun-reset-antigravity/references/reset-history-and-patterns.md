@@ -44,7 +44,7 @@ The secondary archive (`https://antigravityreset.org/quota-reset-history`) index
 ### Cadence Shift
 
 - **May–Oct 2026 baseline**: Sparse, event-driven resets — roughly every 1–4 weeks (with clustered multi-day bursts during major launch weeks in May and June).
-- **Mid-Nov to early-Dec 2026 acceleration**: 7 global resets in 22 days (`Nov 13 → Nov 17 → Nov 21 → Nov 23 → Nov 26 → Dec 1 → Dec 5`), with inter-reset gaps of **2.5 to 4.7 days** (median ~3.8 days).
+- **Mid-Nov to early-Dec 2026 acceleration** — Six timestamped global completions from Nov 17 through Dec 5 UTC were **2.46 to 4.96 days** apart (median 3.40 days). The Nov 13 tracker entry provides only a date in this timeline.
 - **Important forecast discipline**: Do NOT blindly extrapolate a 3–4 day cadence forever as guaranteed. Always check whether recent high cadence was driven by a temporary launch/anniversary wave or an ongoing catalyst queue.
 
 ### Five Catalyst Types
@@ -52,7 +52,7 @@ The secondary archive (`https://antigravityreset.org/quota-reset-history`) index
 1. **Growth / Usage Milestones** (e.g., 5M WAU on Dec 5; 1st Anniversary on Nov 17) — anniversaries are the strongest candidate for rare `all_models` resets; ordinary WAU milestones have so far been `gemini_only`.
 2. **Model Rollouts & Deprecations** (e.g., Gemini 3.8 Flash + Argon sunset on Dec 1; Carbon/Hydrogen tier changes on Nov 23) — almost always `gemini_only`.
 3. **Cache / Quota-Burn Remediation** (e.g., Neon cache hit rate rollout on Nov 20–21) — **highest advance-warning probability**, because Varun may announce the rollout before it completes and promise a post-rollout reset.
-4. **US Holidays & Weekend Build Drives** (e.g., Thanksgiving Nov 26, Friday PT evening/night celebrations such as Dec 5 `22:05 UTC` = `14:05 PT` Saturday / Friday–Saturday boundary).
+4. **US Holidays & Weekend Build Drives** (e.g., Thanksgiving on Nov 26 and the Dec 5 milestone at `22:05:13 UTC`, Saturday at `14:05:13 PST`).
 5. **Silent / Unannounced Recovery Resets** — theoretically possible during backend incidents; require paired local `agy /usage` snapshots plus ≥2 independent community reports to attribute as global.
 
 ## Public Discovery Trackers & Reliability Notes

@@ -36,7 +36,7 @@ Antigravity rolling windows open when your **first request after a reset** lands
 Because Antigravity does **not** bank extra resets into vouchers:
 
 1. **Before a teased reset (highest-leverage window)**:
-   - Check `query_antigravity_usage.py --markdown`.
+   - Check `python3 scripts/query_antigravity_usage.py --markdown --no-ledger`.
    - If the teaser targets Gemini (or unspecified scope during a Gemini cache/model rollout), prioritize burning remaining **Gemini** weekly/5h quota on queued heavy tasks before the reset lands — whatever remains unspent is overwritten back to 100%.
    - Do **not** burn scarce **3P (Claude/GPT)** quota based on a Gemini-only teaser.
 2. **Immediately after a confirmed reset**:
@@ -52,6 +52,7 @@ Feed a JSON object to `python3 scripts/reset_attribution.py --input bundle.json`
   "transitions": [
     {
       "before": {
+        "account_id": "primary",
         "pool": "gemini",
         "window": "weekly",
         "status": "ACTIVE",
@@ -60,6 +61,7 @@ Feed a JSON object to `python3 scripts/reset_attribution.py --input bundle.json`
         "reset_time_utc": "2026-12-08T10:00:00Z"
       },
       "after": {
+        "account_id": "primary",
         "pool": "gemini",
         "window": "weekly",
         "status": "ACTIVE",
@@ -85,27 +87,35 @@ Feed a JSON object to `python3 scripts/reset_attribution.py --input bundle.json`
 ### Field Values
 
 - `transitions[].before` / `after`:
+  - `account_id` accepts a non-empty local label or `null`. Verify the account on both reads and use the same opaque label, such as `--account-id primary` on a local usage query. Keep email addresses and other personal information out of labels.
   - `pool`: `"gemini"` | `"3p"`
   - `window`: `"5h"` | `"weekly"`
   - `status`: `"ACTIVE"` | `"UNOPENED"` | `"SOFT_LOCKOUT"` | `"LOCKED"` (default `"ACTIVE"`)
   - `remaining_fraction`: float in `[0.0, 1.0]`
-  - `checked_at_utc`: ISO-8601 UTC timestamp (required)
+  - `checked_at_utc` is required. Use ISO-8601 with a timezone. The after observation must be strictly later than the before observation.
   - `reset_time_utc`: ISO-8601 UTC timestamp (required unless `status == "UNOPENED"`, where `null` is allowed)
 - `events[]`:
   - `kind`: `"official_announcement"` | `"official_teaser"` | `"community_report"`
   - `model_scope`: `"gemini_only"` | `"gemini_and_argon"` | `"all_models"` | `"unspecified"`
   - `user_scope`: `"all_users"` | `"paid_plans"` | `"unspecified"`
   - `verified_full_text`: boolean (must be `true` for first-party posts whose full text you actually read; summary-only tracker titles stay `false` and cannot unlock official gates)
-  - `independent_source`: boolean (default `true`; set `false` for same-family tracker mirrors so duplicates cannot satisfy the ≥2 independent community report threshold)
+  - `published_at_utc` is required for verified announcements and teasers. Supply a timezone-qualified publication timestamp.
+  - `independent_source` defaults to `false`. Set it to `true` only for an independent community report. For corroboration, provide its `source_url` and `published_at_utc`. Count each HTTP(S) URL once after normalizing scheme and host case and dropping trailing slashes, query strings, and fragments. Count reports published from one hour before the before observation through 24 hours after the after observation of a premature transition, inclusive.
+
+Use `--no-ledger` for managed or current-only quota checks. It skips local ledger access and returns exit `2` when combined with `--diff` or `--record`. On local runs, a failed snapshot permission change exits with code `1` before writing.
+
+Usage snapshots without account labels still support current quota display. A local diff labels mismatched accounts as `account_mismatch` and labels a premature shape with a missing account as `unverified_account_binding`. Equal or reversed observation times produce `non_monotonic_observation` in usage diffs and fail validation in attribution bundles.
 
 ### Claim Gate Matrix
 
 | Gate | Unlocks (`allow`) Only When |
 |---|---|
-| `claim_global_reset` | Verified first-party announcement with `user_scope` in `{"all_users", "paid_plans"}`, **OR** premature local transition + ≥2 independent `community_report` events |
+| `claim_global_reset` | A single verified first-party announcement specifies a known model scope and `user_scope` in `{"all_users", "paid_plans"}`, or ≥2 qualifying independent community reports each correlate with a same-account premature transition in the bundle |
 | `claim_all_models_reset` | Verified first-party announcement with `model_scope == "all_models"` |
 | `claim_3p_affected` | `claim_all_models_reset` is `allow`, **OR** premature local transition observed on `pool == "3p"` |
 | `claim_gemini_reset` | Verified first-party announcement with `model_scope` in `{"gemini_only", "gemini_and_argon", "all_models"}`, **OR** premature local transition on `pool == "gemini"` |
-| `claim_teaser_pending` | ≥1 verified `official_teaser` AND zero verified `official_announcement` in the bundle |
-| `claim_local_reset_observed` | ≥1 paired local transition classified as `premature_quota_jump` |
+| `claim_teaser_pending` | ≥1 verified teaser has no strictly later verified completion covering its scope. All-model completions cover every teaser scope. Any later completion covers an unspecified teaser. For other scopes, match the scope or use `gemini_and_argon` to cover `gemini_only`. |
+| `claim_local_reset_observed` | ≥1 strictly time-ordered, same-account transition classified as `premature_quota_jump` |
 | `claim_exact_reset_timestamp` | **Always `block`** — never claim exact server execution timestamps from rolling-window arithmetic or tweet time |
+
+Report `teaser_pending` as the headline verdict when the latest unfulfilled teaser is at least as recent as every verified completion. If a later completion covers a different model scope, report the completion verdict and use `claim_teaser_pending` to surface the still-open teaser. Derive `official_global_all_models` and `official_global_gemini` from the model and user scopes of the same announcement.

@@ -32,7 +32,9 @@ FXTWITTER_BASE = "https://api.fxtwitter.com"
 
 HANDLE_RE = re.compile(r"^[A-Za-z0-9_]{1,32}$")
 STATUS_ID_RE = re.compile(r"^[0-9]{10,25}$")
-X_STATUS_URL_RE = re.compile(r"https?://(?:x|twitter)\.com/([A-Za-z0-9_]{1,32})/status/([0-9]{10,25})")
+X_STATUS_URL_RE = re.compile(
+    r"https?://(?:x|twitter)\.com/([A-Za-z0-9_]{1,32})/status/([0-9]{10,25})(?=$|[/?#\s\"'<>])"
+)
 
 # First-party official handles tracked for Antigravity resets.
 OFFICIAL_HANDLES = ("_mohansolo", "antigravity", "kevinhou22")
@@ -63,7 +65,7 @@ def parse_x_created_at(value: Any) -> datetime | None:
         if dt_obj.tzinfo is None:
             dt_obj = dt_obj.replace(tzinfo=timezone.utc)
         return dt_obj.astimezone(timezone.utc)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         pass
     try:
         iso_raw = raw[:-1] + "+00:00" if raw.endswith("Z") else raw
@@ -71,7 +73,7 @@ def parse_x_created_at(value: Any) -> datetime | None:
         if dt_obj.tzinfo is None:
             return None
         return dt_obj.astimezone(timezone.utc)
-    except ValueError:
+    except (ValueError, OverflowError):
         return None
 
 
@@ -115,7 +117,10 @@ def classify_post_hints(text: str) -> dict[str, Any]:
     low = text.lower()
     has_reset = bool(re.search(r"\breset(?:ting|s)?\b", low))
     has_negated_reset = bool(
-        re.search(r"\b(no\s+reset|not\s+resetting|didn['’]?t\s+reset|won['’]?t\s+reset)\b", low)
+        re.search(
+            r"\b(?:no\s+reset|not\s+resetting|(?:will\s+not|won['’]?t|didn['’]?t|not\s+going\s+to)\s+reset)\b",
+            low,
+        )
     )
     has_quota = bool(re.search(r"\b(quota|quotas|limit|limits|rate limit)\b", low))
     is_teaser = bool(
@@ -136,7 +141,9 @@ def classify_post_hints(text: str) -> dict[str, Any]:
         )
     )
 
-    if re.search(r"\b(across\s+all\s+models|all\s+models)\b", low):
+    all_models = re.search(r"\b(?:across\s+)?all\s+models\b", low)
+    negated_all_models = re.search(r"\bnot\s+(?:across\s+)?all\s+models\b", low)
+    if all_models and not negated_all_models:
         model_scope = "all_models"
     elif "argon" in low and "gemini" in low:
         model_scope = "gemini_and_argon"
@@ -247,20 +254,30 @@ def parse_secondary_history_html(raw_html: str, limit: int) -> dict[str, Any]:
 def parse_fxtwitter_payload(raw_json: str, handle: str, status_id: str) -> dict[str, Any]:
     data = json.loads(raw_json)
     tweet = data.get("tweet") if isinstance(data, dict) else None
-    if not isinstance(tweet, dict) or not isinstance(tweet.get("text"), str):
-        raise SignalFetchError(f"fxtwitter returned no tweet.text for @{handle}/status/{status_id}")
+    target = f"@{handle}/status/{status_id}" if status_id else "fixture post"
+    if not isinstance(tweet, dict):
+        raise SignalFetchError(f"fxtwitter returned no tweet object for {target}")
+    text = tweet.get("text")
+    if not isinstance(text, str) or not text.strip():
+        raise SignalFetchError(f"fxtwitter returned missing or empty tweet.text for {target}")
+    actual_id = str(tweet.get("id") or "")
+    if not STATUS_ID_RE.fullmatch(actual_id) or (status_id and actual_id != status_id):
+        raise SignalFetchError(f"fxtwitter returned missing or mismatched tweet.id for {target}")
     created_dt = parse_x_created_at(tweet.get("created_at"))
+    if created_dt is None:
+        raise SignalFetchError(f"fxtwitter returned missing or invalid tweet.created_at for {target}")
     quote = tweet.get("quote") if isinstance(tweet.get("quote"), dict) else None
     author = tweet.get("author") if isinstance(tweet.get("author"), dict) else {}
-    author_handle = author.get("screen_name") or handle
-    text = tweet["text"]
+    author_handle = author.get("screen_name")
+    if not isinstance(author_handle, str) or not HANDLE_RE.fullmatch(author_handle):
+        raise SignalFetchError(f"fxtwitter returned missing or invalid author.screen_name for {target}")
     return {
         "status": "checked",
         "verified_full_text": True,
-        "authority": "first_party" if str(author_handle).lower() in {h.lower() for h in OFFICIAL_HANDLES} else "third_party",
+        "authority": "first_party" if author_handle.lower() in OFFICIAL_HANDLES else "third_party",
         "handle": author_handle,
-        "status_id": str(tweet.get("id") or status_id),
-        "url": f"https://x.com/{author_handle}/status/{tweet.get('id') or status_id}",
+        "status_id": actual_id,
+        "url": f"https://x.com/{author_handle}/status/{actual_id}",
         "created_at_raw": tweet.get("created_at"),
         "created_at_utc": fmt_utc(created_dt),
         "created_at_bj": fmt_bj(created_dt),
@@ -313,27 +330,29 @@ def fetch_twitter_cli_timeline(handle: str, count: int, timeout: float, twitter_
         return {"status": "failed_unknown", "handle": handle, "reason": str(exc), "posts": []}
 
     raw = proc.stdout.strip()
-    if not raw:
-        return {
-            "status": "failed_unknown",
-            "handle": handle,
-            "reason": f"empty stdout (rc={proc.returncode})",
-            "posts": [],
-        }
     try:
-        parsed = json.loads(raw)
+        parsed = json.loads(raw) if raw else None
     except json.JSONDecodeError as exc:
-        return {"status": "failed_unknown", "handle": handle, "reason": f"invalid JSON: {exc}", "posts": []}
+        if proc.returncode == 0:
+            return {"status": "failed_unknown", "handle": handle, "reason": f"invalid JSON: {exc}", "posts": []}
+        parsed = None
 
     if isinstance(parsed, dict) and parsed.get("ok") is False:
         err = parsed.get("error") or {}
-        code = err.get("code") if isinstance(err, dict) else "unknown"
+        code = (err.get("code") if isinstance(err, dict) else None) or "unknown"
         return {
             "status": "failed_unknown",
             "handle": handle,
             "reason": f"twitter-cli error: {code}",
             "posts": [],
         }
+    if proc.returncode != 0:
+        return {
+            "status": "failed_unknown", "handle": handle,
+            "reason": f"twitter-cli exited {proc.returncode}", "posts": [],
+        }
+    if not raw:
+        return {"status": "failed_unknown", "handle": handle, "reason": "empty stdout (rc=0)", "posts": []}
 
     items: Any = parsed.get("data", parsed) if isinstance(parsed, dict) else parsed
     if isinstance(items, dict):
@@ -498,34 +517,24 @@ def main(argv: list[str] | None = None) -> int:
         result["coverage"]["main_posts"] = "uncovered"
 
     # 4. Verify queued first-party X posts via fxtwitter (or offline fixture)
+    targets = candidate_posts
     if args.fixture_fxtwitter is not None:
-        raw_fx = args.fixture_fxtwitter.read_text(encoding="utf-8")
-        target_handle, target_sid = (
-            candidate_posts[0] if candidate_posts else (args.handle, "2129336314948681895")
-        )
+        targets = candidate_posts[:1] or [(args.handle, "")]
+    for handle, sid in targets:
         try:
-            result["verified_posts"].append(parse_fxtwitter_payload(raw_fx, target_handle, target_sid))
-        except (SignalFetchError, json.JSONDecodeError) as exc:
-            result["verified_posts"].append({
+            if args.fixture_fxtwitter is not None:
+                post = parse_fxtwitter_payload(args.fixture_fxtwitter.read_text(encoding="utf-8"), handle, sid)
+            else:
+                post = fetch_fxtwitter_post(handle, sid, timeout=args.timeout, retries=args.retries)
+        except (SignalFetchError, OSError, ValueError, TypeError) as exc:
+            post = {
                 "status": "failed_unknown",
-                "handle": target_handle,
-                "status_id": target_sid,
+                "handle": handle,
+                "status_id": sid or None,
+                "url": f"https://x.com/{handle}/status/{sid}" if sid else None,
                 "reason": str(exc),
-            })
-    else:
-        for handle, sid in candidate_posts:
-            try:
-                result["verified_posts"].append(
-                    fetch_fxtwitter_post(handle, sid, timeout=args.timeout, retries=args.retries)
-                )
-            except SignalFetchError as exc:
-                result["verified_posts"].append({
-                    "status": "failed_unknown",
-                    "handle": handle,
-                    "status_id": sid,
-                    "url": f"https://x.com/{handle}/status/{sid}",
-                    "reason": str(exc),
-                })
+            }
+        result["verified_posts"].append(post)
 
     all_failed = all(
         s.get("status") in ("failed_unknown", "skipped")
