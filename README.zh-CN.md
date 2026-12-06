@@ -203,12 +203,12 @@ codex plugin add daymade-codex@daymade-skills
 
 这些技能仅作为 `daymade-codex` 套件成员发布。
 
-**Sol Orchestrator**（并行调度本机 Codex CLI worker）：
+**Sol Orchestrator** 在 Claude Code 中的安装命令：
 ```bash
 claude plugin install sol-orchestrator@daymade-skills
 ```
 
-在 Antigravity CLI 中注册 MCP 或直接使用命令行，请参阅 [Sol Orchestrator 快速配置](./sol-orchestrator/SKILL.md#quick-setup)。
+WorkBuddy 和 Antigravity CLI 用户请按 [Sol Orchestrator 安装说明](./sol-orchestrator/SKILL.md#check-the-host-first)操作。如果你正在 Codex 里直接工作，可以跳过这个 Skill。
 
 **Claude Code 操作套件**（为 Claude Code 本体扩展工作流提供统一命名空间）：
 ```bash
@@ -3798,7 +3798,7 @@ Daymade Skill Evolver 组装已有 Skills，为指定现有 Skill 完成一轮�
 
 > **安装**：`claude plugin install sol-orchestrator@daymade-skills`
 
-通过 MCP 或命令行启动并监控本机 Codex worker。为每个写入任务指定文件范围，在验收前核查越界改动，并在原会话中派发返工。
+从 WorkBuddy、Claude Code 或 Antigravity CLI 启动并监控本机 Codex worker。为每个写入任务指定文件范围，验收时核对 Git diff，需要返工时续用原会话。直接使用 Codex 时可以跳过这个 Skill。
 
 ```text
 用 sol-orchestrator 把两个修复分给不同的本机 Codex worker，每个 worker 只修改自己负责的文件。完成后核对 Git diff。

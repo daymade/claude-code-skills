@@ -1,16 +1,29 @@
 ---
 name: sol-orchestrator
 description: >-
-  Coordinates parallel local Codex CLI workers from an orchestrator such as
-  Antigravity or Claude Code. Use for delegated implementation, disjoint
-  workspaces, independent Git review, warm Codex resume, or an Antigravity
-  /swarm bridge. Supports stdio MCP and a standalone CLI.
+  Coordinates local Codex CLI workers from WorkBuddy, Claude Code, or Antigravity CLI.
+  Use for parallel implementation, independent Git review, resuming workers with
+  feedback, or the Antigravity /swarm bridge. If asked to install or use this
+  Skill inside Codex itself, explain the host choice and skip setup.
 ---
 
 # Sol Orchestrator
 
 Keep planning, task assignment, integration, and acceptance in the orchestrator.
 Use local Codex CLI workers for scoped edits, tests, and independent reviews.
+
+## Check the host first
+
+Use the intended installation or execution host. If the user just asks to
+install or run this Skill, the target is the current host.
+
+- **Codex.** Tell the user this Skill adds little inside Codex because Codex can
+  already do the work directly. Its purpose is to let WorkBuddy, Claude Code, or
+  Antigravity CLI delegate to Codex CLI workers. Point the user to this Skill in
+  one of those apps and stop before installing files, registering MCP, or
+  launching a worker.
+- **WorkBuddy, Claude Code, or Antigravity CLI.** Continue with the setup for the
+  target host. Codex CLI is the worker on the same machine.
 
 ## Quick Setup
 
@@ -27,13 +40,16 @@ from their environment and keep the configured login.
 /plugin install sol-orchestrator@daymade-skills
 ```
 
-**Antigravity CLI or standalone.** Copy the full
+**WorkBuddy and Antigravity CLI.** Get the full
 [`sol-orchestrator/` directory](https://github.com/daymade/claude-code-skills/tree/main/sol-orchestrator)
-from a checkout of the public marketplace. Use `~/.gemini/antigravity-cli/skills/`
-for Antigravity CLI user-wide discovery, or `.agents/skills/` in the target
-workspace. A copy at `~/.agents/skills/sol-orchestrator` also works as a standalone
-CLI/MCP installation and can be used by hosts that discover that directory.
-Keep the `scripts/` and `references/` subdirectories with `SKILL.md`.
+from the public marketplace checkout. Keep `scripts/` and `references/` with
+`SKILL.md`.
+
+- In the **WorkBuddy desktop app**, open a local workspace and use **Skills →
+  Add Skill → Upload Skill** to import the local bundle. Keep a copy at a stable
+  local path for MCP registration. [WorkBuddy Skill installation](https://www.codebuddy.cn/docs/workbuddy/From-Beginner-to-Expert-Guide/Function-Description/Skills-Market)
+- For **Antigravity CLI**, copy the directory to `~/.gemini/antigravity-cli/skills/`
+  for user-wide discovery or `.agents/skills/` in the target workspace.
 [Antigravity discovery paths](https://antigravity.google/docs/customization-discovery?tab=cli)
 
 Set `SOL_SKILL_DIR` to the absolute directory containing the **active** `SKILL.md`.
@@ -62,14 +78,43 @@ agy mcp add --type stdio sol-orchestrator \
   "$SOL_PYTHON" "$SOL_SKILL_DIR/scripts/mcp_server.py"
 ```
 
-Call `sol_health` in the host to confirm the connection. For Antigravity CLI
-workspace-only registration, add an entry with `command` and `args` under
-`mcpServers` in `.agents/mcp_config.json`. [Antigravity MCP configuration](https://antigravity.google/docs/mcp/)
+For WorkBuddy, add this entry under `mcpServers` in the local workspace's
+`.workbuddy/mcp.json`. Replace both example paths with absolute paths on that
+machine, using the stable bundle copy for the server.
+
+```json
+{
+  "mcpServers": {
+    "sol-orchestrator": {
+      "command": "/absolute/path/to/python3",
+      "args": ["/absolute/path/to/sol-orchestrator/scripts/mcp_server.py"]
+    }
+  }
+}
+```
+
+[WorkBuddy MCP configuration](https://www.codebuddy.cn/docs/workbuddy/From-Beginner-to-Expert-Guide/Function-Description/MCP-Guide)
+
+For Antigravity CLI workspace-only registration, add the same entry under
+`mcpServers` in `.agents/mcp_config.json`.
+[Antigravity MCP configuration](https://antigravity.google/docs/mcp/)
+
+Call `sol_health` in the host to confirm the connection.
 
 ### First worker
 
-From a repository you may read, use the configured Codex model to run a small
-read-only task. This consumes one Codex model turn.
+Open a clean Git checkout you may read in WorkBuddy, Claude Code, or Antigravity
+CLI. Ask that host to run its first worker:
+
+```text
+Use Sol Orchestrator to have one read-only Codex worker summarize this repository's
+top-level README in two bullets. Wait for the worker, return its result, and
+verify that it changed no files.
+```
+
+With MCP, call `sol_spawn`, `sol_wait`, then `sol_diff`. If using the host's
+terminal instead, run the equivalent commands below. This consumes one Codex
+model turn.
 
 ```bash
 python3 "$SOL_SKILL_DIR/scripts/sol_ctl.py" spawn \
