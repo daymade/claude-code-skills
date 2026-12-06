@@ -1470,7 +1470,7 @@
       "description": "Coordinates local Codex CLI workers from WorkBuddy, Claude Code, or Antigravity CLI. Use for parallel implementation, independent Git review, resuming workers with feedback, or the Antigravity /swarm bridge. If asked to install or use this Skill inside Codex itself, explain the host choice and skip setup.",
       "source": "./sol-orchestrator",
       "strict": false,
-      "version": "1.0.1",
+      "version": "1.0.2",
       "category": "developer-tools",
       "keywords": [
         "codex",
