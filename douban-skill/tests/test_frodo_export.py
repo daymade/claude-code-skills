@@ -71,6 +71,17 @@ class ExportTests(unittest.TestCase):
             [first['subject']['url'], second['subject']['url'], '', ''],
         )
 
+    def test_subject_with_and_without_id_is_exported_once(self):
+        with_id = item(101)
+        with_url = {'subject': {'title': 'Example',
+                                'url': 'https://book.douban.com/subject/101/'}}
+        for records in ([with_id, with_url], [with_url, with_id]):
+            with self.subTest(records=records), patch.object(
+                    exporter, 'fetch_json',
+                    return_value=({'total': 2, 'interests': records}, 200)):
+                rows = exporter.fetch_all_interests('example', 'book', 'done')
+                self.assertEqual(rows, records[:1])
+
     def test_full_and_empty_collections(self):
         self.assertEqual(self.run_pages(list(range(50))),
                          ([str(n) for n in range(50)], [0]))

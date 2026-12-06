@@ -214,17 +214,11 @@ def fetch_all_interests(user_id, type_name, status):
         interests = data['interests']
         for interest in interests:
             subject = interest.get('subject', {})
-            subject_id = subject.get('id')
-            if subject_id:
-                identity = ('id', str(subject_id))
-            elif subject.get('url'):
-                identity = ('url', subject['url'])
-            else:
+            url = subject_url(subject, type_name)
+            if not isinstance(url, str) or not url:
                 all_items.append(interest)
-                continue
-
-            if identity not in seen:
-                seen.add(identity)
+            elif url not in seen:
+                seen.add(url)
                 all_items.append(interest)
         print(f'  Fetched {start}-{start + len(interests)} ({len(all_items)}/{total})')
 
@@ -254,19 +248,23 @@ def extract_rating(interest):
     return '★' * max(0, min(5, stars))
 
 
+def subject_url(subject, type_name):
+    """Return the URL used to identify and export a subject."""
+    sid = subject.get('id', '')
+    prefix = URL_PREFIX.get(type_name, 'https://www.douban.com/subject/')
+    return f'{prefix}{sid}/' if sid else subject.get('url', '')
+
+
 def interest_to_row(interest, type_name, status_cn):
     """Convert a single Frodo API interest object to a CSV row dict."""
     subject = interest.get('subject', {})
-    sid = subject.get('id', '')
-    prefix = URL_PREFIX.get(type_name, 'https://www.douban.com/subject/')
-    url = f'{prefix}{sid}/' if sid else subject.get('url', '')
 
     date_raw = interest.get('create_time', '') or ''
     date = date_raw[:10] if re.match(r'\d{4}-\d{2}-\d{2}', date_raw) else ''
 
     return {
         'title': subject.get('title', ''),
-        'url': url,
+        'url': subject_url(subject, type_name),
         'date': date,
         'rating': extract_rating(interest),
         'status': status_cn,

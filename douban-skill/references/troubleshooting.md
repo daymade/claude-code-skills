@@ -55,9 +55,10 @@ when items have been delisted from Douban's catalog but still count toward the t
 
 Traverse every requested offset window through the reported total. A short or
 empty page can contain delisted slots; it does not prove the collection ended.
-Advance by the requested page size. Deduplicate by subject ID within each
-type/status, using the subject URL when the ID is missing. Preserve rows without
-a stable identity. The exported row count can be lower than the reported total.
+Advance by the requested page size. Deduplicate by the exported subject URL
+within each type/status, whether it comes from the subject ID or the response
+URL. Preserve rows without a stable identity. The exported row count can be
+lower than the reported total.
 
 ```python
 # WRONG: stops early when a page has fewer items due to delisted content
