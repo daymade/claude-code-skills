@@ -177,6 +177,22 @@ Use an installed mature charting capability or the current project's declared
 chart stack for statistical charts. If neither exists, research and select a
 maintained library before implementing; do not hand-build a chart engine.
 
+**Media walls and thumbnail grids encode data, not decoration.** When a page
+renders per-item thumbnails, covers, or visual cards inside category or ratio
+buckets, bind every tile to its own verified, entity-scoped asset. Never
+backfill missing assets by cycling a placeholder pool or borrowing visuals from
+another category or entity — readers visually count thumbnails as ground truth.
+When an original asset is unavailable, render an explicit neutral missing-asset
+text tile (or mark the exact provenance boundary) instead of substituting a
+lookalike image.
+
+**Concept mockups before coding novel visual structures.** When a requested
+layout has no established template (for example, a target-vs-actual proportional
+rail or custom multi-stage visual diagram), present 2–4 lightweight visual
+concept options for user selection before writing HTML/CSS. Once the user
+approves a layout option, lock its geometry and visual styling on subsequent
+data or accuracy fixes unless layout changes are explicitly requested.
+
 ### Interaction and accessibility
 
 For calculators or workbenches that continue from the reader's parameters or
