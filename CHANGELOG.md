@@ -7,6 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **skill-creator** (`daymade-skill` v1.84.24 → v1.84.25). Add check-calibration guidance in `references/change-verification.md` requiring contract/doctor validators to mirror every downstream consumer's accessed paths and variants, CLI validation flags to fail closed on empty values/`NaN`/bools/hostless URLs, and dynamically `exec_module`-loaded scripts to avoid import-time sibling file I/O.
 - **git-safety-net** (v1.33.11 → v1.33.12). Preserve commits reachable only through stale remote-tracking tips or reflogs before pruning.
 
 - **claude-code-hooks** (`daymade-claude-code` v5.3.43 → v5.3.44). Route Claude-to-Codex write and Stop hook porting from `SKILL.md` and repository `CLAUDE.md` to `hook_pitfalls.md` #79.
