@@ -211,6 +211,9 @@ function prePush() {
       "--repo", REPO_ROOT, "--base", base, "--candidate", candidate,
       ...modeArgs,
     ]);
+    if (release.status === 3) {
+      fail("sparse worktree hook closure is incomplete; run 'git sparse-checkout add daymade-skill/skill-creator' and retry.", 2);
+    }
     if (release.status !== 0) fail("current Skill release evidence is not ready.", 2);
   }
 }
