@@ -76,6 +76,23 @@ and click each camera control. Include access labels in this check. If opening
 the timeline pauses background prefetch, return to an in-progress media detail
 and verify that it can still finish loading.
 
+## Tabular and text exports (CSV / UTF-8 BOM)
+
+When a downloaded or fetched CSV export promises spreadsheet compatibility
+(such as a leading UTF-8 BOM for non-ASCII text) or exact encoding headers,
+inspect the raw bytes rather than decoded text:
+
+```js
+const bytes = new Uint8Array(await response.arrayBuffer());
+const hasUtf8Bom = bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf;
+```
+
+`response.text()` and standard UTF-8 `TextDecoder` calls silently strip a
+leading `U+FEFF` BOM, producing false-negative BOM assertions on valid exports
+and masking missing BOMs when checks read strings alone. Pair the raw-byte
+header check with the saved browser file's row count and non-ASCII decoding
+whenever spreadsheet opening is part of the user contract.
+
 ## Known-answer controls
 
 Run the measurement/recipe against one healthy and the affected failing state.
@@ -91,6 +108,7 @@ controls, but are not a fresh audit of a later application build.
 | Original plus compatible preview | Preview is labeled original, or native download silently serves another role | Visible role and downloaded identity agree; original/proxy provenance stays distinct |
 | Long item | Duration cap misclassifies a valid file, or late seek stalls while start plays | Real duration is retained and late seek resumes playback |
 | Missing/error | Thumbnail/avatar or another object's video masks absence; source failure changes review verdict | Exact source gap is visible, original judgment and recovery/source action remain available |
+| CSV / spreadsheet export | Checks UTF-8 BOM via `response.text()` (which strips `U+FEFF`), or treats HTTP 200 as proof of valid encoding | Leading `arrayBuffer()` bytes equal `[0xEF, 0xBB, 0xBF]` and saved file decodes non-ASCII columns intact |
 
 For the tall-image case, measure the bottom of the image, top/bottom of the notice
 and top of the source action after image decode and text wrapping. The action may

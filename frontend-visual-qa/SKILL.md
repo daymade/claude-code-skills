@@ -292,11 +292,13 @@ For a scripted sweep, first prove the target state is reproducible with one of:
 Otherwise label the run a **fresh-session diagnostic**, not a pass.
 
 When the audit must sign in to a SPA, when scripted login fails or bounces back
-to the auth route, or when the target runs on localhost behind shell proxies,
-load
+to the auth route, when the target runs on localhost behind shell proxies, or
+when green unit tests miss runtime provider crashes or high-cardinality toolbar
+overflow, load
 [references/auth-session-and-environment-traps.md](references/auth-session-and-environment-traps.md)
 before filing any login/network finding — those failures are usually the
-driving harness or the environment impersonating a product defect.
+driving harness, environment, or low-cardinality mock setup impersonating or
+hiding a real defect.
 
 After authentication, do not drive from remembered sidebar labels or assume the
 target navigation is already mounted. Record the final URL, a short visible body
@@ -576,10 +578,11 @@ Also verify, when applicable:
   `chrome-error://chromewebdata/`;
 - Electron/native -> canonical app process/window -> native controls and shell.
 
-For a media library, evidence/review viewer or a video-download complaint, load
+For a media library, evidence/review viewer or a video/file-download complaint, load
 [media playback and output cases](references/media-playback-and-output.md)
 before choosing samples. It covers poster-to-playback geometry, portrait/landscape,
-image notices, compatible previews, source identity, seeking and actual downloaded bytes.
+image notices, compatible previews, source identity, seeking and actual downloaded
+bytes (including raw-byte UTF-8 BOM verification for CSV exports).
 For a download that moves from an embedded browser to a system browser, follow
 the same reference's [native handoff check](references/media-playback-and-output.md#embedded-to-system-browser-downloads).
 
