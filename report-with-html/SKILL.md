@@ -199,7 +199,12 @@ For calculators or workbenches that continue from the reader's parameters or
 selection, load `references/interactive-analysis.md` before implementing controls,
 state recovery or the return to the conversation. Keep context preparation,
 state saving and an explicit message send distinct; use a manual handoff in a
-standalone browser.
+standalone browser. For interactive media-triage or sequence-reordering
+workbenches, keep every cited media item playable in place with full
+speaker-distinguished transcripts, prevent scroll-to-top jumps or button
+coordinate shifts when toggling play/selection state, and use compact single-line
+drag-sort strips (~36–42px rows) rather than tall cards when the reader must
+reorder items across a sequence (details in `references/interactive-analysis.md`).
 
 **Evidence comes to the reader; the reader does not travel to the evidence.** When the
 page cites a clause, a screenshot, or a source passage, embed it at the point of citation

@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **report-with-html** (v1.7.9 → v1.7.10). Add layout stability and media-workbench ergonomics rules in `references/interactive-analysis.md` (and route from `SKILL.md`): require in-place playable media paired with full speaker-colored transcripts, zero scroll-to-top jumps or button coordinate shifts on play/triage state changes, and compact single-line drag-sort strips (~36–42px rows) for sequence reordering workbenches.
+
 - **frontend-visual-qa** (v1.22.24 → v1.22.25). Add same-page map scope-switch journeys covering stable object identity, late responses, clickable target geography and contract-bound public renderer reuse.
 
 - **report-with-html** (v1.7.8 → v1.7.9). Add pre-overwrite generator drift gate (unmodified-generator dry-run diff + compare-and-swap SHA check before atomic replace), require direct-HTML conflict reconciliations to sync back into generator sources or explicitly freeze the stale generator, and require multi-view reports to traverse all top-level view states (including conditional `<template>` / `<details>` mounts) during before/after regression checks in `references/long-lived-report-maintenance.md`.
