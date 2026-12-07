@@ -403,6 +403,8 @@ For a layout jump or lost selection during a view switch, use the
 [pending-response transition check](frontend-visual-qa/references/browser-driving-and-observation-traps.md#check-layout-and-selection-during-a-pending-response).
 For continuous zoom and level-of-detail changes on the same map, use its
 [continuous-map recipe](frontend-visual-qa/references/journey-and-page-contracts.md#continuous-zoomable-maps).
+For same-page map scope switches, use its
+[scope-switch journey](frontend-visual-qa/references/journey-and-page-contracts.md#same-page-scope-switches).
 For collection readiness, exact report reading or retained drafts and return state, use its
 [collection and context checks](frontend-visual-qa/references/journey-and-page-contracts.md#collection-readiness-and-retained-context).
 For save or confirmation controls replaced by a result, follow its
