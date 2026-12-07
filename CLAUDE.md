@@ -472,6 +472,8 @@ For a background protected-data read failure, start at
 [macos-permissions' reproduction step](daymade-macos/macos-permissions/SKILL.md#reproduce-the-reported-denial-first).
 Before interpreting preflight logs or grant rows, read its
 [correlation procedure](daymade-macos/macos-permissions/references/tcc-mechanics.md#correlate-preflight-and-grant-evidence).
+For a non-interactive `launchd` daemon hanging silently on an external-volume path or symlink, follow
+[non-interactive launchd removable-volume hang](daymade-macos/macos-permissions/references/tcc-mechanics.md#non-interactive-launchd-removable-volume-hang).
 For an established Full Disk Access repair, use its
 [automated repair SOP](daymade-macos/macos-permissions/references/automated-full-disk-access.md).
 After a permission grant or reset, follow `macos-permissions`'s
