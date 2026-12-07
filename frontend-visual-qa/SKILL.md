@@ -588,7 +588,8 @@ Load
 when the audit includes state transitions, authorization, modes,
 summary-to-detail disclosure, provider/model/runtime truth, routes, transient states, overlays, browser
 outputs, native shells, landing/deck/browser tool/game artifacts, dashboards,
-design-system artifacts, GIS/maps, or review tools.
+design-system artifacts, GIS/maps, or review tools. For same-page map scope
+changes, use [Same-Page Scope Switches](references/journey-and-page-contracts.md#same-page-scope-switches).
 
 For citation markers that promise original evidence, run that reference's
 **Cited Source Inspection** against the actual text, image or PDF and its return path.

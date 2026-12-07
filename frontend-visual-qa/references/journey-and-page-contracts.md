@@ -1079,6 +1079,50 @@ Verify:
 Use a real device when gesture, performance, or device-specific map behavior is
 material. Chrome Device Mode is only an approximation.
 
+### Same-Page Scope Switches
+
+Use this recipe when one map switches between customers, organizations or other
+authorized data scopes. Keep the existing account and permissions; do not acquire
+a broader role to make the journey pass.
+
+1. Choose two permitted scopes, A and B, and identify one real selectable object
+   in each by its stable identity. Record its location and detail identity; do not
+   infer identity from a label, marker count or empty ID.
+2. Open A's object and detail, then switch to B through the ordinary same-page
+   control. Verify B's actual geography renders, its object is visible and
+   clickable, and the opened detail belongs to B. Confirm A's exact object and
+   detail disappear during loading as well as after B succeeds. Repeat B → A,
+   including the product's selection, return and camera behavior.
+3. Through an authorized test harness, hold an A response until after switching
+   to B, then release it while B remains current, without switching back to A.
+   Verify it cannot restore A's markers, density, detail
+   or actions. Exercise the affected failure exits: on denial or revoked access,
+   remove protected content for the denied scope; on an ordinary network failure,
+   retain only B content that remains authorized under the product's recovery
+   contract. Expose the failure and keep A's old objects and detail invisible and
+   inoperable in the current B view. Preserve normal return to A when A remains
+   authorized. Bind concurrent reads with the existing
+   [parallel response check](browser-driving-and-observation-traps.md#bind-parallel-responses-to-the-action);
+   do not equate the first completed request with the selected scope.
+4. When the product explicitly promises public basemap or renderer reuse, verify
+   that contract separately from private data replacement, using actual canvas
+   identity and relevant resource/render observations. Do not require reuse for
+   products that make no such promise, or treat a retained canvas as proof that
+   the new map rendered correctly.
+
+Use A's known exact object as the negative control. A cluster, coverage marker or
+marker without an entity ID is not evidence that A leaked into B: inspect its
+members or compare the known object's geographic position and opened identity.
+Likewise, a missing DOM marker alone does not prove old canvas geometry or click
+actions disappeared. Preserve an unknown result when the harness cannot observe
+the relevant layer safely.
+
+If switch latency is in scope, bind timings to the same action and target:
+selection → target data → visible target marker → successful detail click. Report
+complete-map readiness separately; an early marker does not prove the basemap was
+complete then. Use the project's timing contract and evidence owner rather than
+adding a universal threshold or a second performance SOP.
+
 ### Relationship Maps With Semantic Zoom
 
 Use this bounded recipe when the map explains work, dependencies or handoffs.
