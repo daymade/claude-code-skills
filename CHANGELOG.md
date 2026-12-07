@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **macos-permissions** (`daymade-macos` v1.35.6 → v1.35.7). Document the non-interactive `launchd` removable-volume silent-hang fingerprint (`__open` blocking until timeout when a symlink resolves under `/Volumes/*` without Removable Volumes TCC) and the pure `islink`/`readlink` avoidance pattern in `references/tcc-mechanics.md`, routed from `SKILL.md`.
+
 - **asr-transcribe-to-text** (`daymade-audio` v1.65.24 → v1.65.25). Reuse a complete same-source platform transcript for ordinary text understanding and retain separate evidence requirements for exact wording, timing, and speakers.
 
 - **report-with-html** (v1.7.9 → v1.7.10). Add layout stability and media-workbench ergonomics rules in `references/interactive-analysis.md` (and route from `SKILL.md`): require in-place playable media paired with full speaker-colored transcripts, zero scroll-to-top jumps or button coordinate shifts on play/triage state changes, and compact single-line drag-sort strips (~36–42px rows) for sequence reordering workbenches.
