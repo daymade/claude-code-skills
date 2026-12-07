@@ -202,6 +202,35 @@ def main() -> int:
             any("role-less" in item["text"] for item in report["candidates"]),
         )
 
+        print("[9] quick_validate catches unescaped '%' in argparse add_argument(help=...) statically")
+        bad_cli_skill = make_skill(tmp, "bad-argparse-help")
+        (bad_cli_skill / "scripts").mkdir()
+        (bad_cli_skill / "scripts" / "cli.py").write_text(
+            "import argparse\n"
+            "raise RuntimeError('validator must never execute inspected scripts')\n"
+            "def build_parser():\n"
+            "    p = argparse.ArgumentParser()\n"
+            "    p.add_argument('--strips', help='Export t=15%|55% review strips')\n"
+            "    return p\n",
+            encoding="utf-8",
+        )
+        ok_bad_cli, msg_bad_cli = validate_skill(bad_cli_skill)
+        check("unescaped '%' in add_argument(help=...) is rejected without executing script",
+              (not ok_bad_cli) and ("cli.py" in msg_bad_cli) and ("%%" in msg_bad_cli), msg_bad_cli)
+
+        good_cli_skill = make_skill(tmp, "good-argparse-help")
+        (good_cli_skill / "scripts").mkdir()
+        (good_cli_skill / "scripts" / "cli.py").write_text(
+            "import argparse\n"
+            "def build_parser():\n"
+            "    p = argparse.ArgumentParser()\n"
+            "    p.add_argument('--strips', help='Export t=15%%|55%% (default: %(default)s, count=%(default)d)')\n"
+            "    return p\n",
+            encoding="utf-8",
+        )
+        ok_good_cli, msg_good_cli = validate_skill(good_cli_skill)
+        check("properly escaped '%%' and %(default)s pass validation", ok_good_cli, msg_good_cli)
+
     print()
     print(f"selftest_validators: {len(PASS)} passed, {len(FAIL)} failed")
     if FAIL:

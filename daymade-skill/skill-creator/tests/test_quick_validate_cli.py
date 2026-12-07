@@ -35,3 +35,47 @@ def test_malformed_options_fail_before_validation(tmp_path, flags):
     assert result.returncode == 2
     assert "error:" in result.stderr
     assert "SKILL.md not found" not in result.stdout
+
+
+def test_argparse_unescaped_percent_help_rejected_statically(tmp_path):
+    skill = tmp_path / "bad-cli-help"
+    (skill / "scripts").mkdir(parents=True)
+    (skill / "SKILL.md").write_text(
+        "---\nname: bad-cli-help\ndescription: Validate CLI help strings.\n---\n"
+        "# Bad CLI\n\nRuns scripts/tool.py.\n"
+    )
+    (skill / "scripts" / "tool.py").write_text(
+        "import argparse\n"
+        "raise RuntimeError('must not execute')\n"
+        "p = argparse.ArgumentParser()\n"
+        "p.add_argument('--strips', help='Export t=15%|55% review strips')\n"
+    )
+    result = subprocess.run(
+        [sys.executable, "-m", "scripts.quick_validate", str(skill), "--audience", "public"],
+        cwd=Path(__file__).resolve().parents[1],
+        capture_output=True, text=True, check=False,
+    )
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert "scripts/tool.py" in result.stdout
+    assert "%%" in result.stdout
+
+
+def test_argparse_escaped_percent_and_named_placeholders_pass(tmp_path):
+    skill = tmp_path / "good-cli-help"
+    (skill / "scripts").mkdir(parents=True)
+    (skill / "SKILL.md").write_text(
+        "---\nname: good-cli-help\ndescription: Validate escaped CLI help strings.\n---\n"
+        "# Good CLI\n\nRuns scripts/tool.py.\n"
+    )
+    (skill / "scripts" / "tool.py").write_text(
+        "import argparse\n"
+        "p = argparse.ArgumentParser()\n"
+        "p.add_argument('--strips', help='Export t=15%%|55%% (default: %(default)s, count=%(default)d)')\n"
+    )
+    result = subprocess.run(
+        [sys.executable, "-m", "scripts.quick_validate", str(skill), "--audience", "public"],
+        cwd=Path(__file__).resolve().parents[1],
+        capture_output=True, text=True, check=False,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "Skill is valid!" in result.stdout

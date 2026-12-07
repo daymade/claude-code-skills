@@ -219,6 +219,8 @@ Read this section when writing a validator, gate or acceptance recipe, or before
 
    - **Keep CLI guard flags fail-closed and dynamically loaded modules free of import-time file I/O.** Never guard an explicit validation flag with a truthy check (`if args.spec:`) that lets `--spec ""` silently disable the gate instead of failing closed; explicitly reject non-finite floats (`NaN`/`Inf`), Python booleans matching `isinstance(v, int)`, and cross-runtime URL parser discrepancies (such as hostless or empty-userinfo `@` authorities). When a script may be loaded standalone via `importlib` / `exec_module` by sibling tools or isolated tests, load sibling reference files lazily on demand rather than failing at import time.
 
+   - **Exercise every CLI `--help` path from the installed location and verify dual-surface links on Skill renames.** Unit tests that only invoke `main([...])` skip Python `argparse._expand_help()`, letting unescaped `%` literals in `add_argument(..., help=...)` (e.g. `t=15%|55%` instead of `t=15%%|55%%`) pass tests and crash on first consumer `--help`; cover `build_parser().format_help()` in tests (in addition to `quick_validate`'s static AST check) and smoke-run `<installed-script> --help` after install. When renaming or removing a registered Skill, verify the full surface atomically: `.claude-plugin/marketplace.json`, CI path filters, cross-skill/knowledge-base routes, AND both local link surfaces (`~/.agents/skills/` and `~/.claude/skills/`), removing stale old-name symlinks so old names neither ghost-trigger nor block installer preflight.
+
 For historical evidence behind these procedures, inspect [developer-casebook.md](developer-casebook.md) only when investigating that failure.
 
 ## Shared discipline names
