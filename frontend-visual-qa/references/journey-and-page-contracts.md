@@ -1096,10 +1096,12 @@ a broader role to make the journey pass.
 3. Through an authorized test harness, hold an A response until after switching
    to B, then release it while B remains current, without switching back to A.
    Verify it cannot restore A's markers, density, detail
-   or actions. Exercise the affected denial/failure exit: retain only the public
-   map content allowed by the product, expose the failure, and keep the old scope
-   invisible and inoperable in the current B view. Preserve normal return to A
-   when A remains authorized. Bind concurrent reads with the existing
+   or actions. Exercise the affected failure exits: on denial or revoked access,
+   remove protected content for the denied scope; on an ordinary network failure,
+   retain only B content that remains authorized under the product's recovery
+   contract. Expose the failure and keep A's old objects and detail invisible and
+   inoperable in the current B view. Preserve normal return to A when A remains
+   authorized. Bind concurrent reads with the existing
    [parallel response check](browser-driving-and-observation-traps.md#bind-parallel-responses-to-the-action);
    do not equate the first completed request with the selected scope.
 4. When the product explicitly promises public basemap or renderer reuse, verify
