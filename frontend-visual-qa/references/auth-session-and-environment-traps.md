@@ -12,6 +12,7 @@ environment.
 - Login Driving Traps
 - Post-Login Navigation Contract Drift
 - Environment Hijack Diagnostics
+- Unit-Test Blind Spots That Pass While Production Breaks
 - Fixed-Overlay Screenshot Collapse
 
 ## Login Driving Traps
@@ -201,6 +202,32 @@ practices to eliminate that failure class:
   attach a per-image timeout fallback so stalled assets are classified as
   `still loading` rather than conflated with `broken` (`naturalWidth === 0` or
   failed decode) or hanging the capture script.
+
+## Unit-Test Blind Spots That Pass While Production Breaks
+
+Green component tests (Level D) routinely miss two runtime-only failures that
+only surface in a real browser against real data:
+
+### 1. Test-harness context providers mask missing page-owned providers
+
+When a shared test helper wraps every rendered component in a context provider
+(such as a query client, theme, or router provider) that the production app
+shell does not mount globally on that route, unit tests pass while the real
+route crashes on cold load (for example, `No QueryClient set`). Always enter
+the audited route cold through the production app shell and check console/page
+errors; when writing regression tests for a route page, render the page bare
+without synthetic outer providers that the real shell does not guarantee.
+
+### 2. Low-cardinality mock fixtures hide real-database toolbar overflow
+
+Unit and fixture tests commonly seed 2–3 tenants, organizations, or categories,
+where a horizontal segmented switcher or chip bar fits cleanly on one line.
+Against a populated production database with 10+ active entities (many having
+zero items in the current view), the same bar wraps into multiple rows or
+overflows the topbar. Verify horizontal filter bars and segmented switchers
+against realistic entity counts in the real browser, and keep read-side filters
+(populated entities plus any URL-active item) separate from create/write
+selectors (all authorized active entities).
 
 ## Fixed-Overlay Screenshot Collapse
 
