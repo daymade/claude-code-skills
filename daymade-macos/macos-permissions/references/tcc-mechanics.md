@@ -84,6 +84,27 @@ fingerprint decides the fix before any System Settings click (2026-12-06, Ghostt
   files in tool tmp dirs (e.g. git-lfs `tmp/`); safe to delete after confirming no git-lfs
   process is in flight.
 
+### Non-interactive launchd removable-volume hang
+
+Unlike an interactive terminal (which returns `EPERM` immediately when its hosting app lacks
+Removable Volumes access), a non-interactive `launchd` service that calls `open()` on a file under
+`/Volumes/<ExternalVolume>` — often unexpectedly through a home-directory symlink — can block
+silently in kernel `__open` waiting on a TCC authorization path that no user session answers,
+hanging until the parent service kills it on timeout (`SIGKILL`).
+
+- **Fingerprint**: the exact same command succeeds in milliseconds from an interactive terminal
+  (whose hosting app already holds Removable Volumes or FDA), while the `launchd` consumer
+  repeatedly hits timeout with near-zero CPU time. Confirm by running `sample <pid> 1` while the
+  child is hung (leaf syscall frame stuck in `__open` with no active child subprocess) and checking
+  symlink targets on the accessed paths.
+- **Preferred fix (avoid external-volume opens in read-only daemons)**: before granting broad
+  Full Disk Access to a background service or interpreter, check whether the daemon actually needs
+  files on `/Volumes/*`. For read-only health aggregators or status readers, reject external-volume
+  targets up front by walking path components with `os.path.islink()` and `os.readlink()` (with a
+  bounded hop limit) **without calling `open()`, `stat()`, or `realpath()` on `/Volumes/*`**, and
+  fall back to equivalent boot-volume local logs or receipts. Grant Removable Volumes / FDA only
+  when the daemon genuinely owns external-volume data.
+
 ## Schema (stable core of the `access` table)
 
 ```sql
