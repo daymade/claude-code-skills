@@ -358,7 +358,7 @@ def find_argparse_help_percent_bugs(source_text: str) -> list[tuple[int, str, st
         return []
     try:
         tree = ast.parse(source_text)
-    except SyntaxError:
+    except (SyntaxError, ValueError):
         return []
 
     bugs: list[tuple[int, str, str]] = []
@@ -530,7 +530,7 @@ def validate_skill(skill_path, audience=None):
             if "__pycache__" in f.parts:
                 continue
             try:
-                scan_targets.append((str(f.relative_to(skill_path)), f.read_text(encoding="utf-8")))
+                scan_targets.append((f.relative_to(skill_path).as_posix(), f.read_text(encoding="utf-8")))
             except (OSError, UnicodeDecodeError):
                 continue
 
