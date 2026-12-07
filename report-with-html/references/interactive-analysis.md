@@ -21,6 +21,28 @@ Show whether a selection covers visible rows, all filtered rows or individually
 marked records. Keep selected items inspectable when a filter hides them; make
 clearing the selection explicit. Do not identify a record by its screen position.
 
+### Layout stability and ergonomics for media-triage and sequencing workbenches
+
+When a workbench helps a reviewer inspect audio/video/image items, triage quotes,
+or reorder clips into a rough sequence, enforce three interaction constraints:
+
+1. **Playable in place with complete speaker-colored transcripts.** Every cited
+   audio, video or image item must be directly playable/inspectable where it is
+   referenced, paired with the complete transcript color-coded by speaker and
+   scoped to the current subject (filter out unrelated records/entities instead
+   of mixing them into the review list).
+2. **Zero-jump layout stability on play and triage actions.** Playing media,
+   seeking, or toggling a row's status (for example `include` / `audio-only` /
+   `exclude-blocklist`) must never reset viewport scroll position to the top or
+   shift action-button coordinates mid-triage. Preserve the scroll anchor across
+   state re-renders and keep action controls in fixed-width, non-wrapping columns
+   so repeated clicks land on the same target.
+3. **Compact single-line strips for drag-and-drop sequencing.** Tall multi-line
+   detail cards (where only 2–4 items fit on one desktop screen) break drag-sort
+   usability. Provide a dedicated compact single-line sequencing view (~36–42px
+   per row so 12–18 items fit in one desktop viewport) while keeping full media
+   playback and multi-state triage switches accessible without leaving the list.
+
 ## Carry the reader's context into the next question
 
 Offer an explicit action to prepare a follow-up only when the task needs one.
