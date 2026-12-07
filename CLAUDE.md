@@ -919,6 +919,17 @@ or recording, reviewing or withdrawing a forecast, load
 authority for CLI and local journal layout. Keep detailed commands and changing
 account or forecast state out of this file.
 
+For Google Antigravity quota reset announcements, teasers, or Gemini vs. 3P pool
+scope checks, enter [varun-reset-antigravity](varun-reset-antigravity/SKILL.md).
+Treat [query_antigravity_usage.py](varun-reset-antigravity/scripts/query_antigravity_usage.py),
+[reset_attribution.py](varun-reset-antigravity/scripts/reset_attribution.py), and
+[forecast_log.py](varun-reset-antigravity/scripts/forecast_log.py) as the executable
+authorities for live dual-pool readings, mechanical claim gating, and the local
+forecast/finding ledger; follow [quota mechanics and attribution](varun-reset-antigravity/references/quota-mechanics-and-attribution.md)
+and [forecast feedback](varun-reset-antigravity/references/forecast-feedback.md) for
+pool attribution and append-only ledger rules. Keep detailed commands and changing
+account or forecast state out of this file.
+
 ### Subscription Quota Calibration
 
 For Antigravity or Codex subscription dollar calibration and lockout forensics, enter [ai-quota-calibrator](ai-quota-calibrator/SKILL.md) and use [calibrate_quota.py](ai-quota-calibrator/scripts/calibrate_quota.py) as the executable authority.
