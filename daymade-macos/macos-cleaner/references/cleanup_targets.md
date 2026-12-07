@@ -48,13 +48,15 @@ Do not delete `/Library/Caches/*` as a category. Identify the owning subsystem, 
 
 **Safety**: 🟡 **Rebuildable**
 
-**Impact**: Will need to re-download packages on next install/upgrade
+**Impact**: Re-downloading packages on next install/upgrade; `brew cleanup` (including `-s` and `--prune=all`) also removes older installed `/opt/homebrew/Cellar` or `/usr/local/Cellar` formula versions, not only cached downloads, which can disrupt background services or scripts pinned to a specific Cellar path. Run `brew cleanup --prune=all -n` (`--dry-run`) first to verify whether Cellar versions or only cache files are listed.
 
 **Cleanup after the exact Homebrew impact is approved**:
 ```bash
 brew cleanup -s          # Safe cleanup (removes old versions)
-brew cleanup --prune=all # Aggressive cleanup (removes all cached downloads)
+brew cleanup --prune=all # Category-wide: removes all cache files AND old Cellar versions of installed formulae
 ```
+
+Note that `brew cleanup -s` scrubs cache downloads while keeping downloads for currently installed formulae/casks, whereas `brew cleanup --prune=all` removes all cache files; both also delete old Cellar formula versions. If active daemons or scripts depend on pinned Homebrew Cellar versions and Cellar paths must stay untouched, do not run `brew cleanup` wholesale; inspect exact files inside `$(brew --cache)/downloads` instead and move only approved download archives to Trash.
 
 #### npm Cache
 
