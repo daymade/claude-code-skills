@@ -4,6 +4,7 @@ Quick validation script for skills - minimal version
 """
 
 import argparse
+import ast
 from contextlib import redirect_stdout
 import io
 import json
@@ -318,6 +319,72 @@ def find_unreachable_references(skill_path: Path, content: str) -> list[str]:
     return [f for f in files if f not in reachable]
 
 
+class _ArgparseHelpDummy:
+    """Numeric/string placeholder for static argparse help %-interpolation checks."""
+
+    def __str__(self) -> str:
+        return "x"
+
+    def __repr__(self) -> str:
+        return "'x'"
+
+    def __int__(self) -> int:
+        return 0
+
+    def __float__(self) -> float:
+        return 0.0
+
+    def __index__(self) -> int:
+        return 0
+
+
+class _ArgparseHelpParams(dict):
+    def __missing__(self, key: str) -> _ArgparseHelpDummy:
+        return _ArgparseHelpDummy()
+
+
+def find_argparse_help_percent_bugs(source_text: str) -> list[tuple[int, str, str]]:
+    """
+    Statically detect unescaped '%' in argparse add_argument(..., help=...) literals.
+
+    Python's argparse._expand_help() runs printf-style '%' interpolation on every
+    add_argument(help=...) string when rendering --help. Unit tests that only call
+    main([...]) never render --help, so an unescaped literal like 't=15%|55%' passes
+    tests and crashes at runtime with ValueError on first consumer --help.
+
+    Inspects AST string constants only; never imports or executes the script.
+    """
+    if "add_argument" not in source_text or "%" not in source_text:
+        return []
+    try:
+        tree = ast.parse(source_text)
+    except (SyntaxError, ValueError):
+        return []
+
+    bugs: list[tuple[int, str, str]] = []
+    params = _ArgparseHelpParams()
+    for node in ast.walk(tree):
+        if (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and node.func.attr == "add_argument"
+        ):
+            for kw in node.keywords:
+                if (
+                    kw.arg == "help"
+                    and isinstance(kw.value, ast.Constant)
+                    and isinstance(kw.value.value, str)
+                    and "%" in kw.value.value
+                ):
+                    text = kw.value.value
+                    try:
+                        text % params
+                    except (ValueError, TypeError, KeyError) as exc:
+                        snippet = text if len(text) <= 80 else text[:77] + "..."
+                        bugs.append((kw.value.lineno, str(exc), snippet))
+    return bugs
+
+
 def validate_internal_paths(skill_path: Path, content: str) -> tuple[bool, list[str]]:
     """
     Verify skill-internal path references actually exist.
@@ -463,7 +530,7 @@ def validate_skill(skill_path, audience=None):
             if "__pycache__" in f.parts:
                 continue
             try:
-                scan_targets.append((str(f.relative_to(skill_path)), f.read_text(encoding="utf-8")))
+                scan_targets.append((f.relative_to(skill_path).as_posix(), f.read_text(encoding="utf-8")))
             except (OSError, UnicodeDecodeError):
                 continue
 
@@ -499,6 +566,20 @@ def validate_skill(skill_path, audience=None):
                 print(f"{chr(9992)}  WARNING: Found personal/project-specific identifiers in {rel_name}:")
                 print(f"   {personal_list}")
                 print(f"   These are fine for private projects but should be reviewed before sharing.")
+
+        # Catch unescaped '%' in argparse add_argument(help=...) statically (zero execution).
+        if rel_name.startswith("scripts/") and rel_name.endswith(".py"):
+            argparse_bugs = find_argparse_help_percent_bugs(file_content)
+            if argparse_bugs:
+                details = "\n".join(
+                    f"  - {rel_name}:{ln}: {err} (help={snippet!r})"
+                    for ln, err, snippet in argparse_bugs[:5]
+                )
+                return False, (
+                    "Unescaped '%' in argparse add_argument(help=...) will crash --help "
+                    "(escape literal '%' as '%%'):\n"
+                    f"{details}"
+                )
 
         # Warn about broken skill-internal references inside reference docs
         # (SKILL.md gets the hard-fail check above; references get a warning).
