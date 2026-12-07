@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **asr-transcribe-to-text** (`daymade-audio` v1.65.24 → v1.65.25). Reuse a complete same-source platform transcript for ordinary text understanding and retain separate evidence requirements for exact wording, timing, and speakers.
+
 - **report-with-html** (v1.7.9 → v1.7.10). Add layout stability and media-workbench ergonomics rules in `references/interactive-analysis.md` (and route from `SKILL.md`): require in-place playable media paired with full speaker-colored transcripts, zero scroll-to-top jumps or button coordinate shifts on play/triage state changes, and compact single-line drag-sort strips (~36–42px rows) for sequence reordering workbenches.
 
 - **frontend-visual-qa** (v1.22.24 → v1.22.25). Add same-page map scope-switch journeys covering stable object identity, late responses, clickable target geography and contract-bound public renderer reuse.
