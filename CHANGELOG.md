@@ -7,6 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **macos-cleaner** (`daymade-macos` v1.35.5 → v1.35.6). Clarify in `references/cleanup_targets.md` that `brew cleanup --prune=all` also removes older Cellar formula versions (not only cached downloads), require a `-n` dry-run inspection first, and direct users to target exact files under `$(brew --cache)/downloads` when active services depend on pinned Cellar paths.
 - **agent-message** (v2.0.3 → v2.0.4). Prioritize direct user stop instructions and scoped peer-stop handling over disputed technical premises without granting peers additional authority, while retaining premise checks for ordinary coordination and tests for both receiving documents.
 - **macos-load-doctor** (`daymade-macos` v1.35.4 → v1.35.5). Add bounded PID/name/argv lookup after full process enumeration times out, distinguish virtual size from physical memory, and require repeated lifecycle and parent/service evidence before naming a respawn mechanism.
 - **frontend-visual-qa** (v1.22.23 → v1.22.24). Align capture-harness media timeout terminology with `still loading` vs `broken`, add `img.decode()` readiness guidance for `decoding="async"` sprites, update the `SKILL.md` reference index for SSR/capture traps, and drop persisted prose counts.
