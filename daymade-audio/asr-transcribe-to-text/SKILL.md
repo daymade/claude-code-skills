@@ -34,13 +34,15 @@ media unless the user permits a time-mapped derivative. Metered billing alone
 does not authorize speedup; follow the preprocessing conditions below.
 
 Before starting transcription, check the owning project's transcript catalog,
-external source index, and declared prior-work carriers for an existing
-canonical transcript using source ID, date, title, and entity terms. A verified
-human-reviewed/current transcript ends transcription unless the user explicitly
-asked for a new independent comparison. Raw audio existing is not a reason to
-regenerate text that already exists.
+external source index, and known prior executor for existing text. Use source ID,
+date, title, and entity terms to locate candidates, then verify the recording
+match and read the current body. Prefer the canonical transcript when available.
+For ordinary text understanding, use a complete, readable same-source platform
+transcript even if it is awaiting human correction. Identify it as unreviewed
+and verify exact wording, timing, or speakers separately when they affect the result.
 
-When no canonical transcript exists:
+If existing text cannot meet the requested coverage or accuracy, or the user
+asks for an independent comparison:
 
 1. For ordinary meeting/DJI recordings where cloud processing is allowed, use
    Feishu Minutes as the normal primary route (preprocess to a small M4A first).
@@ -275,11 +277,11 @@ Wrote upload.m4a
 
 ## Option: Upload to Feishu Minutes for transcription
 
-Use this path with the selected original video or preprocessed audio when the
-user wants **Feishu Minutes**, or
-when an ordinary meeting/DJI recording has no canonical transcript and cloud
-processing is allowed. It is the normal meeting-audio route, not a fallback
-that requires a failed local run first.
+Use this path when the user explicitly requests a new **Feishu Minutes** upload,
+or when an ordinary meeting/DJI recording still needs transcription after the
+[transcript preflight](#route-before-asr-the-transcript-is-the-result-not-the-run)
+and cloud processing is allowed. Use the original video or the permitted audio
+input for the selected route.
 
 **Trigger phrases**: 传到妙记 / 上传到飞书妙记 / 让妙记转写 / create a minute from this audio / upload to Feishu minutes.
 

@@ -8,14 +8,14 @@ description: >-
 
 # Choose where to transcribe
 
-Use this procedure after the owning workflow has ruled out a verified current
-transcript. The operator selects among existing authorized routes; the tools
-below do not install a model, create a queue or mutate a shared service.
+Use this procedure when the owning workflow still needs a transcription run
+after checking existing text. Select among the existing authorized routes and
+keep model and service provisioning under their existing owners.
 
 ## Reuse before moving bytes
 
-1. Check the owning project's catalog and source identity for human-reviewed
-   text. Use that artifact unless an independent comparison was requested.
+1. Follow the [transcript preflight](../SKILL.md#route-before-asr-the-transcript-is-the-result-not-the-run)
+   and carry forward its source identity, coverage, and review status.
 2. Check the selected producer's receipts and checkpoints. Match source bytes,
    producer/model contract, artifact hashes and requested output obligations.
    A plain-text receipt does not establish timestamps or speaker accuracy.
