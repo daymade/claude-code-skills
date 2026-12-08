@@ -153,6 +153,12 @@ verify that backup before deletion. Local Git preservation belongs to `git-safet
 projects, packages, release assets, Actions artifacts, Pages/DNS, team permissions, and other hosted
 surfaces require their own export or migration decision.
 
+Check `gh auth status --hostname HOST` before attempting CLI deletion: routine tokens usually carry
+`repo`, `read:org`, and `gist` without `delete_repo`. When `delete_repo` is absent, prefer handing
+the one-step deletion to the user in GitHub repository **Settings → Danger Zone** so routine CLI
+credentials stay least-privileged. Only run `gh auth refresh -h HOST -s delete_repo` when the user
+explicitly authorizes that scope delta, and offer to revoke it afterward with `-r delete_repo`.
+
 ```bash
 gh repo view OWNER/REPO \
   --json nameWithOwner,visibility,isPrivate,isArchived,defaultBranchRef,forkCount,url

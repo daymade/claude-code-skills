@@ -104,6 +104,10 @@ gh api -X GET repos/COPY_OWNER/REPO/actions/permissions --jq '.enabled'
 
 Require `false` before import. Restore with `enabled=true` through the same
 endpoint when requested; retain other policy fields when changing existing policy.
+Even with `enabled: false` confirmed, `gh run list` after a push can still include
+GitHub's built-in dynamic dependency-graph runs (such as `Graph Update: ...`);
+distinguish those system runs from repository `.github/workflows/` workflows instead
+of reporting an Actions leak.
 
 Enumerate source branches and tags. A normal clone stores extra branches under
 `refs/remotes/upstream/`; `git push --all` copies only local branches. Build explicit
@@ -174,7 +178,11 @@ or key fingerprint before retrying. Re-probe identities after a manual handoff.
 
 Complete only when the default account remains active, each source is readable
 through its selected account, every requested branch/tag matches fresh hosted
-destination refs, and the real sync command succeeds. For an unchanged copy,
+destination refs, and the real sync command succeeds. For independent remote
+readback of large repositories over slow links, pair `git ls-remote` with
+`git clone --filter=blob:none --no-checkout` to verify the complete remote commit
+graph, branch/tag tips, tree file listing, and submodule gitlinks without
+re-downloading historical blobs (whereas `--depth 1` omits history-graph verification). For an unchanged copy,
 confirm local HEAD equals the selected upstream and destination tips and the
 checkout is clean and tracks `origin`. For destination-only commits, verify
 upstream containment instead of demanding SHA equality. Report uncopied LFS or
