@@ -960,6 +960,15 @@ Use the artifact's real job rather than dashboard conventions.
   them.
 - Landing pages should make the value, identity, and primary action legible
   before decorative depth, and preserve that path on the intended phone width.
+- When a landing page passes mechanical checks yet still reads like an internal
+  manual, slide deck, or generic AI template, pair deterministic Track B checks
+  (including self-hosted font actual-load verification via
+  `silent_degradation_probe.mjs font` and asserting zero unintended third-party
+  or cross-border font requests) with an independent blind Track A critique
+  ([double-blind visual critique](history-derived-checklist.md#double-blind-visual-critique-and-convergence-stop-gate))
+  that inspects only full-page screenshots and the project's design contract
+  (`DESIGN.md` or equivalent) for brochure bloat, boilerplate copy, and
+  misplaced compliance or operational disclosures.
 - HTML decks/slides must be inspected page by page at the exact projection or
   delivery canvas; a clean first slide or a 1440 desktop screenshot cannot prove
   a 1920 by 1080 presentation.

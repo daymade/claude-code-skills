@@ -57,6 +57,17 @@
 - 多行 TSV 合成粘贴曾未落入 webview 表格；逐字段 `set_value` 后读回，不据此推断当前所有粘贴或表单都不可靠。
 - 弹窗滚动参数按当前 schema；报“already at end”而按钮仍塌陷时，保留该容器状态，不直接判全页到底或自动放大窗口。
 
+### macOS 原生 AppKit / SwiftUI 表单与邮件客户端
+
+以下配方来自 macOS 原生表单实测，按当前宿主工具合同和控件状态选用，不得用 `ok:true` 替代消费端读回：
+
+- **`NSSecureTextField` 密码框**：`paste()` 在部分原生密码框会返回 `ok:true` 但静默不写入；改用绑定目标控件的键盘输入（确认焦点落在该密码框），随后用截图核对密文圆点数与预期密码长度一致。
+- **`NSNumberFormatter` 数值框与 `NSTableView` 单元格**：仅 `set_value` 或界面显示默认值不代表已提交 Cocoa 底层绑定（例如 Apple Mail SMTP 端口显示 `465` 但未提交导致底层仍连 `port 0`）；应实际键入或粘贴后发 `Tab` / `Return` 提交，再独立读回。对 `NSTableView` 内联编辑单元（如 Apple Mail `Edit Email Addresses…`），`AXConfirm` 会切换编辑态开/关——触发前先核 `focused_element`，仅在未聚焦时调用 `AXConfirm`，避免先 `set_value` 预写后再粘贴导致表委托未感知变更；附着模态 sheet 的父窗 `activateWindow` 若报告聚焦窗口为 sheet `window_id`，说明 sheet 已随父窗抬起，直接按该 sheet `window_id` 继续观察。
+- **SwiftUI 模态表与用户接管**：系统设置等 SwiftUI 模态表（如 `Internet Accounts → Details…`）的原生输入框可能拒绝后台公用通道、右对齐文本易偏靶或把点击透传至后方父窗；当目标应用自身提供原生 AppKit 编辑入口（如 Apple Mail `Accounts`）时，优先走原生入口。工具回执或现场观察到用户接管（如 `user_intervened: true`）时立即停手让出，不与用户抢焦点。
+- **邮件客户端配置后的消费端验收**：配置完账户后不能仅凭面板显示 `Online` 判完成；在 Apple Mail 中用 **Connection Doctor** 同屏核对 IMAP 与 SMTP 双绿，检查收件同步时避开 Mail Categories 默认停在 `Primary` 造成的假空，改核侧栏未读数与 `All Mail`，改完发件人显示名后实开一封新邮件核对 `From:` 下拉项真实呈现，并在收尾关净临时设置、诊断和撰写窗口。
+
+以上判断与读回由执行 agent 按当前工具合同落实，文档本身不强制拦截。
+
 ## 弹窗（授权/确认）SOP
 
 1. 通过当前窗口目录或只读 Quartz 观察定位弹窗；无名、尺寸或 layer 只能提供候选身份。

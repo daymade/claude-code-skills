@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **kimi-use** (`kimi-use` v1.8.10 → v1.8.11). Add macOS native AppKit/SwiftUI form and Mail-client automation recipes to `references/kimi-cu-desktop-automation.md` covering `NSSecureTextField` keyboard input and dot-count readback, `NSNumberFormatter`/`NSTableView` commit semantics and `AXConfirm` focus-toggle guards, SwiftUI modal-sheet native fallbacks, `user_intervened` yielding, and Mail Connection Doctor / `All Mail` / Compose `From:` verification.
+
+- **frontend-visual-qa** (`frontend-visual-qa` v1.22.26 → v1.22.27). Add a landing-page dual-track QA bullet in `references/journey-and-page-contracts.md` pairing self-hosted font and zero-external-font Track B checks with blind Track A screenshot critique against the project's design contract.
+
 - **agent-message** (`agent-message` v2.0.5 → v2.1.0). Add bidirectional local `dsh:<id>` durable inbox transport (`scripts/dsh_transport.py`), discovery (`list --provider dsh|all`), event-driven `wait`/`inbox`/`reply`/`verify` support with strict `0700`/`0600` private permissions and 1 MiB JSONL frame enforcement, plus unit test suite (`tests/test_dsh_endpoint.py`).
 
 - **macos-cleaner** (`daymade-macos` v1.35.9 → v1.35.10). Deduplicate the pnpm store retirement classification note in `references/cleanup_targets.md` by cross-referencing `#node_modules`, and include `*.sqlite3` alongside `*.db` and `*.sqlite` under Active Databases to match `references/safety_rules.md`.
