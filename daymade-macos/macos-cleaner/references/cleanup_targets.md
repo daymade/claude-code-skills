@@ -91,7 +91,8 @@ pip3 cache purge
 **pnpm store.** Always run `pnpm store path` in the relevant project context
 before classifying any `store/v*` directory as obsolete. Directory version numbers
 alone cannot identify the active store. Check other pnpm configurations that may
-use the candidate. Reclaiming any store directory remains a separate user decision.
+use the candidate. For hard-link/clone allocation and store-retirement
+classification, see [node_modules](#node_modules).
 
 ## Application Logs
 
@@ -587,7 +588,7 @@ tmutil deletelocalsnapshots <snapshot_date>
 
 ### Active Databases
 
-- `*.db`, `*.sqlite` files for running applications
+- `*.db`, `*.sqlite`, `*.sqlite3` files for running applications
 - Docker volumes in active use
 
 For SQLite databases growing with historical revisions, never assume a row is
