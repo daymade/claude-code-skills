@@ -706,6 +706,11 @@ recycle bin, enter [lark-cli-router's deletion and recovery route](lark-cli-rout
 For a group handoff or a reply to a specific message, follow
 [lark-cli-router's group-message workflow](lark-cli-router/SKILL.md#group-messages).
 
+### Feishu Private File Delivery
+
+When an original exceeds the Feishu IM attachment limit and the user has
+authorized delivery to their own DM, follow [private large-file delivery](lark-cli-router/references/private-file-delivery.md).
+
 ### Feishu External Collaboration
 
 For external customer groups paired with Wiki pages, enter
