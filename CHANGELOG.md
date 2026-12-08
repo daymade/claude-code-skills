@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **github-ops** (`github-ops` v1.20.17 → v1.20.18). Classify zero-job `startup_failure` runs across events when all matching self-hosted runners are online and idle, and add the exact-commit `git archive` local CI equivalence recipe for sparse linked worktrees in `references/workflow_operations.md`.
+
 - **frontend-visual-qa** (v1.22.25 → v1.22.26). Add raw-byte UTF-8 BOM verification for CSV/spreadsheet exports (`arrayBuffer()` vs `response.text()`) in `references/media-playback-and-output.md` and two unit-test blind spots (test-harness context providers masking missing page-owned providers; low-cardinality mock fixtures hiding high-cardinality toolbar overflow) in `references/auth-session-and-environment-traps.md`, with matching routing lines in `SKILL.md`.
 
 - **macos-permissions** (`daymade-macos` v1.35.6 → v1.35.7). Document the non-interactive `launchd` removable-volume silent-hang fingerprint (`__open` blocking until timeout when a symlink resolves under `/Volumes/*` without Removable Volumes TCC) and the pure `islink`/`readlink` avoidance pattern in `references/tcc-mechanics.md`, routed from `SKILL.md`.

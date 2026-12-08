@@ -452,6 +452,7 @@ Classify the observed run before taking action:
 | `action_required` | Inspect the run/UI for a fork-contributor approval requirement. A different approval cause needs its own procedure. |
 | Queued or in progress | Observe the existing run; do not approve or rerun it to create another attempt. |
 | Failed or never started | Inspect jobs, steps and annotations. Distinguish a test failure from installation, budget or runner admission failures. |
+| `startup_failure` with `jobs: []` | Check recent runs across events (`pull_request`, `push` on the default branch) and inspect runner status (`actions/runners`). When all matching self-hosted runners report `online` and idle (`busy: false`) yet unrelated runs across branches fail identically with `startup_failure` and zero jobs created, classify it as a platform/control-plane or account-level startup block rather than a runner outage or PR workflow bug; do not restart healthy runners or claim CI passed. |
 
 If a GitHub incident interrupted the configured trigger, follow the
 [PR check recovery procedure](pr_operations.md#recovering-missing-pr-checks-after-a-github-incident).
@@ -471,10 +472,15 @@ repository policy:
    matched workflow locally against the exact immutable PR head SHA before calling
    `gh pr merge`, and post the verified head SHA plus local pass evidence on the PR. Merging
    first and running local equivalence afterward lets silent lint or contract failures land
-   on `main`.
+   on `main`. When working inside a sparse linked worktree where full-tree checks (for
+   example, cross-package catalog drift, link checkers, or workflow-scope tests) fail with
+   missing sibling files, export the exact PR head via `git archive <EXACT_SHA>` into an
+   isolated disposable directory and run the full-tree checks there (initializing a temporary
+   index with `git init -q && git add -A` inside that snapshot only if a check invokes
+   `git ls-files`), then delete the snapshot afterward.
 3. **Keep evidence layers separate.** Record hosted CI as `not started (budget-blocked, 0 steps)`
-   alongside the exact-head local equivalence pass; never describe a zero-step hosted run as
-   green.
+   or `not started (startup_failure, 0 jobs)` alongside the exact-head local equivalence
+   pass; never describe a zero-step or zero-job hosted run as green.
 
 For a fork-contributor approval, bind the base repository, PR, current reviewed
 full head SHA, run ID and workflow path. Read that workflow and its invoked
