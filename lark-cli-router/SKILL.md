@@ -66,6 +66,13 @@ embedded IM guide's reply action when responding to a specific message, after
 verifying its message ID and conversation. Follow the host's Feishu send
 authorization for the resolved recipient and content.
 
+## Private original-file delivery
+
+When the user authorizes Feishu/Lark delivery of the original file to their own
+DM and the IM attachment exceeds the current upload limit, follow
+[private large-file delivery](references/private-file-delivery.md). Use the
+existing authorized account and verify the Drive audience before sending.
+
 ## Workflow
 
 For authorized bulk page- or minute-permission changes (including cross-tenant grants, export/copy settings, or interrupted permission updates),
