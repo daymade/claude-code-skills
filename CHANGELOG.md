@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **github-ops** (`github-ops` v1.20.20 → v1.20.21). Align `references/pr_operations.md` § `Merging PRs` with `references/workflow_operations.md` so pre-merge local CI equivalence covers repo-wide zero-job `startup_failure` alongside zero-step spending-limit/budget blocks.
+
 - **github-ops** (`github-ops` v1.20.19 → v1.20.20). Distinguish transient zero-job `startup_failure` / queued scheduling lag (when recent runs in the same repository still succeeded minutes earlier) from account billing/budget blocks in `references/workflow_operations.md`.
 
 - **github-ops** (`github-ops` v1.20.18 → v1.20.19). Add CI pruning order avoiding 0%-failure survivor bias (gating dangling publish/deploy jobs on `workflow_dispatch`, eliminating framework/fixture overhead such as Playwright `captureGitInfo: false` stalls and content-hash fixture caches, verified human-doc directory allowlists, and verifying module retirement before deleting unwired tests) in `references/ci-demand-and-notifications.md`; add solo-runtime timeout-budget recalibration and Linux cgroup v2 `cpu.max` worker capping guidance in `references/workflow_operations.md`.
