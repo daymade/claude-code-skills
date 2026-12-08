@@ -98,6 +98,9 @@ contract, interaction contracts, and browser verification.
   micro-spec, and form → component implementation:** `references/visualization-patterns.md`.
   **Not conditional on having already chosen a form** — most of it applies to every page
   regardless of what you draw.
+- Skill, agent-workflow, or rule-system audit workbenches (3-layer causal replay,
+  paper-vs-enforced rule ledger, and inline source drawer):
+  [Rule-Trace and Inline-Source Review Workbench](references/visualization-patterns.md#rule-trace-and-inline-source-review-workbench).
 - Approved corpus and register calibration:
   `references/approved-examples.md`
 - Reusable interactions and their keyboard contracts:
@@ -163,7 +166,10 @@ dependency, unverified result, or unknown must remain visible.
 
 For technical selection or purchase comparisons, use the concrete-plan reading order
 in `references/visualization-patterns.md` before arranging sections. Distinguish choosing
-what to investigate next from authorizing a purchase or deployment.
+what to investigate next from authorizing a purchase or deployment. For auditing a Skill,
+agent workflow, or rule system, follow
+[Rule-Trace and Inline-Source Review Workbench](references/visualization-patterns.md#rule-trace-and-inline-source-review-workbench)
+instead of an abstract box diagram with bare filenames.
 
 ### Geometry and real evidence
 
