@@ -40,10 +40,13 @@ check that the user's stated condition is met.
    file, preview `drive permission.public patch --as user` with
    `--params '{"token":"<file_token>","type":"file"}'`,
    `--data '{"link_share_entity":"closed","external_access":false}'`,
-   and `--dry-run`. Use `--yes` only with the user's explicit authorization
-   for that exact permission change and in accordance with the CLI
-   confirmation gate. Read both settings and members again. A denied change
-   or uncertain audience stops delivery on this route.
+   and `--dry-run`. When the user has explicitly authorized this original for
+   themselves alone, apply `--yes` to that exact new file if the preview only
+   narrows the default to the approved audience and the CLI confirmation gate
+   is satisfied. The existing self-only authorization covers that narrowing.
+   Changing an existing file or another party's grant requires authorization
+   for that exact change. Read both settings and members again. A denied
+   change or uncertain audience stops delivery on this route.
 
 ## Send once and verify from the recipient side
 
