@@ -74,6 +74,52 @@
 
 ---
 
+## Rule-Trace and Inline-Source Review Workbench
+
+Use this pattern when auditing a Skill, agent workflow, or rule system—showing
+how documented rules actually behave in real runs instead of summarizing static
+specifications.
+
+**Failure mode to avoid.** Rendering a workflow or rule audit as an abstract
+architecture box diagram with bare, unclickable filenames ("a file here, a file
+there"). Readers cannot verify which rules actually fired, why a defect slipped
+through, or what the cited source files actually say.
+
+Structure the workbench into three linked reader layers:
+
+1. **Concrete Case Causal Replay (Default View).** Switch across 1–N real
+   executions and trace each step through four explicit columns:
+   `Rule / Input Read → Judgment & Trade-off → Concrete Output Artifact → Effective vs. Missed (+ Root Cause & Evidence)`.
+   Pair the trace with a clean orthogonal wired flow diagram built from an HTML
+   grid plus DOM-measured orthogonal wires rather than cramped, text-heavy SVG
+   boxes.
+2. **Rule Activation Ledger (Paper vs. Enforced).** Classify every audited rule
+   into an explicit enforcement state—`Mechanically Enforced (code gate)`,
+   `Prompt- or Doc-Only (partial)`, `Missed or Bypassed (with root cause)`, or
+   `Previously Missing`—with filterable status pills and per-case hit/miss
+   evidence. Never depict prose-only rules as mechanically active.
+3. **Inline Source Explorer & Global Slide-Over Drawer.** Embed real source
+   excerpts, rule clauses, core gate snippets (retaining original line numbers),
+   and verification receipts inside a searchable split-pane file explorer
+   showing `one-line responsibility / upstream inputs / downstream outputs`.
+   Following the in-place citation contract (`design-principles.md` §13;
+   `interaction-components.md`), wire every cited rule ID or filename anywhere
+   on the page to open a global slide-over drawer scrolled to and highlighting
+   the exact matched clause (`Escape` and a visible close button close the
+   drawer and restore focus to the trigger).
+
+**Verification additions (headless browser + static checks):**
+
+- Assert zero dead cross-references between trace cards / ledger rows and
+  embedded source files or clause anchors.
+- Exercise drawer open, scroll-to-clause highlight, `Escape` close (with focus
+  restoration), and cross-file full-text search in a headless browser before
+  delivery.
+- Confirm zero personal identifiers or local filesystem paths leak into the
+  rendered DOM or embedded source excerpts.
+
+---
+
 ## 表格的 HTML 实现规格
 
 > 表格**该留几列、哪些数值该编成图形、和图重复怎么办**——判断层的事，见 `data-visualization-discipline` 的表格纪律。这里只管 HTML 落地怎么写。
