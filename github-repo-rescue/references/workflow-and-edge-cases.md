@@ -7,42 +7,50 @@ manifest structure.
 ## 1. Fork selection and provenance pitfalls
 
 ### Why stars and `pushed_at` mislead
-- Popular forks frequently have third-party modifications, added sponsor badges,
-  or stale snapshots from months before the takedown.
-- A fork with a newer `pushed_at` than the upstream takedown may contain spam PRs
-  or personal config commits rather than upstream history.
+- Popular forks frequently carry third-party modifications, added sponsor badges,
+  or stale snapshots from months or years before the takedown.
+- A fork with a newer `pushed_at` than the takedown may contain spam PRs or
+  personal config commits rather than upstream history.
+- Sampling only `sort=stargazers` misses recent 0-star forks created just before
+  takedown; always sample both `newest` and `stargazers` (`--sort mixed`).
 
-### Verifying authenticity after upstream clears its branch
-When an upstream maintainer force-pushes an announcement branch or wipes `main`,
-GitHub's repository object network frequently still resolves historical commit
-objects via the REST API:
+### GitHub Cross-Fork Object Reference (CFOR) caveat
+On GitHub, all public repositories in a fork network share one underlying Git
+object database. Consequently:
 
 ```bash
-gh api "repos/UPSTREAM/REPO/commits/<CANDIDATE_40_HEX_SHA>" --jq '{sha, commit_date: .commit.committer.date, message: (.commit.message | split("\n")[0])}'
+gh api "repos/UPSTREAM/REPO/commits/<CANDIDATE_40_HEX_SHA>"
 ```
 
-- HTTP 200 with matching `sha` proves the commit belongs to upstream's GitHub
-  object network.
-- HTTP 404 (e.g., repository fully deleted or DMCA-disabled) means upstream API
-  corroboration is unavailable; fall back to **multi-fork consensus** (multiple
-  independent forks sharing the exact same default-branch `head_sha` and commit
-  author metadata) and record `upstream_recognized: null` honestly in the manifest.
-- Compare branch counts and tag counts across forks that share the verified
-  `head_sha`: many forks only copy the default branch and drop feature branches
-  or release tags (`v*`).
+- **HTTP 200 proves shared fork-network membership ONLY — NOT that upstream ever
+  published that commit on a branch.** A commit pushed exclusively to a third-party
+  fork also returns HTTP 200 on `repos/UPSTREAM/REPO/commits/<sha>`.
+- **HTTP 404** indicates either the commit is outside the network or the upstream
+  repository/network has been deleted or DMCA-disabled.
+- Establish authenticity using **independent multi-fork consensus** (multiple
+  independent forks sharing the exact same `head_sha`), **pairwise ancestry** via
+  `repos/UPSTREAM/REPO/compare/<consensus_sha>...<other_sha>` (identifying stale
+  strict ancestors vs third-party commits ahead of consensus), **commit timestamps
+  and author/committer identities** matching known maintainers, and **branch/tag
+  completeness compared among peers sharing the same verified `head_sha`**.
+- Never let a third-party fork with extra personal branches outrank a clean
+  consensus fork or penalize clean peers' branch counts.
 
 ## 2. Submodules and Git LFS
 
 Git refs and `git bundle` only store objects belonging to the repository itself:
 - **Submodules (`160000` gitlinks)**: a wiped or DMCA'd project often references a
   companion repository as a submodule that is *also* being taken down. Run
-  `scripts/rescue_helper.py audit-submodules` on the rescued tip, rescue any
-  at-risk submodule repository in parallel, and pass `--sibling-repo <path>` to
-  prove the exact pinned submodule SHA exists in the rescued sibling archive.
-- **Git LFS**: check `.gitattributes` for `filter=lfs`. If LFS pointers exist,
-  run `git lfs fetch --all` from the verified source before upstream or the fork
-  loses LFS storage, or explicitly report uncollected LFS objects as a gap. Do not
-  claim full offline recoverability while LFS blobs remain unfetched.
+  `scripts/rescue_helper.py audit-submodules` on the rescued tip (which uses
+  Git's native `git config --blob <commit>:.gitmodules --list -z` parser to handle
+  quoted paths and valueless boolean keys accurately). Rescue at-risk companion
+  repositories in parallel, then rerun with `--sibling-repo <path> --require-resolved`
+  to prove every pinned gitlink (including any unmapped gitlink) resolves.
+- **Git LFS**: `audit-submodules` inspects every `.gitattributes` in the tree for
+  `filter=lfs` rules (binary-safe decoding). If LFS pointers exist, run
+  `git lfs fetch --all` from the verified source before upstream or the fork loses
+  LFS storage, or explicitly report uncollected LFS objects as a gap. Do not claim
+  full offline recoverability while LFS blobs remain unfetched.
 
 ## 3. Handle existing owner repositories safely
 
@@ -59,7 +67,7 @@ Before attempting `gh repo delete OWNER/REPO`:
    hold `repo`, `read:org`, `gist` — **without `delete_repo`**.
 2. Record blast radius (`issues`, `pullRequests`, `forkCount`, `stargazerCount`,
    `latestRelease`, branches via `git ls-remote`) and verify the offline `.bundle`
-   passes `git bundle verify` and contains any custom commits.
+   passes standalone `verify-archive` and contains any custom commits.
 3. When `delete_repo` is absent, prefer asking the user to delete the public fork
    directly in GitHub **Settings → Danger Zone** instead of permanently expanding
    routine CLI token scopes.
@@ -71,8 +79,10 @@ Before attempting `gh repo delete OWNER/REPO`:
 
 ## 4. Manifest schema and offline recovery
 
-Store `manifest.json` alongside the bare mirror and `.bundle` in the task rescue
-directory. Minimum recommended fields:
+`verify-archive --write-manifest <archive-dir>/manifest.json --repo-key <REPO_KEY>`
+writes and atomically merges into this exact `schema_version: 1` contract **only
+after all checks pass** (preserving sibling repositories and manually recorded
+provenance fields):
 
 ```json
 {
@@ -88,14 +98,26 @@ directory. Minimum recommended fields:
         "code_wiped": true
       },
       "selected_source_fork": "fork-user/example-repo",
-      "selection_basis": "Upstream commit API recognized main HEAD; identical across N independent forks; preserves all branches and tags with zero third-party commits.",
+      "selection_basis": "Identical HEAD across N independent forks; newest pre-takedown commit; preserves all branches and tags with zero third-party commits.",
+      "verified_branch": "main",
       "upstream_main_head": "<40-hex>",
       "upstream_main_commits": 420,
       "tracked_files_at_main": 180,
-      "branches_preserved": {},
-      "tags_preserved": [],
+      "branches_preserved": {
+        "main": "<40-hex>"
+      },
+      "tags_preserved": [
+        "v1.0.0"
+      ],
       "submodules": [],
-      "lfs_patterns_detected": [],
+      "lfs_rules": [],
+      "verification": {
+        "verified_at": "2026-01-15T12:05:00Z",
+        "fsck_ok": true,
+        "bundle_verify_ok": true,
+        "bundle_mirror_parity_ok": true,
+        "fresh_clone_ok": true
+      },
       "hosted_backup": {
         "name": "owner/example-repo",
         "is_private": true,
@@ -106,7 +128,8 @@ directory. Minimum recommended fields:
       "artifacts": {
         "bare_mirror": "example-repo.git",
         "bundle": "example-repo-rescue-2026-01-15.bundle",
-        "bundle_sha256": "<64-hex>"
+        "bundle_sha256": "<64-hex>",
+        "bundle_bytes": 12345678
       }
     }
   }
@@ -155,17 +178,21 @@ on third-party upstream history (example emails, sample curl headers, docs).
   after** the private destination exists and has been verified private.
 
 ### Fast full-graph remote readback for large repositories
-Re-cloning a 200+ MB history over a slow link can take tens of minutes. Instead:
-1. Run `git ls-remote git@github.com:OWNER/REPO.git` to verify every branch and
-   tag SHA matches the exact 40-hex target.
+Re-cloning a 200+ MB history over a slow link can take tens of minutes. Instead,
+using `<REMOTE_URL>` (`git@github.com:OWNER/REPO.git` for SSH or
+`https://github.com/OWNER/REPO.git` for HTTPS):
+1. Run `git ls-remote "<REMOTE_URL>"` to verify every branch and tag SHA matches
+   the exact 40-hex target.
 2. Run a blobless fresh clone from the remote into a temporary directory:
    ```bash
    git clone --quiet --filter=blob:none --no-checkout \
-     --branch <BRANCH> git@github.com:OWNER/REPO.git "<tmp-dir>"
+     --branch <BRANCH> "<REMOTE_URL>" "<tmp-dir>"
    ```
    This transfers the complete remote commit graph, trees, tags, and submodule
    gitlinks in seconds (unlike `--depth 1`, which skips history verification),
-   complementing the full offline `.bundle` clone check from Step 4.
+   complementing the standalone offline `.bundle` clone check from Step 4. For
+   large archives on slow disks, pass `--timeout 600` (or higher) to
+   `rescue_helper.py verify-archive`.
 
 ## 6. Durable local placement
 

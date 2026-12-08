@@ -3843,7 +3843,7 @@ Daymade Skill Evolver 组装已有 Skills，为指定现有 Skill 完成一轮�
 使用 **sol-orchestrator** 为每个 Codex CLI worker 指定负责的文件，核对 Git diff，并在需要返工时续用原会话。
 
 ### GitHub 工作流
-使用 **github-ops** 完成可验证的 PR、问题、Actions、仓库、组织访问和 API 操作。维护者要对一个现有
+使用 **github-ops** 完成可验证的 PR、问题、Actions、仓库、组织访问和 API 操作；上游开源仓被清空、删库或面临下架风险时，使用 **github-repo-rescue** 从已验真 fork 抢救完整历史至离线 `.bundle` 与独立私有非 fork 备份仓。维护者要对一个现有
 贡献者 PR 或完整 open PR 队列做基于当前 base 的代码 review、责任归因或
 review 后修复/落地时，使用 **github-review-pr**。
 
@@ -4078,7 +4078,7 @@ rollout 身份、fork／compaction lineage 与 Codex-only 搜索使用
 
 - **Claude Code** 2.0.13 或更高版本
 - **Codex 上下文设置**：按[各命令前置条件](daymade-codex/codex-1m-context-window-setup/SKILL.md#prerequisites)准备。
-- **gh CLI**（用于 github-ops 和 github-review-pr）
+- **gh CLI**（用于 github-ops、github-repo-rescue 和 github-review-pr）
 - **支持 `merge-tree --write-tree` 的 git + jq**（用于 github-review-pr）
 - **markitdown**（用于 doc-to-markdown）
 - **mermaid-cli**（用于 mermaid-tools）

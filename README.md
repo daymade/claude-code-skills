@@ -3883,6 +3883,9 @@ verify the Git diff, and resume the same session when changes need rework.
 ### For GitHub Workflows
 Use **github-ops** for verified PR, issue, Actions, repository, organization-access, and API
 operations.
+Use **github-repo-rescue** when an upstream repository has been wiped, deleted, archived without
+code, or faces takedown and must be preserved from verified forks into offline Git bundles and
+independent private non-fork backups.
 Use **github-review-pr** when a maintainer needs a current-base code review, ownership
 decision, or review-gated repair/landing for one contributor PR or the complete open
 PR queue.
@@ -4124,7 +4127,7 @@ Each skill includes:
 
 - **Claude Code** 2.0.13 or higher
 - **Codex context setup**: Follow its [per-command prerequisites](daymade-codex/codex-1m-context-window-setup/SKILL.md#prerequisites).
-- **gh CLI** (for github-ops and github-review-pr)
+- **gh CLI** (for github-ops, github-repo-rescue, and github-review-pr)
 - **git with `merge-tree --write-tree` + jq** (for github-review-pr)
 - **markitdown** (for doc-to-markdown)
 - **mermaid-cli** (for mermaid-tools)
