@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **github-ops** (`github-ops` v1.20.24 → v1.20.25). Document checking `delete_repo` scope via `gh auth status` before CLI deletion (preferring least-privileged Settings Danger Zone handoff or explicit temporary `gh auth refresh` scope delta) in `references/repository_operations.md`, and add `git clone --filter=blob:none --no-checkout` large-repo remote readback plus distinguishing dynamic dependency-graph runs from repository `.github/workflows/` runs when Actions are disabled in `references/multi_account_repository_sync.md`.
+
 - **kimi-use** (`kimi-use` v1.8.10 → v1.8.11). Add macOS native AppKit/SwiftUI form and Mail-client automation recipes to `references/kimi-cu-desktop-automation.md` covering `NSSecureTextField` keyboard input and dot-count readback, `NSNumberFormatter`/`NSTableView` commit semantics and `AXConfirm` focus-toggle guards, SwiftUI modal-sheet native fallbacks, `user_intervened` yielding, and Mail Connection Doctor / `All Mail` / Compose `From:` verification.
 
 - **frontend-visual-qa** (`frontend-visual-qa` v1.22.26 → v1.22.27). Add a landing-page dual-track QA bullet in `references/journey-and-page-contracts.md` pairing self-hosted font and zero-external-font Track B checks with blind Track A screenshot critique against the project's design contract.
