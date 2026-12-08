@@ -237,6 +237,40 @@ def _compare_network_shas(
     return None
 
 
+def _interleave_fork_buckets(
+    buckets: list[list[dict[str, Any]]],
+    limit: int,
+) -> list[dict[str, Any]]:
+    """Round-robin interleave fork buckets, deduplicating case-insensitively by slug."""
+    merged: list[dict[str, Any]] = []
+    seen_slugs: set[str] = set()
+    cursors = [0 for _ in buckets]
+
+    while len(merged) < limit:
+        progressed = False
+        for idx, bucket in enumerate(buckets):
+            while cursors[idx] < len(bucket):
+                item = bucket[cursors[idx]]
+                cursors[idx] += 1
+                if not isinstance(item, dict):
+                    continue
+                full_name = item.get("full_name")
+                if not isinstance(full_name, str) or not SLUG_RE.fullmatch(full_name):
+                    continue
+                slug_key = full_name.lower()
+                if slug_key in seen_slugs:
+                    continue
+                seen_slugs.add(slug_key)
+                merged.append(item)
+                progressed = True
+                break
+            if len(merged) >= limit:
+                break
+        if not progressed:
+            break
+    return merged
+
+
 def _fetch_live_forks(
     upstream: str,
     limit: int,
@@ -244,12 +278,10 @@ def _fetch_live_forks(
     host: str,
     sort_mode: str,
 ) -> list[dict[str, Any]]:
-    raw_items: list[dict[str, Any]] = []
-    seen_slugs: set[str] = set()
+    buckets: list[list[dict[str, Any]]] = []
 
     if sort_mode == "mixed":
-        per_bucket = max(1, (limit + 1) // 2)
-        sorts = [("newest", per_bucket), ("stargazers", limit)]
+        sorts = [("newest", limit), ("stargazers", limit)]
     else:
         sorts = [(sort_mode, limit)]
 
@@ -260,20 +292,9 @@ def _fetch_live_forks(
         )
         if rc != 0 or not isinstance(forks_raw, list):
             raise RescueError(f"Failed to list forks ({sort_key}) for {upstream}: {err or 'unexpected response'}")
-        for item in forks_raw:
-            if not isinstance(item, dict):
-                continue
-            full_name = item.get("full_name")
-            if not isinstance(full_name, str) or not SLUG_RE.fullmatch(full_name):
-                continue
-            if full_name in seen_slugs:
-                continue
-            seen_slugs.add(full_name)
-            raw_items.append(item)
-            if len(raw_items) >= limit:
-                break
-        if len(raw_items) >= limit:
-            break
+        buckets.append(forks_raw)
+
+    raw_items = _interleave_fork_buckets(buckets, limit)
 
     candidates: list[dict[str, Any]] = []
     probed = 0
@@ -369,9 +390,10 @@ def rank_fork_candidates(
         head_sha = raw.get("head_sha")
         if not isinstance(full_name, str) or not SLUG_RE.fullmatch(full_name):
             raise RescueError(f"Invalid fork full_name: {full_name!r}")
-        if full_name in seen_names:
+        slug_key = full_name.lower()
+        if slug_key in seen_names:
             raise RescueError(f"Duplicate fork entry in candidate list: {full_name!r}")
-        seen_names.add(full_name)
+        seen_names.add(slug_key)
         if not isinstance(head_sha, str) or not HEX40_RE.fullmatch(head_sha):
             raise RescueError(f"Invalid 40-hex head_sha for {full_name}: {head_sha!r}")
 
@@ -405,7 +427,13 @@ def rank_fork_candidates(
             }
         )
 
-    sha_counts = Counter(c["head_sha"] for c in normalized)
+    # Count distinct fork owners per head_sha so one account owning multiple
+    # forks cannot inflate independent multi-fork consensus.
+    sha_owners: dict[str, set[str]] = {}
+    for entry in normalized:
+        owner_key = entry["full_name"].split("/", 1)[0].lower()
+        sha_owners.setdefault(entry["head_sha"], set()).add(owner_key)
+    sha_counts = Counter({sha: len(owners) for sha, owners in sha_owners.items()})
 
     # Compare branch/tag counts ONLY among peers sharing the same head_sha so a
     # diverged or stale fork with extra personal branches cannot penalize clean peers.
@@ -452,17 +480,17 @@ def rank_fork_candidates(
         # 1. Not rejected by upstream network
         # 2. Not known-diverged (third_party_commits_ahead == 0/None)
         # 3. Not a stale strict ancestor of a newer consensus SHA
-        # 4. Multi-fork consensus (>= 2 independent forks) strongly beats unique SHAs
-        # 5. Higher consensus count
-        # 6. Newer commit timestamp (when available)
+        # 4. Multi-fork consensus (>= 2 independent owners) strongly beats unique SHAs
+        # 5. Newer commit timestamp among equal-tier consensus clusters (works even on 404 upstream)
+        # 6. Higher independent-owner consensus count
         # 7. Higher branch_count and tag_count among equal-provenance peers
         sort_key = (
             not_rejected,
             not_diverged,
             not_stale,
             has_multi_fork_consensus,
-            consensus,
             entry["_commit_ts"],
+            consensus,
             entry["branch_count"],
             entry["tag_count"],
         )
@@ -540,22 +568,66 @@ def cmd_rank_forks(args: argparse.Namespace) -> int:
         candidates = _fetch_live_forks(upstream, args.limit, args.max_branch_probes, args.host, args.sort)
 
     if not args.no_upstream_probe and candidates:
-        valid_shas = [
-            c["head_sha"]
-            for c in candidates
-            if isinstance(c, dict) and isinstance(c.get("head_sha"), str) and HEX40_RE.fullmatch(c["head_sha"])
-        ]
-        sha_counts = Counter(valid_shas)
+        sha_owners: dict[str, set[str]] = {}
+        sha_latest_ts: dict[str, float] = {}
+        for c in candidates:
+            if not isinstance(c, dict):
+                continue
+            sha = c.get("head_sha")
+            full_name = c.get("full_name")
+            if (
+                isinstance(sha, str)
+                and HEX40_RE.fullmatch(sha)
+                and isinstance(full_name, str)
+                and SLUG_RE.fullmatch(full_name)
+            ):
+                sha_owners.setdefault(sha, set()).add(full_name.split("/", 1)[0].lower())
+                ts_val = 0.0
+                if isinstance(c.get("commit_date"), str):
+                    try:
+                        parsed = _parse_iso_timestamp(c.get("commit_date"), "commit_date")
+                        if parsed:
+                            ts_val = parsed[0]
+                    except RescueError:
+                        ts_val = 0.0
+                sha_latest_ts[sha] = max(sha_latest_ts.get(sha, 0.0), ts_val)
+
+        sha_counts = Counter({sha: len(owners) for sha, owners in sha_owners.items()})
         for sha in sorted(sha_counts.keys()):
             if sha not in network_map:
                 network_map[sha] = _probe_network_commit(upstream, sha, host=args.host)
 
-        # Pairwise ancestry/divergence check against the strongest consensus SHA (if >= 2 forks agree).
-        consensus_shas = [sha for sha, cnt in sha_counts.most_common() if cnt >= 2 and network_map.get(sha) is True]
-        if consensus_shas:
-            anchor = consensus_shas[0]
+        # Pairwise-compare all multi-owner consensus SHAs first so older strict
+        # ancestors are marked stale even when they have more forks than a newer
+        # multi-fork consensus SHA.
+        consensus_shas = [sha for sha, cnt in sha_counts.items() if cnt >= 2 and network_map.get(sha) is True]
+        consensus_shas.sort(key=lambda s: (sha_latest_ts.get(s, 0.0), sha_counts[s], s), reverse=True)
+        for i in range(len(consensus_shas)):
+            sha_i = consensus_shas[i]
+            if sha_i in ancestry_stale_shas:
+                continue
+            for j in range(i + 1, len(consensus_shas)):
+                sha_j = consensus_shas[j]
+                if sha_j in ancestry_stale_shas:
+                    continue
+                cmp_res = _compare_network_shas(upstream, sha_i, sha_j, host=args.host)
+                if not cmp_res:
+                    continue
+                status = cmp_res.get("status")
+                ahead_by = cmp_res.get("ahead_by", 0)
+                behind_by = cmp_res.get("behind_by", 0)
+                if status == "ahead" and ahead_by > 0 and behind_by == 0:
+                    ancestry_stale_shas.add(sha_i)
+                    break
+                if status == "behind" and behind_by > 0 and ahead_by == 0:
+                    ancestry_stale_shas.add(sha_j)
+
+        non_stale_consensus = [sha for sha in consensus_shas if sha not in ancestry_stale_shas]
+        if non_stale_consensus:
+            # Select the newest non-stale consensus SHA as anchor (breaking ties by owner count).
+            anchor = max(non_stale_consensus, key=lambda s: (sha_latest_ts.get(s, 0.0), sha_counts[s], s))
             for other_sha in sorted(sha_counts.keys()):
-                if other_sha == anchor or network_map.get(other_sha) is not True:
+                if other_sha == anchor or other_sha in ancestry_stale_shas or network_map.get(other_sha) is not True:
                     continue
                 cmp_res = _compare_network_shas(upstream, anchor, other_sha, host=args.host)
                 if not cmp_res:
@@ -565,9 +637,7 @@ def cmd_rank_forks(args: argparse.Namespace) -> int:
                 behind_by = cmp_res.get("behind_by", 0)
                 if status == "behind" and behind_by > 0 and ahead_by == 0:
                     ancestry_stale_shas.add(other_sha)
-                elif status == "ahead" and ahead_by > 0 and sha_counts[other_sha] == 1:
-                    inferred_ahead_by_sha[other_sha] = ahead_by
-                elif status == "diverged" and ahead_by > 0 and sha_counts[other_sha] == 1:
+                elif status in ("ahead", "diverged") and ahead_by > 0 and sha_counts[other_sha] == 1:
                     inferred_ahead_by_sha[other_sha] = ahead_by
 
     result = rank_fork_candidates(
@@ -830,23 +900,44 @@ def cmd_verify_archive(args: argparse.Namespace) -> int:
     if not list_ok:
         failures.append(f"git bundle list-heads failed: {list_err}")
     else:
+        empty_mirror = not mirror_branches
+        missing_expected_branch = bool(mirror_branches) and (args.expected_branch not in mirror_branches)
         missing_branches = sorted(set(mirror_branches) - set(bundle_branches))
+        extra_branches = sorted(set(bundle_branches) - set(mirror_branches))
         mismatched_branches = sorted(
             b for b in (set(mirror_branches) & set(bundle_branches)) if mirror_branches[b] != bundle_branches[b]
         )
         missing_tags = sorted(set(mirror_tags) - set(bundle_tags))
+        extra_tags = sorted(set(bundle_tags) - set(mirror_tags))
         mismatched_tags = sorted(
             t for t in (set(mirror_tags) & set(bundle_tags)) if mirror_tags[t] != bundle_tags[t]
         )
+        if empty_mirror:
+            failures.append("bare mirror contains no branches under refs/heads/")
+        if missing_expected_branch:
+            failures.append(f"bare mirror missing expected branch: {args.expected_branch}")
         if missing_branches:
             failures.append(f"bundle missing mirror branch(es): {', '.join(missing_branches)}")
+        if extra_branches:
+            failures.append(f"bundle contains extra branch(es) absent from mirror: {', '.join(extra_branches)}")
         if mismatched_branches:
             failures.append(f"bundle branch SHA mismatch with mirror: {', '.join(mismatched_branches)}")
         if missing_tags:
             failures.append(f"bundle missing mirror tag(s): {', '.join(missing_tags)}")
+        if extra_tags:
+            failures.append(f"bundle contains extra tag(s) absent from mirror: {', '.join(extra_tags)}")
         if mismatched_tags:
             failures.append(f"bundle tag SHA mismatch with mirror: {', '.join(mismatched_tags)}")
-        parity_ok = not (missing_branches or mismatched_branches or missing_tags or mismatched_tags)
+        parity_ok = not (
+            empty_mirror
+            or missing_expected_branch
+            or missing_branches
+            or extra_branches
+            or mismatched_branches
+            or missing_tags
+            or extra_tags
+            or mismatched_tags
+        )
 
     clone_summary: dict[str, Any] = {
         "clone_ok": False,
@@ -915,7 +1006,12 @@ def cmd_verify_archive(args: argparse.Namespace) -> int:
                         break
         if entry is None:
             failures.append(f"manifest.json has no matching repository entry for {repo_key!r} / {bundle.name!r}")
-            manifest_check = {"path": str(mpath), "entry_found": False, "bundle_sha256_matched": False}
+            manifest_check = {
+                "path": str(mpath),
+                "entry_found": False,
+                "bundle_sha256_matched": False,
+                "head_sha_matched": False,
+            }
         else:
             artifacts = entry.get("artifacts") if isinstance(entry.get("artifacts"), dict) else {}
             recorded_sha = artifacts.get("bundle_sha256")
@@ -925,8 +1021,15 @@ def cmd_verify_archive(args: argparse.Namespace) -> int:
                     f"manifest bundle_sha256 mismatch: expected {bundle_sha256}, recorded {recorded_sha!r}"
                 )
             recorded_head = entry.get("upstream_main_head")
-            head_matched = True
-            if isinstance(recorded_head, str) and clone_summary["head_sha"]:
+            if not isinstance(recorded_head, str) or not HEX40_RE.fullmatch(recorded_head):
+                head_matched = False
+                failures.append(
+                    f"manifest upstream_main_head missing or invalid 40-hex SHA: {recorded_head!r}"
+                )
+            elif not clone_summary["head_sha"]:
+                head_matched = False
+                failures.append("manifest upstream_main_head could not be verified because fresh clone failed")
+            else:
                 head_matched = recorded_head == clone_summary["head_sha"]
                 if not head_matched:
                     failures.append(

@@ -3,16 +3,29 @@
 
 from __future__ import annotations
 
+import argparse
+import importlib.util
+import io
 import json
 import os
 import subprocess
 import sys
 import tempfile
 import unittest
+from contextlib import redirect_stdout
 from pathlib import Path
+from unittest import mock
 
 SKILL_ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = SKILL_ROOT / "scripts" / "rescue_helper.py"
+
+
+def _load_helper_module():
+    spec = importlib.util.spec_from_file_location("rescue_helper", SCRIPT)
+    assert spec and spec.loader
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
 
 
 def _isolated_git_env() -> dict[str, str]:
@@ -155,6 +168,7 @@ class TestRankForks(unittest.TestCase):
         bad_cases = [
             [{"full_name": "a/b", "head_sha": "a" * 40, "branch_count": "five"}],
             [{"full_name": "a/b", "head_sha": "a" * 40}, {"full_name": "a/b", "head_sha": "a" * 40}],
+            [{"full_name": "A/b", "head_sha": "a" * 40}, {"full_name": "a/b", "head_sha": "a" * 40}],
             [{"full_name": "a/b", "head_sha": "a" * 40, "third_party_commits_ahead": -5}],
         ]
         with tempfile.TemporaryDirectory() as td:
@@ -166,6 +180,98 @@ class TestRankForks(unittest.TestCase):
                 )
                 self.assertEqual(proc.returncode, 2, f"case {idx} stderr={proc.stderr}")
                 self.assertIn("error:", proc.stderr)
+
+    def test_mixed_sort_interleaves_newest_and_stargazers_under_low_probe_cap(self) -> None:
+        mod = _load_helper_module()
+        newest_bucket = [
+            {"full_name": f"new{i}/repo", "default_branch": "main", "size": 10, "stargazers_count": 0}
+            for i in range(25)
+        ]
+        # Include a case-variant duplicate of new0/repo plus distinct starred forks
+        star_bucket = [
+            {"full_name": "NEW0/repo", "default_branch": "main", "size": 10, "stargazers_count": 50},
+            *[
+                {"full_name": f"star{i}/repo", "default_branch": "main", "size": 10, "stargazers_count": 100 - i}
+                for i in range(25)
+            ],
+        ]
+        interleaved = mod._interleave_fork_buckets([newest_bucket, star_bucket], limit=25)
+        self.assertEqual(len(interleaved), 25)
+        first_12 = [item["full_name"] for item in interleaved[:12]]
+        self.assertEqual(sum(1 for name in first_12 if name.startswith("new")), 6)
+        self.assertEqual(sum(1 for name in first_12 if name.startswith("star")), 6)
+        self.assertEqual(len({name.lower() for name in first_12}), 12)
+
+    def test_pairwise_multi_consensus_eliminates_stale_ancestor_and_distinct_owner_consensus(self) -> None:
+        mod = _load_helper_module()
+        stale_sha = "1" * 40
+        fresh_sha = "2" * 40
+        mod_sha = "3" * 40
+        sybil_sha = "4" * 40
+
+        fixture = {
+            "forks": [
+                {"full_name": "stale1/repo", "head_sha": stale_sha, "commit_date": "2011-01-26T00:00:00Z", "branch_count": 2},
+                {"full_name": "stale2/repo", "head_sha": stale_sha, "commit_date": "2011-01-26T00:00:00Z", "branch_count": 2},
+                {"full_name": "stale3/repo", "head_sha": stale_sha, "commit_date": "2011-01-26T00:00:00Z", "branch_count": 2},
+                {"full_name": "fresh1/repo", "head_sha": fresh_sha, "commit_date": "2012-03-06T00:00:00Z", "branch_count": 1},
+                {"full_name": "fresh2/repo", "head_sha": fresh_sha, "commit_date": "2012-03-06T00:00:00Z", "branch_count": 3},
+                {"full_name": "mod1/repo", "head_sha": mod_sha, "commit_date": "2026-12-08T00:00:00Z", "branch_count": 2},
+                # Same account owning 4 forks must count as consensus_count=1, not 4.
+                {"full_name": "bot-org/repo-1", "head_sha": sybil_sha, "commit_date": "2026-12-07T00:00:00Z", "branch_count": 1},
+                {"full_name": "bot-org/repo-2", "head_sha": sybil_sha, "commit_date": "2026-12-07T00:00:00Z", "branch_count": 1},
+                {"full_name": "bot-org/repo-3", "head_sha": sybil_sha, "commit_date": "2026-12-07T00:00:00Z", "branch_count": 1},
+                {"full_name": "bot-org/repo-4", "head_sha": sybil_sha, "commit_date": "2026-12-07T00:00:00Z", "branch_count": 1},
+            ]
+        }
+
+        def fake_compare(_upstream: str, base_sha: str, head_sha: str, *, host: str = "github.com"):
+            if base_sha == fresh_sha and head_sha == stale_sha:
+                return {"status": "behind", "ahead_by": 0, "behind_by": 2}
+            if base_sha == stale_sha and head_sha == fresh_sha:
+                return {"status": "ahead", "ahead_by": 2, "behind_by": 0}
+            if base_sha == fresh_sha and head_sha == mod_sha:
+                return {"status": "ahead", "ahead_by": 1, "behind_by": 0}
+            if base_sha == fresh_sha and head_sha == sybil_sha:
+                return {"status": "diverged", "ahead_by": 2, "behind_by": 1}
+            return None
+
+        with tempfile.TemporaryDirectory() as td:
+            fp = Path(td) / "multi.json"
+            fp.write_text(json.dumps(fixture), encoding="utf-8")
+            ns = argparse.Namespace(
+                upstream="upstream-org/repo",
+                forks_json=str(fp),
+                limit=20,
+                max_branch_probes=12,
+                sort="mixed",
+                host="github.com",
+                no_upstream_probe=False,
+            )
+            buf = io.StringIO()
+            with (
+                mock.patch.object(mod, "_probe_network_commit", return_value=True),
+                mock.patch.object(mod, "_compare_network_shas", side_effect=fake_compare),
+                redirect_stdout(buf),
+            ):
+                rc = mod.cmd_rank_forks(ns)
+            self.assertEqual(rc, 0)
+            out = json.loads(buf.getvalue())
+            self.assertEqual(out["recommended_fork"], "fresh2/repo")
+            by_name = {r["full_name"]: r for r in out["ranked_forks"]}
+            self.assertTrue(by_name["stale3/repo"]["is_stale_ancestor"])
+            self.assertIn("stale_ancestor_of_newer_consensus", by_name["stale3/repo"]["warnings"])
+            self.assertEqual(by_name["mod1/repo"]["third_party_commits_ahead"], 1)
+            self.assertEqual(by_name["bot-org/repo-1"]["consensus_count"], 1)
+            self.assertIn("unique_uncorroborated_head_sha", by_name["bot-org/repo-1"]["warnings"])
+
+            # Even offline (--no-upstream-probe, simulating 404 deleted upstream), newer 2-owner
+            # consensus beats older 3-owner consensus.
+            proc_offline = _run_helper(
+                "rank-forks", "--upstream", "upstream-org/repo", "--forks-json", str(fp), "--no-upstream-probe"
+            )
+            self.assertEqual(proc_offline.returncode, 0, proc_offline.stderr)
+            self.assertEqual(json.loads(proc_offline.stdout)["recommended_fork"], "fresh2/repo")
 
     def test_empty_forks_returns_exit_1_and_invalid_slug_exit_2(self) -> None:
         with tempfile.TemporaryDirectory() as td:
@@ -367,7 +473,50 @@ class TestAuditSubmodulesAndVerifyArchive(unittest.TestCase):
             self.assertEqual(proc_recheck.returncode, 0, proc_recheck.stderr)
             self.assertTrue(json.loads(proc_recheck.stdout)["manifest_check"]["head_sha_matched"])
 
-            # 5. Non-bare working repo or subdirectory must fail closed with exit 2
+            # 5. Bidirectional parity & fail-closed manifest head checks
+            empty_bare = base / "empty.git"
+            subprocess.run(
+                ["git", "init", "--quiet", "--bare", str(empty_bare)],
+                check=True,
+                env=_isolated_git_env(),
+            )
+            proc_empty_mirror = _run_helper(
+                "verify-archive", "--mirror", str(empty_bare), "--bundle", str(full_bundle), "--expected-branch", "main"
+            )
+            self.assertEqual(proc_empty_mirror.returncode, 1)
+            self.assertFalse(json.loads(proc_empty_mirror.stdout)["bundle_mirror_parity_ok"])
+
+            # Deleting a branch from mirror after bundling must fail parity (extra branch in bundle)
+            _git(mirror, "branch", "-D", "feature/demo")
+            proc_extra_branch = _run_helper(
+                "verify-archive", "--mirror", str(mirror), "--bundle", str(full_bundle), "--expected-branch", "main"
+            )
+            self.assertEqual(proc_extra_branch.returncode, 1)
+            extra_out = json.loads(proc_extra_branch.stdout)
+            self.assertFalse(extra_out["bundle_mirror_parity_ok"])
+            self.assertTrue(any("extra branch" in f for f in extra_out["failures"]))
+
+            # Restore feature/demo and verify manifest with upstream_main_head=null fails closed
+            _git(mirror, "branch", "feature/demo", main_sha)
+            null_manifest = base / "null-head-manifest.json"
+            null_data = json.loads(manifest.read_text(encoding="utf-8"))
+            null_data["repositories"]["sample"]["upstream_main_head"] = None
+            null_manifest.write_text(json.dumps(null_data), encoding="utf-8")
+            proc_null_head = _run_helper(
+                "verify-archive",
+                "--mirror",
+                str(mirror),
+                "--bundle",
+                str(full_bundle),
+                "--expected-branch",
+                "main",
+                "--manifest",
+                str(null_manifest),
+            )
+            self.assertEqual(proc_null_head.returncode, 1)
+            self.assertFalse(json.loads(proc_null_head.stdout)["manifest_check"]["head_sha_matched"])
+
+            # 6. Non-bare working repo or subdirectory must fail closed with exit 2
             proc_nonbare = _run_helper(
                 "verify-archive", "--mirror", str(sub_src), "--bundle", str(full_bundle), "--expected-branch", "main"
             )
