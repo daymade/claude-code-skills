@@ -2,9 +2,10 @@
 name: agent-message
 description: >-
   Bridges local Claude Code, Codex, and Antigravity (agy) sessions when native tools can't reach
-  the target (replaces peer-message). Use for 跨产品通信 / 脚本回帖 / 送达排查: reply/wait/inbox,
-  delivery verification (Held included), shared-work ownership, or inbound peer assertions. Not
-  for same-product/subagent messaging, spawning agents, or cross-machine messaging (Agent Use).
+  the target (replaces peer-message). Supports local DSH inboxes. Use for 跨产品通信 / 脚本回帖 /
+  送达排查: reply/wait/inbox, delivery verification (Held included), shared-work ownership, or
+  inbound peer assertions. Not for same-product/subagent messaging, spawning agents, or
+  cross-machine messaging (Agent Use).
 ---
 
 # agent-message — 本机跨会话通信与协调
@@ -19,7 +20,7 @@ description: >-
 
 | 动词 | 典型命令（`$P = "$PEER_SKILL_ROOT/scripts/peer.py"`） | 核心语义 |
 |---|---|---|
-| `list` | `python3 "$P" list [--provider all\|claude\|codex\|antigravity] [--cwd <dir>] [--json]` | 列出候选地址（默认仅预览 Codex 标题，全文导出用 `--full-titles --output`）；`--cwd` 会排除跨目录写者，归属调查须记录过滤条件 |
+| `list` | `python3 "$P" list [--provider all\|claude\|codex\|antigravity\|dsh] [--cwd <dir>] [--json]` | 列出候选地址（默认仅预览 Codex 标题，全文导出用 `--full-titles --output`）；`--cwd` 会排除跨目录写者，归属调查须记录过滤条件 |
 | `send` | `python3 "$P" send <target> [file\|-\|--message TEXT] [--kind notice\|request\|state] [--topic <t>] [--expires-in <sec>] [--wait-reply <sec>] [--json]` | 自动去重并按目标状态选路；多行/含引号正文优先写 UTF-8 文件或传 `-` 走 stdin，绝不把任意文本插值进 shell |
 | `reply` | `python3 "$P" reply <msg-id-or-8hex> [file\|-\|--message TEXT] [--wait-reply <sec>] [--json]` | 自动反查原发送方、`topic` 与 `thread_id`，发 `kind=reply` 并在 `accepted` 时自动结清原入站协调行。原 request 已过期或关闭时仍退出 `0`，用 `--json` 检查 `status=suppressed_closed_reply` 和 `transport_status=not_sent`。仍需告知对方会改变其下一步的状态或交接结果时，另发 `--kind notice --topic <topic> --event <event>` |
 | `wait` | `python3 "$P" wait (--message-id <id> \| --inbox) [target] [--timeout 60] [--json]` | 基于 `kqueue`（或有界回退）零轮询等待回复/新入站；超时退出 11 并给 `next_command`。**活 TUI 唤醒**：放进宿主后台任务运行，有新消息立即自动唤醒当前会话 |
@@ -36,6 +37,7 @@ description: >-
 | 原生工具覆盖独立 session | Codex 走[返回值驱动入口](references/local-coordination.md#返回值驱动的-codex-原生执行)；其他原生工具按 schema 执行 `coord prepare` → 原生发送 → `coord commit`；不追加脚本 fallback |
 | Claude 宿主内发给 `codex:` 或 `antigravity:` | **不走 `SendMessage`**（native guard 必拦）；不要为其跑 `coord prepare`（会留 reserved 孤行导致随后 `suppressed_pending`，误建须先 `coord commit --outcome not_sent`）。直接 `peer.py send` |
 | Claude / Codex / Antigravity 跨产品脚本投递 | 分别按[Claude UDS](references/protocol-and-discovery.md#2-claude-发现与-uds-fallback)、[Codex 实时/queued](references/protocol-and-discovery.md#3-codex-发现与实时投递)、[Antigravity 投递与可选 Hook](references/protocol-and-discovery.md#35-antigravity-发现投递与可选-hook-收件箱)执行。已归档 Codex/Antigravity 会话默认拒发（给已退出属主留话钉在 PR comment 等持久制品上）；活跃 Antigravity TUI（`attached_tui`/`running`）严禁并发 `agy -p`，默认安全入队至本机收件箱 |
+| `dsh:<id>` 本机双向通信 | 用 `peer.py send` 投递，用 DSH 的 `wait` / `inbox` 取件；从 DSH 发信时用 `whoami` 核验 `DSH_SESSION_ID`（或 `GRU_DSH_SESSION_ID`）。需核验协调原件时按 [DSH 收件流程](references/local-coordination.md#从-dsh-入站原件接收)执行。见 [DSH 地址与持久收件箱](references/protocol-and-discovery.md#36-dsh-持久收件箱) |
 | 多目标协调（`broadcast`） | 仅针对调用者显式列出的重复 `--to` 目标，遵守 `--confirm-count` 与超限 `--contract` 闸门；禁止从单发推断全机广播。群发自动带 `[fan-out:]`（ARP 语义：仅属主回复，其余静默忽略），见[Broadcast 语义](references/protocol-and-discovery.md#5-broadcast-语义) |
 | 核对送达、读回回复或查看单条入站 | `verify` 核对 receiver-side evidence；`replies` 查原发送方自己的 inbox；已知 Codex 入站自身 ID 用 `inspect-inbound`，见[独立送达读回与 receipt](references/protocol-and-discovery.md#4-独立送达读回与-receipt)。区分 transport `accepted`、入队/入历史、已读回应与业务完成，详见[状态语言](references/coordination-and-learning-loop.md#3-状态语言必须停在证据所在层) |
 | 消息被 Held 或需建无人值守接收端点 | 停止重发，按[官方特性与 Held 路径](references/official-feature.md)处理；策略变更须当前用户当场确认 |
@@ -58,6 +60,7 @@ description: >-
 ## 参考文档索引（按需加载）
 
 - `references/protocol-and-discovery.md` — 统一地址（含短前缀）、Claude UDS、Codex 实时/queued、Antigravity 发现/收件箱/Hook、`reply`/`wait`/`inbox`、独立读回、receipt 与 broadcast 语义。
+- `scripts/dsh_transport.py` — DSH 本机收件箱、文件锁和未读游标，由 `peer.py` 调用。
 - `references/local-coordination.md` — `coord start/renew/release/status`（含 `--ttl` 与 glob）、`--kind state`、原生前置 guard、Codex 返回值驱动执行与三产品入站原件取件配方。
 - `references/coordination-and-learning-loop.md` — 原生与脚本回传、可合并正文、状态语言与已读核查、Git-first／非 Git 共享目录与进程反查 WIP 协调、否认口径、第三写者冻结令与证据驱动演进。
 - `references/official-feature.md` — 当前官方 Claude/Codex/Antigravity 工具面、Held 修复路径与协议漂移判断。

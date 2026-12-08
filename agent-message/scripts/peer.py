@@ -6,7 +6,8 @@ Use this CLI only for uncovered targets or script callers, never to bypass
 denied or Held messages. This script cannot inspect a model's available tools.
 
 Discovery targets use `claude-session:<uuid>`, `claude-pid:<pid>`,
-`codex:<thread-id>`, or `antigravity:<conversation-id>` (alias `agy:<uuid>`).
+`codex:<thread-id>`, `antigravity:<conversation-id>` (alias `agy:<uuid>`),
+or `dsh:<endpoint-id>`.
 Unambiguous >=8-hex-digit UUID prefixes expand automatically (failing closed on
 collisions). Legacy targets use `claude:<pid-or-name-or-session-id>` or
 `codex:<thread-id-or-exact-name>`. Shared state resolves via
@@ -60,6 +61,12 @@ _agy_spec = importlib.util.spec_from_file_location(
 )
 antigravity_transport = importlib.util.module_from_spec(_agy_spec)
 _agy_spec.loader.exec_module(antigravity_transport)
+
+_dsh_spec = importlib.util.spec_from_file_location(
+    "peer_dsh_transport", Path(__file__).with_name("dsh_transport.py")
+)
+dsh_transport = importlib.util.module_from_spec(_dsh_spec)
+_dsh_spec.loader.exec_module(dsh_transport)
 
 _wait_spec = importlib.util.spec_from_file_location(
     "peer_wait_module", Path(__file__).with_name("peer_wait.py")
@@ -590,6 +597,25 @@ def resolve_codex(target: str, codex_home: Path) -> str:
     return resolve_codex_entry(target, codex_home)["id"]
 
 
+def dsh_address(value: str, state_dir: Path | None = None) -> str:
+    try:
+        endpoint_id = dsh_transport.parse_dsh_id(value)
+        if state_dir is not None:
+            dsh_transport.validate_endpoint(state_dir, endpoint_id)
+    except (dsh_transport.DshError, OSError) as exc:
+        raise PeerError(f"DSH endpoint rejected: {exc}", EXIT_TARGET, outcome="not_sent") from exc
+    return value
+
+
+def dsh_host_address() -> str | None:
+    values = [os.environ[key] for key in ("DSH_SESSION_ID", "GRU_DSH_SESSION_ID") if key in os.environ]
+    if not values:
+        return None
+    if len(set(values)) != 1:
+        raise PeerError("DSH_SESSION_ID and GRU_DSH_SESSION_ID conflict", EXIT_TARGET, outcome="not_sent")
+    return dsh_address(f"dsh:{values[0]}")
+
+
 def auto_sender() -> str:
     codex_id = os.environ.get("CODEX_THREAD_ID") or os.environ.get("CODEX_SESSION_ID")
     claude_id = os.environ.get("CLAUDE_CODE_SESSION_ID")
@@ -598,9 +624,10 @@ def auto_sender() -> str:
     has_codex = bool(codex_id)
     has_claude = bool(claude_id or claude_name)
     has_agy = bool(agy_id)
-    if sum((has_codex, has_claude, has_agy)) > 1:
+    dsh = dsh_host_address()
+    if sum((has_codex, has_claude, has_agy, bool(dsh))) > 1:
         raise PeerError(
-            "multiple host session identities (Claude/Codex/Antigravity) are present; "
+            "multiple host session identities (Claude/Codex/Antigravity/DSH) are present; "
             "pass an explicit --from address instead of guessing the current host",
             EXIT_TARGET,
             outcome="not_sent",
@@ -617,7 +644,7 @@ def auto_sender() -> str:
             return f"antigravity:{uuid.UUID(agy_id)}"
         except ValueError:
             return f"antigravity:{agy_id}"
-    return "local-script"
+    return dsh or "local-script"
 
 
 def auto_reply_address(sender: str) -> str | None:
@@ -644,7 +671,7 @@ def auto_reply_address(sender: str) -> str | None:
         # Official Claude tools cannot reach a Codex thread by any address, so there
         # is no intersection to pick; peer.py is the only way back either way.
         return sender if sender != "local-script" else None
-    if antigravity_transport.is_antigravity_target(sender):
+    if antigravity_transport.is_antigravity_target(sender) or dsh_transport.is_dsh_target(sender):
         return sender
     socket_path = os.environ.get("CLAUDE_CODE_MESSAGING_SOCKET")
     if socket_path:
@@ -666,15 +693,16 @@ def current_address(
     has_claude = bool(claude_id or claude_name)
     has_codex = bool(codex_id)
     has_agy = bool(agy_id)
-    if sum((has_codex, has_claude, has_agy)) > 1:
-        if has_codex and has_claude and not has_agy:
+    dsh = dsh_host_address()
+    if sum((has_codex, has_claude, has_agy, bool(dsh))) > 1:
+        if has_codex and has_claude and not has_agy and dsh is None:
             raise PeerError(
                 "both Claude and Codex session identities are present; pass an explicit "
                 "reply address instead of guessing the current host",
                 EXIT_TARGET,
             )
         raise PeerError(
-            "multiple host session identities (Claude/Codex/Antigravity) are present; "
+            "multiple host session identities (Claude/Codex/Antigravity/DSH) are present; "
             "pass an explicit reply address or --actor instead of guessing the current host",
             EXIT_TARGET,
         )
@@ -705,8 +733,10 @@ def current_address(
                 EXIT_TARGET,
             ) from exc
 
+    if dsh is not None:
+        return dsh
     raise PeerError(
-        "current host did not expose a Claude, Codex, or Antigravity session identity; "
+        "current host did not expose a Claude, Codex, Antigravity, or DSH session identity; "
         "pass an explicit reply address",
         EXIT_TARGET,
     )
@@ -756,7 +786,7 @@ def claude_envelope(body: str, sender: str, reply_to: str | None, message_id: st
             reply_to = antigravity_transport.canonical_antigravity_address(reply_to)
         except antigravity_transport.AntigravityError:
             pass
-    if reply_to and reply_to.startswith(("codex:", "antigravity:", "claude-session:", "claude-pid:")):
+    if reply_to and reply_to.startswith(("codex:", "antigravity:", "claude-session:", "claude-pid:", "dsh:")):
         hint = f" [reply: peer.py send {reply_to}]"
     reply = f' from="{safe_attr(reply_to)}"' if reply_to else ""
     return (
@@ -1087,6 +1117,39 @@ def send_antigravity(
     }
 
 
+def send_dsh(
+    target: str, body: str, sender: str, reply_to: str | None, message_id: str,
+    state_dir: Path, thread_id: str | None = None,
+) -> dict[str, Any]:
+    dsh_address(target, state_dir)
+    endpoint_id = dsh_transport.parse_dsh_id(target)
+    envelope = codex_envelope(body, sender, reply_to, message_id)
+    meta = coordination.native_coordination_metadata(body) or {}
+    correlation = standalone_in_reply_to(body)
+    now = time.time()
+    record = {
+        "v": 1, "message_id": message_id, "sender": sender, "reply_to": reply_to,
+        "envelope": envelope, "kind": meta.get("kind", "notice"), "topic": meta.get("topic"),
+        "in_reply_to": correlation, "thread_id": thread_id or correlation or message_id,
+        "created_at_ms": int(now * 1000), "received_at": coordination.iso(now),
+    }
+    if not valid_dsh_record(record):
+        raise PeerError("DSH message cannot be represented as a complete peer envelope",
+                        EXIT_USAGE, outcome="not_sent")
+    try:
+        inbox = dsh_transport.enqueue_inbox(state_dir, endpoint_id, record)
+    except dsh_transport.DshRecordTooLarge as exc:
+        raise PeerError(str(exc), EXIT_USAGE, outcome="not_sent") from exc
+    except (dsh_transport.DshError, OSError) as exc:
+        raise PeerError(f"DSH inbox queue write failed: {exc}", EXIT_TRANSPORT, outcome="unknown") from exc
+    return {
+        "provider": "dsh", "target": target, "target_id": endpoint_id,
+        "message_id": message_id, "transport_status": "accepted",
+        "delivery_status": "accepted_durable_inbox", "route": "dsh_inbox_queue",
+        "inbox_path": str(inbox), "provenance_boundary": "advisory_text_only",
+    }
+
+
 def claude_homes(primary: Path) -> list[Path]:
     homes = {primary.resolve(), (Path.home() / ".claude").resolve()}
     profile_roots = {Path.home() / ".claude-profiles"}
@@ -1279,6 +1342,25 @@ def verify_antigravity(
     return None
 
 
+def valid_dsh_record(record: dict[str, Any]) -> bool:
+    parsed = parse_codex_envelope(record["envelope"])
+    return parsed is not None and all(
+        key in record and parsed[key] == record[key] for key in ("message_id", "sender", "reply_to")
+    ) and record.get("in_reply_to") == standalone_in_reply_to(parsed["body"])
+
+
+def read_dsh_inbox(state_dir: Path, target: str, *, include_drained: bool = False,
+                   ack: bool = False) -> dict[str, Any]:
+    dsh_address(target)
+    try:
+        return dsh_transport.read_inbox(
+            state_dir, dsh_transport.parse_dsh_id(target), include_drained=include_drained, ack=ack,
+            validate_record=valid_dsh_record,
+        )
+    except (dsh_transport.DshError, OSError) as exc:
+        raise PeerError(f"DSH inbox read failure: {exc}", EXIT_TRANSPORT) from exc
+
+
 def verify(
     target: str,
     message_id: str,
@@ -1287,6 +1369,13 @@ def verify(
     antigravity_home: Path | None = None,
     state_dir: Path | None = None,
 ) -> dict[str, Any] | None:
+    if dsh_transport.is_dsh_target(target):
+        snapshot = read_dsh_inbox(state_dir or coordination.default_root(), target, include_drained=True)
+        for item in snapshot["items"]:
+            if item["message_id"] == message_id:
+                return {"provider": "dsh", "delivery_status": "verified_queued", "message_id": message_id,
+                        "evidence": snapshot["path"], "line": item["line"], "drained": item["drained"]}
+        return None
     if antigravity_transport.is_antigravity_target(target):
         return verify_antigravity(
             target,
@@ -1835,6 +1924,21 @@ def antigravity_replies(
     return finalize_reply_result(canonical_target, message_id, limit, found_replies, stores)
 
 
+def dsh_replies(target: str, message_id: str, limit: int, state_dir: Path) -> dict[str, Any]:
+    snapshot = read_dsh_inbox(state_dir, target, include_drained=True)
+    found: dict[str, dict[str, Any]] = {}
+    store = {"kind": "dsh_inbox_queue", "path": snapshot["path"],
+             "candidate_records_examined": snapshot["total_count"]}
+    for item in snapshot["items"]:
+        parsed = parse_reply_envelope(item["envelope"])
+        if parsed and parsed["reply_id"] == item["message_id"]:
+            add_reply_candidate(found, parsed, message_id, {
+                "kind": store["kind"], "path": store["path"],
+                "line": item["line"], "drained": item["drained"],
+            }, 1, item["line"])
+    return finalize_reply_result(target, message_id, limit, found, [store] if snapshot["exists"] else [])
+
+
 def replies(
     target: str,
     message_id: str,
@@ -1844,6 +1948,8 @@ def replies(
     antigravity_home: Path | None = None,
     state_dir: Path | None = None,
 ) -> dict[str, Any]:
+    if dsh_transport.is_dsh_target(target):
+        return dsh_replies(target, message_id, limit, state_dir or coordination.default_root())
     if antigravity_transport.is_antigravity_target(target):
         return antigravity_replies(
             target,
@@ -1910,11 +2016,17 @@ def send_one(
     state_dir: Path | None = None,
     antigravity_delivery: str = "auto",
     antigravity_timeout: float = antigravity_transport.DEFAULT_ANTIGRAVITY_TIMEOUT_SECONDS,
+    dsh_thread_id: str | None = None,
 ) -> dict[str, Any]:
     message_id = message_id or str(uuid.uuid4())
     effective_agy_home = antigravity_home or default_antigravity_home()
     effective_state_dir = state_dir or coordination.default_root()
-    if antigravity_transport.is_antigravity_target(target):
+    for address in (sender, reply_to):
+        if dsh_transport.is_dsh_target(address):
+            dsh_address(address, effective_state_dir)
+    if dsh_transport.is_dsh_target(target):
+        receipt = send_dsh(target, body, sender, reply_to, message_id, effective_state_dir, dsh_thread_id)
+    elif antigravity_transport.is_antigravity_target(target):
         receipt = send_antigravity(
             target,
             body,
@@ -1935,7 +2047,8 @@ def send_one(
         receipt = send_claude(target, body, sender, reply_to, message_id, claude_home)
         target = receipt["target"]
     if wait_seconds <= 0:
-        receipt["delivery_status"] = "not_checked"
+        if receipt["provider"] != "dsh":
+            receipt["delivery_status"] = "not_checked"
         return receipt
     verification_target = target
     if receipt["provider"] == "claude" and receipt.get("target_id"):
@@ -2079,6 +2192,27 @@ def cmd_list(args: argparse.Namespace) -> int:
             "(Claude sessions are never truncated); raise --limit to see more",
             file=sys.stderr,
         )
+    dsh_ids, dsh_truncated = [], False
+    if provider == "dsh" or (provider == "all" and not target_cwd):
+        try:
+            dsh_ids, dsh_truncated, dsh_warning = dsh_transport.list_endpoints(
+                getattr(args, "state_dir", None) or coordination.default_root(), args.limit,
+                strict=provider == "dsh",
+            )
+        except (dsh_transport.DshError, OSError) as exc:
+            if provider == "dsh":
+                raise PeerError(f"DSH endpoint discovery failed: {exc}") from exc
+            dsh_warning = str(exc)
+        if dsh_warning is not None:
+            print(f"warning: DSH discovery omitted unsafe storage: {dsh_warning}", file=sys.stderr)
+        if target_cwd:
+            dsh_ids, dsh_truncated = [], False
+        for endpoint_id in dsh_ids:
+            rows.append({"provider": "dsh", "address": f"dsh:{endpoint_id}", "id": endpoint_id,
+                         "status": "inbox_present", "alive": None, "reachable": None,
+                         "cwd": None, "delivery_hint": "durable_inbox"})
+        if dsh_truncated:
+            print(f"note: DSH endpoint list truncated at --limit {args.limit}", file=sys.stderr)
     if args.json:
         rendered = json.dumps(rows, ensure_ascii=False, sort_keys=True) + "\n"
     else:
@@ -2097,6 +2231,8 @@ def cmd_list(args: argparse.Namespace) -> int:
                     f"title={row.get('title')!r} cwd={row['cwd']}"
                     + (f" title_truncated=True title_chars={row['title_chars']}" if row["title_truncated"] else "")
                 )
+            elif row["provider"] == "dsh":
+                lines.append(f"{row['address']} status=inbox_present delivery=durable_inbox")
             else:
                 lines.append(
                     f"{row['address']:<44} status=saved name={row.get('name')!r} "
@@ -2118,6 +2254,8 @@ def cmd_list(args: argparse.Namespace) -> int:
         }
         if provider in ("all", "antigravity"):
             receipt["antigravity_truncated"] = antigravity_truncated
+        if provider == "dsh" or dsh_ids:
+            receipt["dsh_truncated"] = dsh_truncated
         print(json.dumps(receipt))
     elif size > 65536:
         raise PeerError("discovery exceeds 65536 UTF-8 bytes; narrow --provider/--limit or export with --output")
@@ -2132,6 +2270,8 @@ def cmd_whoami(args: argparse.Namespace) -> int:
         args.codex_home,
         getattr(args, "antigravity_home", None),
     )
+    if dsh_transport.is_dsh_target(address):
+        dsh_address(address, args.state_dir)
     if args.json:
         print(json.dumps({"address": address}, ensure_ascii=False, sort_keys=True))
     else:
@@ -2358,6 +2498,9 @@ def _resolve_inbox_identity(
     antigravity_home: Path,
 ) -> tuple[str, str, str, str]:
     """Return (provider, canonical_id, canonical_address, board_actor_key)."""
+    if dsh_transport.is_dsh_target(target):
+        canonical = dsh_address(target)
+        return "dsh", canonical.removeprefix("dsh:"), canonical, canonical
     if antigravity_transport.is_antigravity_target(target):
         try:
             cid = antigravity_transport.parse_antigravity_id(target, antigravity_home=antigravity_home)
@@ -2588,11 +2731,20 @@ def collect_inbox(
     include_all: bool = False,
     ack: bool = False,
 ) -> dict[str, Any]:
-    """Unified read-only inbox peek (or explicit --ack) across Claude, Codex, and Antigravity."""
+    """Read a local transport inbox, advancing its cursor only for explicit --ack."""
     provider, session_id, canonical, board_actor = _resolve_inbox_identity(
         target, claude_home, codex_home, antigravity_home
     )
     coord_map = _load_coord_inbound_map(state_dir, board_actor, include_closed=include_all)
+    if provider == "dsh":
+        snapshot = read_dsh_inbox(state_dir, canonical, include_drained=include_all, ack=ack)
+        items = [_enrich_inbox_item(item, coord_map) for item in snapshot["items"]]
+        return {
+            **snapshot, "provider": provider, "target": canonical,
+            "status": "acked" if ack else "ok", "items": items,
+            **({"acked_count": len(items)} if ack else {}),
+            "trust_boundary": INBOUND_TRUST_BOUNDARY,
+        }
     cursor_file = _inbox_cursor_file(state_dir, provider, session_id)
     seen_ids = _read_seen_inbox_ids(cursor_file)
 
@@ -3008,7 +3160,7 @@ def _find_reply_parent(
     """Lookup parent message by exact ID or unambiguous >=8-hex prefix.
 
     Checks local coordination DB first, then falls back to the current sender's
-    transport inbox across Antigravity, Claude, and Codex. Fails closed on
+    transport inbox across DSH, Antigravity, Claude, and Codex. Fails closed on
     ambiguity or missing record.
     """
     board = coordination.Board(args.state_dir)
@@ -3017,6 +3169,10 @@ def _find_reply_parent(
             row = board.find_message(message_id_or_prefix)
         except coordination.CoordinationError as exc:
             raise PeerError(str(exc), EXIT_TARGET, outcome="not_sent") from exc
+        if row is not None:
+            return_address = board.dsh_return_address(row["id"])
+            if return_address is not None:
+                row["return_address"] = return_address
     finally:
         board.close()
     if row is not None:
@@ -3033,7 +3189,9 @@ def _find_reply_parent(
     except PeerError:
         return None, False
 
-    if provider == "antigravity":
+    if provider == "dsh":
+        transport_items = read_dsh_inbox(args.state_dir, canonical, include_drained=True)["items"]
+    elif provider == "antigravity":
         snap = antigravity_transport.read_inbox(args.state_dir, session_id, include_drained=True)
         transport_items = snap["items"]
     elif provider == "claude":
@@ -3042,9 +3200,7 @@ def _find_reply_parent(
         transport_items, _ = _collect_codex_transport_inbox(session_id, args.codex_home)
 
     matched = _match_inbox_parent_items(transport_items, message_id_or_prefix, canonical)
-    if matched is not None:
-        return matched, False
-    return None, False
+    return matched, False
 
 
 def cmd_reply(args: argparse.Namespace) -> int:
@@ -3059,7 +3215,7 @@ def cmd_reply(args: argparse.Namespace) -> int:
             outcome="not_sent",
             next_command="peer.py inbox --all --json",
         )
-    target = parent.get("sender")
+    target = parent.get("return_address") or parent.get("sender")
     if not isinstance(target, str) or not target.strip() or target == "local-script":
         raise PeerError(
             f"message {parent['id']} has no replyable sender address ({target!r}); "
@@ -3107,8 +3263,8 @@ def common_message_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--message", help="inline message text")
     parser.add_argument(
         "--from", "--from-name", dest="sender",
-        help="sender address resolvable in Claude/Codex/Antigravity registries or 'local-script'; "
-        "when omitted, auto-detects the current Claude/Codex/Antigravity host (failing closed if "
+        help="resolvable Claude, Codex, Antigravity or DSH sender address, or 'local-script'; "
+        "when omitted, auto-detects the current Claude/Codex/Antigravity/DSH host (failing closed if "
         "multiple host envs are set) and falls back to 'local-script' outside agent hosts",
     )
     parser.add_argument("--reply-to", help="address the receiver should use to reply")
@@ -3160,6 +3316,8 @@ def canonical_address(value: str, args) -> str:
     """Resolve the original typed/legacy input, then serialize a Board equality key."""
     if value == "local-script":
         return value
+    if dsh_transport.is_dsh_target(value):
+        return dsh_address(value, args.state_dir)
     if antigravity_transport.is_antigravity_target(value):
         try:
             agy_home = getattr(args, "antigravity_home", None) or default_antigravity_home()
@@ -3191,11 +3349,16 @@ def coordination_current_address(args) -> str:
         raise PeerError("coord --actor and --from must identify the same current host", EXIT_TARGET)
     selected = explicit if explicit is not None else sender
     if selected is None:
-        return current_address(args.claude_home, args.codex_home, getattr(args, "antigravity_home", None))
+        address = current_address(args.claude_home, args.codex_home, getattr(args, "antigravity_home", None))
+        return dsh_address(address, args.state_dir) if dsh_transport.is_dsh_target(address) else address
+    if dsh_transport.is_dsh_target(selected):
+        if dsh_host_address() != selected:
+            raise PeerError("coord --actor differs from the current DSH host identity", EXIT_TARGET)
+        return dsh_address(selected, args.state_dir)
     match = re.fullmatch(r"(codex|claude-session|antigravity):([0-9a-f-]{36})", selected)
     if match is None:
         raise PeerError(
-            "coord --actor requires an exact codex:, claude-session:, or antigravity: UUID",
+            "coord --actor requires an exact codex:, claude-session:, antigravity:, or dsh: address",
             EXIT_TARGET,
         )
     provider, session_id = match.groups()
@@ -3227,7 +3390,7 @@ def coordination_current_address(args) -> str:
     return selected
 
 
-def prepare_coordination(board, args, target, body, sender):
+def prepare_coordination(board, args, target, body, sender, *, dsh_return_address=None):
     validate_body(body)
     if args.expires_at is not None and args.expires_in is not None:
         raise PeerError("use expires-at or expires-in, not both", EXIT_USAGE)
@@ -3240,7 +3403,7 @@ def prepare_coordination(board, args, target, body, sender):
     except PeerError as exc:
         if exc.exit_code == EXIT_TARGET and sender != "local-script":
             raise PeerError(
-                f"{exc}; --from must be a resolvable Claude/Codex/Antigravity address or 'local-script' "
+                f"{exc}; --from must be a resolvable Claude/Codex/Antigravity/DSH address or 'local-script' "
                 "(omit --from for a one-way --kind notice from an unsupported host and "
                 "state sender identity in the message body)",
                 EXIT_TARGET,
@@ -3251,13 +3414,17 @@ def prepare_coordination(board, args, target, body, sender):
                          topic=args.topic, kind=args.kind,
                          expires=expires,
                          event=args.event, reply_to=args.in_reply_to,
+                         dsh_return_address=dsh_return_address,
                          max_envelope_bytes=getattr(args, "max_envelope_bytes", None))
 
 
 def managed_send(args, target, body, sender, reply_to):
+    prepare_options = {}
+    if dsh_transport.is_dsh_target(reply_to):
+        prepare_options["dsh_return_address"] = dsh_address(reply_to, args.state_dir)
     board = coordination.Board(args.state_dir)
     try:
-        prepared = prepare_coordination(board, args, target, body, sender)
+        prepared = prepare_coordination(board, args, target, body, sender, **prepare_options)
         if prepared["status"] != "prepared":
             return {**prepared, "delivery_status": prepared["status"],
                     "transport_status": "not_sent"}
@@ -3282,6 +3449,7 @@ def managed_send(args, target, body, sender, reply_to):
                     "antigravity_timeout",
                     antigravity_transport.DEFAULT_ANTIGRAVITY_TIMEOUT_SECONDS,
                 ),
+                **({"dsh_thread_id": prepared.get("thread_id")} if dsh_transport.is_dsh_target(target) else {}),
             )
         except PeerError as exc:
             # Resolution failures are known pre-send failures. Transport errors
@@ -3423,6 +3591,8 @@ def cmd_work_start(args):
 def cmd_coord(args):
     if args.operation == "status" and args.details and args.output is None:
         raise PeerError("coord status --details requires --output to a new file")
+    if args.operation == "status" and getattr(args, "actor", None) is not None:
+        coordination_current_address(args)
     board = coordination.Board(args.state_dir, read_only=args.operation == "status")
     try:
         if args.operation == "status":
@@ -3459,7 +3629,10 @@ def cmd_coord(args):
             elif args.operation == "release":
                 result = board.release(args.scope, args.task, actor)
             elif args.operation == "prepare":
-                result = prepare_coordination(board, args, args.target, message_text(args), actor)
+                return_address = (dsh_address(args.reply_to, args.state_dir)
+                                  if dsh_transport.is_dsh_target(args.reply_to) else None)
+                result = prepare_coordination(board, args, args.target, message_text(args), actor,
+                                              dsh_return_address=return_address)
             elif args.operation == "commit":
                 result = board.commit(args.message_id, actor, args.outcome)
             elif args.operation == "receive":
@@ -3637,14 +3810,13 @@ def build_parser() -> argparse.ArgumentParser:
     finish_parser.add_argument("--message-id", required=True)
     for entry in (status_parser, prepare_parser, commit_parser, receive_parser, finish_parser,
                   *[operations.choices[n] for n in ("claim", "renew", "release")]):
-        if entry is not status_parser:
-            entry.add_argument("--actor", help="exact current-host address matching its provider environment; disambiguates inherited host identities")
+        entry.add_argument("--actor", help="exact current-host address matching its provider environment; disambiguates inherited host identities")
         entry.set_defaults(handler=cmd_coord)
 
     list_parser = subparsers.add_parser("list", help="list local peer targets")
     list_parser.add_argument(
         "--provider",
-        choices=("all", "claude", "codex", "antigravity", "agy"),
+        choices=("all", "claude", "codex", "antigravity", "agy", "dsh"),
         default="all",
     )
     list_parser.add_argument(
@@ -3655,7 +3827,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--limit",
         type=list_limit,
         default=30,
-        help="max Codex/Antigravity conversations to list (default 30); Claude sessions are never truncated",
+        help="max entries per Codex/Antigravity/DSH provider (default 30); Claude sessions are never truncated",
     )
     list_parser.add_argument("--json", action="store_true")
     list_parser.add_argument("--full-titles", action="store_true", help="export complete Codex/Antigravity titles; requires --output")
@@ -3806,12 +3978,12 @@ def build_parser() -> argparse.ArgumentParser:
     inbound_parser.set_defaults(handler=cmd_inspect_inbound)
 
     inbox_parser = subparsers.add_parser(
-        "inbox", help="read (or explicitly --ack) unread peer messages across Claude, Codex, or Antigravity"
+        "inbox", help="read (or explicitly --ack) unread peer messages across Claude, Codex, Antigravity, or DSH"
     )
     inbox_parser.add_argument(
         "target",
         nargs="?",
-        help="target address (claude-session:/codex:/antigravity:/agy:); defaults to current host",
+        help="target address (claude-session:/codex:/antigravity:/agy:/dsh:); defaults to current host",
     )
     inbox_parser.add_argument("--all", action="store_true", help="include already-drained messages")
     inbox_parser.add_argument("--ack", action="store_true", help="atomically mark unread messages as drained")

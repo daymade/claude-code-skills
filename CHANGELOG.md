@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **agent-message** (`agent-message` v2.0.5 → v2.1.0). Add bidirectional local `dsh:<id>` durable inbox transport (`scripts/dsh_transport.py`), discovery (`list --provider dsh|all`), event-driven `wait`/`inbox`/`reply`/`verify` support with strict `0700`/`0600` private permissions and 1 MiB JSONL frame enforcement, plus unit test suite (`tests/test_dsh_endpoint.py`).
+
 - **macos-cleaner** (`daymade-macos` v1.35.9 → v1.35.10). Deduplicate the pnpm store retirement classification note in `references/cleanup_targets.md` by cross-referencing `#node_modules`, and include `*.sqlite3` alongside `*.db` and `*.sqlite` under Active Databases to match `references/safety_rules.md`.
 
 - **github-ops** (`github-ops` v1.20.23 → v1.20.24). Align the trigger condition of `Pre-merge local CI equivalence for zero-step budget blocks` in `references/workflow_operations.md`, the downstream pointer in `references/ci-demand-and-notifications.md` (removing duplicated step-3 reporting prose), and the routing lines in `CLAUDE.md` so repo-wide zero-job `startup_failure` and policy-permitted merges match `references/pr_operations.md`.

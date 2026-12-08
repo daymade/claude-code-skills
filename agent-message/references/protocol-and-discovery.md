@@ -1,6 +1,6 @@
 ---
 name: agent-message-protocol-and-discovery
-description: Transport-neutral addressing (with >=8-hex prefix expansion), Claude UDS, Codex live/queued, Antigravity discovery/inbox/hook, one-command reply, kqueue wait, unified inbox, message envelopes, and receiver-side verification.
+description: Transport-neutral addressing (with >=8-hex prefix expansion), Claude UDS, Codex live/queued, Antigravity discovery/inbox/hook, DSH durable inbox, one-command reply, kqueue wait, unified inbox, message envelopes, and receiver-side verification.
 ---
 
 # 协议与发现
@@ -20,6 +20,7 @@ description: Transport-neutral addressing (with >=8-hex prefix expansion), Claud
 | `codex:<exact-name>` | Codex `threads.name` 的精确值；标题不是名字，不用标题猜目标 |
 | `antigravity:<uuid>` | 精确匹配 Antigravity（`agy`）顶层会话 UUID；`list`/`whoami`/回执统一使用该规范形式 |
 | `agy:<uuid>` | `antigravity:<uuid>` 的 CLI 输入别名，入口即归一为 `antigravity:<uuid>` |
+| `dsh:<id>` | 保留大小写的完整端点 ID，无别名或短前缀。首字符为 ASCII 字母或数字，其余字符可用 ASCII 字母、数字、`.`、`_`、`-`，总长 2–128 字符，禁用 `..` |
 | `<provider>:<8+位hex前缀>` | Claude（`claude-session:`/`claude:`）、Codex（`codex:`）与 Antigravity（`antigravity:`/`agy:`）均支持 8 位以上唯一十六进制 UUID 前缀，入口自动展开为完整规范地址；命中多个候选时 fail-closed 报错（exit 3）并列出候选完整地址，不猜测 |
 
 旧命令里未带前缀的 target 继续解释为 Claude，避免恢复版破坏既有调用。
@@ -41,6 +42,7 @@ description: Transport-neutral addressing (with >=8-hex prefix expansion), Claud
 | `claude-session:<uuid>` / `claude-pid:<pid>` | **不认** | 认；按对应身份字段解析 |
 | `codex:<thread-id>` / `codex:<exact-name>` | **不认**（官方 Claude 工具到不了 Codex） | 认 |
 | `antigravity:<uuid>` / `agy:<uuid>` | **不认**（官方 Claude 工具到不了 Antigravity） | 认（归一为 `antigravity:<uuid>`） |
+| `dsh:<id>` | 走脚本回信 | 认（按完整端点 ID 寻址） |
 
 **回信**：先按上表核对目标通道是否支持信封的 `from`。发往 Claude 的包装与归一化见本文件 §2；
 Codex 目标按 §3 发送。不要把任一种地址当成所有宿主原生工具都能解析的形式。
@@ -225,6 +227,29 @@ Antigravity（`agy`）跨宿主发现直接以只读方式读取 `${ANTIGRAVITY_
   - `Stop`：仅当 `terminationReason == "NO_TOOL_CALL"` 且 `continuationActive` 为假时原子排空并返回 `{"decision":"continue","reason":"..."}`；拒绝在 `USER_CANCELED`、`ERROR` 或 `continuationActive=true` 时排空，防止死循环或吞掉未读消息。
   - 边界诚实声明：Hook 是回合驱动的；活跃回合内会自动在下一 `PreInvocation`/`Stop` 注入，处于用户输入等待态的空闲 TUI 则在下一次用户提交回合时自动注入，或随时经 `peer.py inbox` / `peer.py replies` 读取。
 
+## 3.6 DSH 持久收件箱
+
+在发送和接收两端使用同一本机状态目录。用 `peer.py send dsh:worker-1` 投递，按需传入
+`--from dsh:router-1` 或 `--reply-to dsh:router-1`。在 DSH 会话运行 `whoami` 核验地址，
+省略 `--from` 时使用 `DSH_SESSION_ID`，该变量未设置时读取 `GRU_DSH_SESSION_ID`。
+两个变量值不一致、ID 无效或自动检测命中多个宿主时，显式报错。
+
+投递把完整 `envelope` 字符串写入 `<state-dir>/dsh-inbox/<id>.jsonl`（目录 `0700`，文件 `0600`）。
+序列化后的单条 UTF-8 JSONL 记录（含末尾换行）上限为 1 MiB（1,048,576 字节），超限拒绝写入。
+使用 `list --provider dsh` 查已有安全收件文件，用 `--provider all` 同时查其他宿主。
+发现不安全的 DSH 目录或文件时，`--provider dsh` 报错，`--provider all` 跳过不安全的 DSH 项、
+在 stderr 报告问题，其他宿主的结果照常返回。
+DSH 的 `inbox_present` 仅表明收件文件存在。带 `--cwd` 时略过无工作目录信息的 DSH 端点。
+收到 `transport_status=accepted` 和 `delivery_status=accepted_durable_inbox` 时可报告已落盘。
+用 `verify dsh:worker-1 --message-id <id>` 独立读取完整 ID 的 `verified_queued` 证据。
+
+用 `inbox dsh:worker-1 --json` 读取未读信封，`--all` 包含已读项，`--ack` 推进该端点的
+`<id>.cursor`。DSH 的收件结果始终以实际落盘的信封为准。游标可标出 `drained`，接收者读取
+或执行的判断仍需接收方证据。用 `reply <id>` 投递关联回复，原发送方用
+`replies dsh:router-1 --message-id <id> --json` 或 `send --wait-reply` 读取。
+`wait --inbox` 和 `wait --message-id` 从首个文件创建前就监视目录，按现有 kqueue 或有界轮询机制返回。
+收件目录、信箱和游标拒绝符号链接；发现异常文件或不完整记录时保留原件并检查错误回执。
+
 ## 4. 独立送达读回与 receipt
 
 同一个 message ID 贯穿发送帧与 wrapper。验证顺序：
@@ -340,12 +365,13 @@ queue 与 history 不是原子快照；内容在两次读取之间迁移时可�
 
 - `transport_status=accepted`：底层 transport 接受了消息；同时读取 `provenance_boundary`。
 - `delivery_status=not_checked`：调用者没有请求等待验证；transport 已接受，但脚本没有检查接收侧 evidence。
-- `delivery_status=verified_enqueued` / `verified_queued` / `verified_in_thread_history` / `verified_in_transcript`：接收侧 evidence 已命中（分别为 Claude enqueue、Codex/Antigravity 持久队列、Codex thread history、Antigravity transcript）。
+- `delivery_status=accepted_durable_inbox`：DSH 发送已将完整信封写入目标的持久收件箱。
+- `delivery_status=verified_enqueued` / `verified_queued` / `verified_in_thread_history` / `verified_in_transcript`：接收侧 evidence 已命中（分别为 Claude enqueue、Codex/Antigravity/DSH 持久队列、Codex thread history、Antigravity transcript）。
 - `delivery_status=accepted_unverified`：transport 接受，但等待窗口内没有读回接收侧 evidence；它不是失败，也不是“对方已收到”。
 
 退出码由脚本绑定：0 表示请求完成——请求了验证时已命中，未请求时只表示 transport 接受且没有检查 evidence；2 表示参数错误、broadcast 确认错误或超过无契约目标数上限；3 表示目标不存在、歧义、Claude 无 inbox，或 **Codex thread 已归档**（归档 thread 永远不再消费 queue，send 默认拒绝；verify/replies/inspect-inbound 读路径不受影响）；4 表示 transport、证据读取或证据一致性失败；5 表示 broadcast 部分失败；10 表示 transport 接受但等待窗口内未验证，或只读查询没有适用 evidence store；11 表示只读查询成功读取了适用 store 但没有匹配记录。`replies` 与 `inspect-inbound` 的 0、10、11 判据分别按上面各自的状态表读取。
 
-发送 receipt 带 `resolved` 对象（目标字符串实际解析出的地址/name/id/cwd/status）——最后一英里的寻址可观测性：认错的目录在它回答之前先在 resolved 里可见。非 JSON 输出与 `send --json` 时另打印一行到 stderr；`broadcast --json` 不打 stderr，resolved 随每条 receipt 在聚合 JSON 内携带。
+Claude、Codex 和 Antigravity 的发送 receipt 带 `resolved` 对象（目标字符串实际解析出的地址/name/id/cwd/status）——最后一英里的寻址可观测性：认错的目录在它回答之前先在 resolved 里可见。非 JSON 输出与 `send --json` 时另打印一行到 stderr；`broadcast --json` 不打 stderr，resolved 随每条 receipt 在聚合 JSON 内携带。DSH 回执报告精确目标和 `inbox_path`。
 
 同时读取 `route` 与适用时的 `queue_reason`，辨别实时投递、未加载目标排队和显式排队。
 这些字段在普通文本与 JSON 回执中均可见；route 不证明接收方已读。
