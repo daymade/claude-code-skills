@@ -50,6 +50,9 @@ Do not overwrite an image, reformat the card or force-unmount an occupied volume
 A sparse image's maximum size does not reserve physical storage. Apply the entry's
 copy budget to retained payloads and retry partials; keep the declared reserve on
 both the outer filesystem and inner archive volume before every stage.
+Never add the available space on the outer removable volume to the available
+space on the mounted `.sparsebundle` volume. Both draw from the same physical
+backing storage.
 
 Store physical-volume and inner-archive UUIDs outside the Skill. Build the runtime
 connection command from those identities: resolve the physical UUID to its current

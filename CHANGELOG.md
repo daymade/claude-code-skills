@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **macos-cleaner** (`daymade-macos` v1.35.8 → v1.35.9). Document how to identify active pnpm stores, review unavailable Xcode simulator devices, and assess derived search indexes, idle sandbox VM images, and SQLite revision history. Prevent double-counting free space across a removable volume and its mounted sparsebundle.
+
 - **lark-cli-router** (`lark-cli-router` v1.0.18 → v1.0.19). Document private Drive delivery of an original file above the Feishu IM attachment limit, including audience checks, download hash verification and recipient-side DM readback.
 
 - **github-ops** (`github-ops` v1.20.21 → v1.20.22). Clarify in `references/workflow_operations.md` that `githubstatus.com` reporting `All Systems Operational` does not rule out a silent cross-repo Actions disruption and document `GIT_CONFIG_GLOBAL=/dev/null` subprocess isolation when local CI equivalence tests push to disposable bare repositories on hosts with global `core.hooksPath`; clarify in `references/pr_operations.md` that an empty same-SHA close/reopen during an active disruption should be retried once a probe run confirms triggers have resumed.

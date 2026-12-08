@@ -88,6 +88,11 @@ pip cache purge
 pip3 cache purge
 ```
 
+**pnpm store.** Always run `pnpm store path` in the relevant project context
+before classifying any `store/v*` directory as obsolete. Directory version numbers
+alone cannot identify the active store. Check other pnpm configurations that may
+use the candidate. Reclaiming any store directory remains a separate user decision.
+
 ## Application Logs
 
 ### ~/Library/Logs
@@ -148,6 +153,12 @@ After confirming no active investigation needs the logs, move exact named files/
 
 **Recommendation**: Use `find_app_remnants.py` to identify orphaned data
 
+**Derived search indexes and local VM images.** Distinguish rebuildable SQLite
+full-text search indexes and stopped local sandbox VM images (`rootfs.img`) from
+live application databases. Before proposing removal, verify the owning app and
+its processes have stopped, the file can be regenerated or is no longer needed,
+and it contains no unique user state. Honor the no-touch rules below.
+
 ### ~/Library/Containers
 
 **What it is**: Sandboxed application data (for App Store apps)
@@ -204,6 +215,17 @@ Do not reopen a broad Mole scan for a named developer cache. Resolve one exact p
 | ModelScope cache | Active service/project cache configuration | `~/.cache/modelscope` only as a candidate | Prefer the installed ModelScope cache-management command after verifying its current help. Without one, keep internal subsets; whole inactive cache Trash needs explicit redownload approval. |
 | JetBrains caches | **Help → Diagnostic Tools → Special Files and Folders** or `idea.system.path` | `~/Library/Caches/JetBrains/<product><version>` | Quit the IDE; prefer its cache invalidation UI. An exact cache for an uninstalled/retired product version may go to Trash. Never target config/plugins/local history by assuming every JetBrains directory is cache. |
 | Stopped Docker container | Projected identity, state and image from Step 2A of `references/docker_analysis.md` | None | Use Step 2C to account for the writable layer and mounted data, then bind the exact object to the applicable cleanup instruction. |
+
+**Xcode CoreSimulator.** If `~/Library/Developer/CoreSimulator` appears large,
+use `xcrun simctl list devices` to identify devices marked `Unavailable` because
+their runtimes are no longer installed. Record one exact device UDID per Phase 2
+candidate. The per-device form `xcrun simctl delete <EXACT_DEVICE_UDID>` must name
+an approved UDID and may enter the action set only if the checker verifies the
+command against that exact row. If coverage fails, report the candidate and keep
+it outside the action set. Bulk `xcrun simctl delete unavailable` selects devices
+at execution time. Reserve it for explicit user direction outside the checker's
+literal-object action set, and immediately before execution verify that the
+unavailable set still matches the approved UDIDs exactly.
 
 #### uv cache retirement
 
@@ -567,6 +589,14 @@ tmutil deletelocalsnapshots <snapshot_date>
 
 - `*.db`, `*.sqlite` files for running applications
 - Docker volumes in active use
+
+For SQLite databases growing with historical revisions, never assume a row is
+disposable because one column no longer references it. Verify incoming and
+outgoing foreign references and substantiate any claims about shared-file safety
+or erasure. Prefer lossless compression or compaction that preserves revision
+history over destructive pruning. Use either method only on an authorized offline
+copy or through an application-supported maintenance workflow. Never rewrite a
+live database file in place.
 
 Apply the main skill's [safety and authorization contract](../SKILL.md#safety-and-authorization-contract) together with the target-specific semantics in this reference.
 
