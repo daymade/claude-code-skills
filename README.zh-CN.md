@@ -176,6 +176,8 @@ claude plugin install daymade-macos@daymade-skills
 /daymade-macos:macos-cleaner
 /daymade-macos:macos-load-doctor
 /daymade-macos:macos-permissions
+/daymade-macos:macos-remote-ime-guard
+/daymade-macos:macos-troubleshooting
 /daymade-macos:macos-watchdog
 ```
 
@@ -3370,6 +3372,36 @@ LaunchAgent / LaunchDaemon，同时不让看门狗自己变成干扰源。
 这台 Mac 全都变慢了，每个 agent 的 hook 都在超时
 机器烫得不行但看不出为什么
 几百个 node 进程——都是从哪来的？
+```
+
+### **macos-troubleshooting** - 按症状分诊与恢复 macOS 系统故障
+
+> **安装**：`claude plugin install daymade-macos@daymade-skills`（仅作为套件成员发布，调用方式 `daymade-macos:macos-troubleshooting`）
+
+按症状恢复可用电脑，同时保留打开的应用、未保存工作和在跑任务。覆盖黑屏、没声音、外设失灵、输入/输入法失灵、单个应用卡住等场景，自动分流公开专项 Skill 或宿主已安装的对应能力 Skill，并附带只读输入管线基线脚本（`macos_input_baseline.swift`，支持 `CGEventSourceKeyState` 卡键检测）。
+
+📚 **文档**：[macOS Troubleshooting](./daymade-macos/macos-troubleshooting/SKILL.md)；开机状态下物理屏黑屏恢复见 [display recovery](./daymade-macos/macos-troubleshooting/references/display-recovery.md)。
+
+**使用示例：**
+```text
+拔掉 KVM 后 MacBook 屏幕黑屏但机器还活着，不要重启帮我恢复
+Mac 上输入法快捷键或远程打字失灵了，帮我排查
+这个应用卡住了，在不丢工作的前提下帮我恢复
+```
+
+### **macos-remote-ime-guard** - 远程桌面 × 中文输入法原生 HID 守护
+
+> **安装**：`claude plugin install daymade-macos@daymade-skills`（仅作为套件成员发布，调用方式 `daymade-macos:macos-remote-ime-guard`）
+
+让 Mac 与手机同时保持豆包输入法（或其他中文输入法）开启时，通过网易 UU 远程（`UURemoteServer`）和 ToDesk 手机语音/输入法发送的文本直接上屏到 Ghostty 等终端与应用——无需手动切换 ABC 或复制粘贴。内置原生 Swift `kCGHIDEventTap` 守护 + Hammerspoon 托管脚本、`manage_guard.py` 运维 CLI（`diagnose` / `install` / `status` / `self-test` / `uninstall`）以及零泄漏无头端到端自测。
+
+📚 **文档**：[macOS Remote IME Guard](./daymade-macos/macos-remote-ime-guard/SKILL.md)；`vk=0` 拦截与 `markedText` 吞字机制见 [mechanism & diagnostics](./daymade-macos/macos-remote-ime-guard/references/mechanism-and-diagnostics.md)。
+
+**使用示例：**
+```text
+帮我装一下 remote-ime-guard，让网易 UU 远程手机语音直输终端不吞字
+排查为什么豆包输入法挡住远程打字，或本机语音快捷键突然失效
+跑一遍 remote-ime-guard 端到端自测
 ```
 
 ### **devils-advocate** - 压力测试你的投资论点

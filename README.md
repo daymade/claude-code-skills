@@ -181,6 +181,8 @@ claude plugin install daymade-macos@daymade-skills
 /daymade-macos:macos-cleaner
 /daymade-macos:macos-load-doctor
 /daymade-macos:macos-permissions
+/daymade-macos:macos-remote-ime-guard
+/daymade-macos:macos-troubleshooting
 /daymade-macos:macos-watchdog
 ```
 
@@ -3378,6 +3380,36 @@ skill's job is a correct, evidence-backed attribution, not process cleanup.
 everything on this Mac is slow and every agent's hooks are timing out
 the machine is burning hot and I can't tell why
 hundreds of node processes — where are they coming from?
+```
+
+### **macos-troubleshooting** - Symptom-Driven macOS Triage and Recovery
+
+> **Install**: `claude plugin install daymade-macos@daymade-skills` (suite-only — invoked as `daymade-macos:macos-troubleshooting`)
+
+Restore a usable Mac while preserving open applications, unsaved work, and running jobs. Starts from the observed symptom (black physical screen, missing audio, peripheral or input/IME failure, stuck app), routes specialist subsystems via public owners or installed host-catalog capability slots, and ships a read-only input-pipeline baseline probe (`macos_input_baseline.swift`).
+
+📚 **Documentation**: [macOS Troubleshooting](./daymade-macos/macos-troubleshooting/SKILL.md); for awake-Mac black-display recovery, read [display recovery](./daymade-macos/macos-troubleshooting/references/display-recovery.md).
+
+**Example usage:**
+```text
+my MacBook screen stayed black after unplugging the KVM, don't reboot
+remote typing or IME shortcuts stopped working on my Mac
+diagnose why this app is frozen without losing my open tabs
+```
+
+### **macos-remote-ime-guard** - Native HID Guard for Remote Desktop + CJK IME
+
+> **Install**: `claude plugin install daymade-macos@daymade-skills` (suite-only — invoked as `daymade-macos:macos-remote-ime-guard`)
+
+Keep DoubaoIme (or other CJK IMEs) active on both Mac and phone while ensuring mobile voice/IME text sent over NetEase UU Remote (`UURemoteServer`) and ToDesk lands reliably in Ghostty and other macOS apps—without manual input-source switching or copy-paste. Bundles a native Swift `kCGHIDEventTap` guard supervised by Hammerspoon, `manage_guard.py` lifecycle CLI (`diagnose` / `install` / `status` / `self-test` / `uninstall`), and a zero-leak headless E2E verifier.
+
+📚 **Documentation**: [macOS Remote IME Guard](./daymade-macos/macos-remote-ime-guard/SKILL.md); for `vk=0` and `markedText` internals, read [mechanism & diagnostics](./daymade-macos/macos-remote-ime-guard/references/mechanism-and-diagnostics.md).
+
+**Example usage:**
+```text
+install remote-ime-guard so UU Remote phone voice typing lands directly in Ghostty
+diagnose why DoubaoIme blocks remote typing or local voice shortcuts stopped working
+run the remote-ime-guard end-to-end self-test
 ```
 
 ### **devils-advocate** - Pressure-Test an Investment Thesis

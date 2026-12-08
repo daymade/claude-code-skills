@@ -68,6 +68,7 @@ python-unittest  daymade-codex/codex-1m-context-window-setup/tests
 python-unittest  daymade-codex/interaction-design-board/tests
 python-unittest  daymade-macos/macos-cleaner/tests
 python-unittest  daymade-macos/macos-watchdog/tests
+python-unittest  daymade-macos/macos-remote-ime-guard/tests
 python-unittest  daymade-audio/asr-transcribe-to-text/tests
 python-unittest  daymade-audio/asr-transcribe-to-text/scripts/review-workbench/tests
 node-test        daymade-audio/asr-transcribe-to-text/scripts/review-workbench/tests
