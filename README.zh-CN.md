@@ -268,6 +268,9 @@ claude plugin install skill-evolver@daymade-skills
 # GitHub 操作
 claude plugin install github-ops@daymade-skills
 
+# 从已验真 Fork 抢救被清空/下架风险的 GitHub 仓库
+claude plugin install github-repo-rescue@daymade-skills
+
 # Teams 通信
 claude plugin install teams-channel-post-writer@daymade-skills
 
@@ -419,6 +422,23 @@ CC-Switch 支持以下中国 AI 服务提供商：
 **🎬 实时演示**
 
 ![GitHub 操作演示](./demos/github-ops/create-pr.gif)
+
+---
+
+### **github-repo-rescue** - GitHub 仓库 Fork 紧急抢救与私有非 Fork 归档
+
+当上游开源仓库被清空代码、归档或面临 DMCA/律师函下架风险时，从多 Fork 验真抢救完整历史至离线 `.bundle` 与独立私有非 fork 备份仓。
+
+**使用场景：**
+- 上游开源项目清空代码分支、删库或宣布停止维护并反对公开 fork
+- 通过多 fork 独立共识、提交时间/祖先关系与作者核验鉴别原始历史（绝不按 star 或更新时间盲选）
+- 核查 `.gitmodules` 跨仓 submodule 钉死提交与 Git LFS 依赖
+- 保留既有定制提交，安全替换公开 fork 为独立私有非 fork 仓
+
+**主要功能：**
+- 内置零依赖工具（`scripts/rescue_helper.py`）：`rank-forks`、`audit-submodules`、`verify-archive`
+- 离线裸镜像 + `git fsck --full` + `git bundle verify` + 独立解包校验 + `manifest.json`
+- 推前关闭 GitHub Actions，并用 `git ls-remote` + `git clone --filter=blob:none --no-checkout` 做全图谱远端读回
 
 ---
 
@@ -3823,7 +3843,7 @@ Daymade Skill Evolver 组装已有 Skills，为指定现有 Skill 完成一轮�
 使用 **sol-orchestrator** 为每个 Codex CLI worker 指定负责的文件，核对 Git diff，并在需要返工时续用原会话。
 
 ### GitHub 工作流
-使用 **github-ops** 完成可验证的 PR、问题、Actions、仓库、组织访问和 API 操作。维护者要对一个现有
+使用 **github-ops** 完成可验证的 PR、问题、Actions、仓库、组织访问和 API 操作；上游开源仓被清空、删库或面临下架风险时，使用 **github-repo-rescue** 从已验真 fork 抢救完整历史至离线 `.bundle` 与独立私有非 fork 备份仓。维护者要对一个现有
 贡献者 PR 或完整 open PR 队列做基于当前 base 的代码 review、责任归因或
 review 后修复/落地时，使用 **github-review-pr**。
 
@@ -4058,7 +4078,7 @@ rollout 身份、fork／compaction lineage 与 Codex-only 搜索使用
 
 - **Claude Code** 2.0.13 或更高版本
 - **Codex 上下文设置**：按[各命令前置条件](daymade-codex/codex-1m-context-window-setup/SKILL.md#prerequisites)准备。
-- **gh CLI**（用于 github-ops 和 github-review-pr）
+- **gh CLI**（用于 github-ops、github-repo-rescue 和 github-review-pr）
 - **支持 `merge-tree --write-tree` 的 git + jq**（用于 github-review-pr）
 - **markitdown**（用于 doc-to-markdown）
 - **mermaid-cli**（用于 mermaid-tools）
