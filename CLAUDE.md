@@ -548,11 +548,12 @@ required-check readback, runner setup, test failures and temporary-Git cleanup.
 For CI demand, notification overload, exhausted allowance, PR-to-merge validation
 reuse or overlapping PR checks,
 enter [github-ops' CI demand workflow](github-ops/references/ci-demand-and-notifications.md).
-For missing PR checks or fork runs awaiting approval, follow
+For missing PR checks, zero-job `startup_failure`, or fork runs awaiting approval, follow
 [the run-state diagnosis](github-ops/references/workflow_operations.md#resolve-missing-checks-and-fork-approval).
 For self-hosted CI, see [queued jobs](github-ops/references/workflow_operations.md#monitoring-runs)
 and [failed steps](github-ops/references/workflow_operations.md#triaging-shared-self-hosted-runner-contention-and-transport-resets).
-For zero-step spending-limit or billing blocks before an authorized bypass merge, follow
+For zero-step spending-limit/billing blocks or repo-wide zero-job `startup_failure` before
+an authorized bypass or policy-permitted merge, follow
 [pre-merge local CI equivalence](github-ops/references/workflow_operations.md#pre-merge-local-ci-equivalence-for-zero-step-budget-blocks).
 For self-hosted routing, resource limits, checkout-dependent cache resolution or cache persistence, follow its
 [runner acceptance](github-ops/references/workflow_operations.md#self-hosted-runner-capacity-and-acceptance).

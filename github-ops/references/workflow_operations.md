@@ -462,8 +462,8 @@ If a GitHub incident interrupted the configured trigger, follow the
 #### Pre-merge local CI equivalence for zero-step budget blocks
 
 When hosted checks fail in seconds with `steps: 0` due to an account spending-limit or
-billing block and an authorized maintainer-bypass merge (`--admin`) is permitted by the
-repository policy:
+billing block, or fail repo-wide with `jobs: []` (`startup_failure`), and an authorized
+maintainer-bypass (`--admin`) or policy-permitted merge applies:
 
 1. **Enumerate every triggered workflow before merging.** Read `.github/workflows/*.yml`
    at the exact PR head and match all `pull_request` / `push` `paths` filters against the

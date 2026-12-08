@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **github-ops** (`github-ops` v1.20.23 → v1.20.24). Align the trigger condition of `Pre-merge local CI equivalence for zero-step budget blocks` in `references/workflow_operations.md`, the downstream pointer in `references/ci-demand-and-notifications.md` (removing duplicated step-3 reporting prose), and the routing lines in `CLAUDE.md` so repo-wide zero-job `startup_failure` and policy-permitted merges match `references/pr_operations.md`.
+
 - **qa-expert** (`qa-expert` v1.2.18 → v1.2.19). Link `Parallel Test Fixtures and Concurrency Safety` in `references/google_testing_standards.md` directly from `qa-expert/SKILL.md`.
 
 - **qa-expert** (`qa-expert` v1.2.17 → v1.2.18). Add `Parallel Test Fixtures and Concurrency Safety` to `references/google_testing_standards.md` covering kernel-managed stub log locks (`flock` / `lockf -k` vs. `mkdir` spinlock deadlocks on `SIGTERM`/`SIGKILL`), signal ready-marker vs. orphan-group supervision ordering, `@cache + shutil.copytree` fixture template guards (non-inheriting `setUp` reuse and instance monkeypatch fallbacks), reflection guards for split `TestCase` buckets, and production-compliant precomputed password hashes.
