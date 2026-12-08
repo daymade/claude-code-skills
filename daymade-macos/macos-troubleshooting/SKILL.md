@@ -28,7 +28,7 @@ work and ongoing jobs. Start from the symptom; the user need not identify a subs
 | Observed problem | Execution owner |
 |---|---|
 | Mac stays alive but a physical screen is black, especially after unplugging a dock/KVM | Read [display recovery](references/display-recovery.md) before changing display state |
-| Actual reboot/panic, battery drain, thermal or sleep/clamshell problem | Check the host Skill catalog or `skills-search` for an installed macOS power/battery/sleep specialist; otherwise distinguish an actual reboot from a dark display via `pmset` / system logs below |
+| Actual reboot/panic, battery drain, thermal or sleep/clamshell problem | Check the host Skill catalog or `skills-search` for an installed macOS power/battery/sleep specialist; otherwise distinguish an actual reboot from a dark display via `uptime` / `pmset` checks in [display recovery](references/display-recovery.md) |
 | System-wide slowness, high load, many unrelated apps timing out | Load `macos-load-doctor` |
 | Permission denial or stuck OS-consent/Keychain prompt | Load `macos-permissions` |
 | Disk full, cache growth or storage reclamation | Load `macos-cleaner`; inspection does not authorize deletion |

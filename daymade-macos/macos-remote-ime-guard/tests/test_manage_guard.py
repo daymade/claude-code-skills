@@ -298,14 +298,38 @@ class TestManageGuardCLI(unittest.TestCase):
             broken = f'require("hs.ipc")\n{mg.START_MARKER}\n-- broken without end\n'
             init_lua.write_text(broken, encoding="utf-8")
 
-            cp = subprocess.run(
-                [sys.executable, str(SCRIPTS_DIR / "manage_guard.py"), "--config-dir", str(cfg), "install", "--no-reload"],
+            # uninstall reaches remove_init_lua_block on both Linux and macOS (no swiftc dependency)
+            cp_un = subprocess.run(
+                [sys.executable, str(SCRIPTS_DIR / "manage_guard.py"), "--config-dir", str(cfg), "uninstall", "--no-reload"],
                 capture_output=True,
                 text=True,
                 check=False,
             )
-            self.assertEqual(cp.returncode, 2)
+            self.assertEqual(cp_un.returncode, 2)
+            self.assertIn("Malformed", cp_un.stdout)
             self.assertEqual(init_lua.read_text(encoding="utf-8"), broken)
+
+            if sys.platform == "darwin" and mg.find_swiftc():
+                cp_in = subprocess.run(
+                    [sys.executable, str(SCRIPTS_DIR / "manage_guard.py"), "--config-dir", str(cfg), "install", "--no-reload"],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                self.assertEqual(cp_in.returncode, 2)
+                self.assertIn("Malformed", cp_in.stdout)
+                self.assertEqual(init_lua.read_text(encoding="utf-8"), broken)
+
+    def test_uninstall_without_hs_cli_checks_residual_processes(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="hs-test-nohs-") as td:
+            cfg = Path(td)
+            residual = [{"pid": 4242, "uid": 501, "comm": "/opt/mock-home/.hammerspoon/remote-ime-guard/remote-ime-guard"}]
+            ns = mg.build_parser().parse_args(["--config-dir", str(cfg), "uninstall"])
+            with mock.patch.object(mg, "find_hs", return_value=None), \
+                 mock.patch.object(mg, "_stop_via_supervisor", return_value=(False, "guard process still running after stop request")), \
+                 mock.patch.object(mg, "list_matching_processes", return_value=residual):
+                rc = mg.cmd_uninstall(ns)
+            self.assertEqual(rc, 1)
 
 
 if __name__ == "__main__":

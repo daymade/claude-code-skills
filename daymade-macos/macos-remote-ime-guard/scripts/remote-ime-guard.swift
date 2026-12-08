@@ -133,7 +133,7 @@ func inputSourceID(of src: TISInputSource) -> String {
 }
 
 func currentInputSourceID() -> String {
-    let src = TISCopyCurrentKeyboardInputSource().takeRetainedValue()
+    guard let src = TISCopyCurrentKeyboardInputSource()?.takeRetainedValue() else { return "" }
     return inputSourceID(of: src)
 }
 
@@ -154,9 +154,11 @@ func resolveASCIIInputSourceID() -> String {
             return candidate
         }
     }
-    let fallback = TISCopyCurrentASCIICapableKeyboardInputSource().takeRetainedValue()
-    let id = inputSourceID(of: fallback)
-    return id.isEmpty ? "com.apple.keylayout.ABC" : id
+    if let fallback = TISCopyCurrentASCIICapableKeyboardInputSource()?.takeRetainedValue() {
+        let id = inputSourceID(of: fallback)
+        if !id.isEmpty { return id }
+    }
+    return "com.apple.keylayout.ABC"
 }
 
 func selectInputSource(_ id: String) -> Bool {
@@ -296,7 +298,9 @@ final class RemoteIMEGuard {
         ignoreNextTISNotificationUntil = now + 0.5
         let ok = selectInputSource(target)
         currentTIS = currentInputSourceID()
-        autoRestoreCount += 1
+        if ok {
+            autoRestoreCount += 1
+        }
         logLine("auto-restored TIS \(actual) -> \(target) reason=\(reason) ok=\(ok) now=\(currentTIS)")
         writeStatus()
     }

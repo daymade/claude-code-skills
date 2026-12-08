@@ -24,10 +24,11 @@ local function stopRestartTimer()
 end
 
 local function terminatePriorHammerspoonInstance(hsPid)
-	-- Terminate only an existing Hammerspoon-managed instance matching this config's status file,
-	-- never touching isolated self-test (--extra-pid) runs.
-	local pat = binPath .. " --parent-pid " .. hsPid
-	hs.execute(string.format("/usr/bin/pkill -TERM -f %q 2>/dev/null || true", pat))
+	-- Terminate only an existing Hammerspoon-managed child instance under this Hammerspoon PID,
+	-- never touching isolated self-test (--extra-pid) runs or signaling our own shell.
+	if tostring(hsPid):match("^%d+$") then
+		hs.execute(string.format("/usr/bin/pkill -TERM -P %s -x remote-ime-guard 2>/dev/null || true", tostring(hsPid)))
+	end
 end
 
 function M.stop()
@@ -54,7 +55,11 @@ function M.start()
 	terminatePriorHammerspoonInstance(hsPid)
 
 	startedAt = os.time()
-	task = hs.task.new(binPath, function(exitCode, _stdOut, _stdErr)
+	local thisTask = nil
+	thisTask = hs.task.new(binPath, function(exitCode, _stdOut, _stdErr)
+		if task ~= thisTask then
+			return
+		end
 		task = nil
 		if stopping then
 			return
@@ -82,6 +87,7 @@ function M.start()
 		end)
 	end, { "--parent-pid", hsPid, "--status-file", statusPath })
 
+	task = thisTask
 	if not task then
 		hs.printf("[remote-ime-guard] failed to create hs.task for %s", binPath)
 		return false

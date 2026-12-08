@@ -38,7 +38,8 @@ func inputSourceID(of src: TISInputSource) -> String {
 }
 
 func currentTIS() -> String {
-    inputSourceID(of: TISCopyCurrentKeyboardInputSource().takeRetainedValue())
+    guard let src = TISCopyCurrentKeyboardInputSource()?.takeRetainedValue() else { return "" }
+    return inputSourceID(of: src)
 }
 
 func findTIS(_ id: String) -> TISInputSource? {
@@ -58,7 +59,11 @@ func resolveASCIISource() -> String {
     for c in ["com.apple.keylayout.ABC", "com.apple.keylayout.US"] {
         if findTIS(c) != nil { return c }
     }
-    return inputSourceID(of: TISCopyCurrentASCIICapableKeyboardInputSource().takeRetainedValue())
+    if let fallback = TISCopyCurrentASCIICapableKeyboardInputSource()?.takeRetainedValue() {
+        let id = inputSourceID(of: fallback)
+        if !id.isEmpty { return id }
+    }
+    return "com.apple.keylayout.ABC"
 }
 
 func resolveNonASCIISource(asciiID: String) -> String? {
@@ -257,6 +262,8 @@ guard let sinkTap = CGEvent.tapCreate(
     proc.terminate()
     proc.waitUntilExit()
     _ = selectTIS(origTIS)
+    try? FileManager.default.removeItem(atPath: testStatus)
+    try? FileManager.default.removeItem(atPath: testLog)
     emitJSONAndExit([
         "status": "error",
         "reason": "CGEvent.tapCreate failed — missing Accessibility permission for self-test runner",

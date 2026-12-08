@@ -900,17 +900,20 @@ def cmd_uninstall(args: argparse.Namespace) -> int:
             removed.append(str(p))
 
     remaining: list[dict[str, Any]] = []
-    if not args.no_reload and hs_bin:
-        try:
-            run_cmd([hs_bin, "-t", "5", "-c", "hs.reload()"], timeout=8)
-        except Exception:
-            pass
-        deadline = time.monotonic() + 3.0
-        while time.monotonic() < deadline:
+    if not args.no_reload:
+        if hs_bin:
+            try:
+                run_cmd([hs_bin, "-t", "5", "-c", "hs.reload()"], timeout=8)
+            except Exception:
+                pass
+            deadline = time.monotonic() + 3.0
+            while time.monotonic() < deadline:
+                remaining = list_matching_processes(exact_basenames=("remote-ime-guard",))
+                if not remaining:
+                    break
+                time.sleep(0.25)
+        else:
             remaining = list_matching_processes(exact_basenames=("remote-ime-guard",))
-            if not remaining:
-                break
-            time.sleep(0.25)
 
     ok = len(remaining) == 0
     print(
