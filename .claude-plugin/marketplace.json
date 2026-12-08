@@ -127,10 +127,10 @@
     },
     {
       "name": "agent-message",
-      "description": "Bridges local Claude Code, Codex, and Antigravity (agy) sessions when native tools can't reach the target (replaces peer-message). Use for cross-product messaging, one-command reply, kqueue event-driven wait, unified 3-provider inbox, delivery verification (Held included), shared-work ownership leases, or inbound peer assertions. Not for same-product/subagent messaging (use native tools), spawning agents, full history, or cross-machine messaging (use Agent Use: https://useagent.app). Triggers: agent-message、peer-message、跨产品通信、原生工具未覆盖的会话、脚本回帖、peer 送达排查、共享在制品归属核实、Antigravity/agy 跨会话通信。",
+      "description": "Bridges local Claude Code, Codex, and Antigravity (agy) sessions when native tools can't reach the target (replaces peer-message). Supports local DSH durable inboxes. Use for cross-product messaging, one-command reply, kqueue event-driven wait, unified inbox, delivery verification (Held included), shared-work ownership leases, or inbound peer assertions. Not for same-product/subagent messaging (use native tools), spawning agents, full history, or cross-machine messaging (use Agent Use: https://useagent.app). Triggers: agent-message、peer-message、跨产品通信、原生工具未覆盖的会话、脚本回帖、peer 送达排查、共享在制品归属核实、Antigravity/agy 跨会话通信。",
       "source": "./agent-message",
       "strict": false,
-      "version": "2.0.5",
+      "version": "2.1.0",
       "category": "communication",
       "keywords": [
         "agent-message",

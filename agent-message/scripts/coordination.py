@@ -320,7 +320,7 @@ def _prepared_core(envelope, metadata_start, message_id):
             hint = match.group("hint") or ""
             reply = html.unescape(attrs.get("from") or "")
             reply_hint = (
-                reply.startswith(("codex:", "antigravity:", "claude-session:", "claude-pid:"))
+                reply.startswith(("codex:", "antigravity:", "claude-session:", "claude-pid:", "dsh:"))
                 and hint == f" [reply: peer.py send {reply}]"
             )
             session_hint = re.fullmatch(r" \[from-session: [^\s\[\]]+\]", hint)
@@ -384,6 +384,8 @@ class Board:
                     received_at REAL, closed_at REAL)""")
                 self.db.execute("""CREATE TABLE IF NOT EXISTS message_threads(
                     message_id TEXT PRIMARY KEY, thread_id TEXT NOT NULL)""")
+                self.db.execute("""CREATE TABLE IF NOT EXISTS dsh_return_addresses(
+                    message_id TEXT PRIMARY KEY, address TEXT NOT NULL)""")
                 if version == 1:
                     columns = {r[1] for r in self.db.execute("PRAGMA table_info(messages)")}
                     for name in ("received_at", "closed_at"):
@@ -431,6 +433,8 @@ class Board:
                     (closed_at IS NOT NULL OR state='not_sent'))""", (cutoff,))
                 self.db.execute("DELETE FROM messages WHERE created < ? AND (closed_at IS NOT NULL OR state='not_sent')",
                                 (cutoff,))
+                self.db.execute("""DELETE FROM dsh_return_addresses WHERE NOT EXISTS
+                    (SELECT 1 FROM messages WHERE id=dsh_return_addresses.message_id)""")
         except BaseException:
             self.db.close()
             raise
@@ -484,6 +488,12 @@ class Board:
             "SELECT thread_id FROM message_threads WHERE message_id=?", (message_id,)
         ).fetchone()
         return row["thread_id"] if row else None
+
+    def dsh_return_address(self, message_id: str) -> str | None:
+        if not self._has_table("dsh_return_addresses"):
+            return None
+        row = self.db.execute("SELECT address FROM dsh_return_addresses WHERE message_id=?", (message_id,)).fetchone()
+        return row["address"] if row else None
 
     def owner_row(self, row):
         value = dict(row)
@@ -710,7 +720,7 @@ class Board:
         return latest is not None
 
     def prepare(self, sender, target, body, *, topic=None, kind="notice", expires=None,
-                event=None, reply_to=None, max_envelope_bytes=None):
+                event=None, reply_to=None, max_envelope_bytes=None, dsh_return_address=None):
         sender, target = nonblank(sender, "sender"), nonblank(target, "target")
         if max_envelope_bytes is not None and (
                 type(max_envelope_bytes) is not int or max_envelope_bytes <= 0):
@@ -768,7 +778,8 @@ class Board:
             thread_id = None
             if reply_to:
                 parent = self.db.execute("SELECT * FROM messages WHERE id=?", (reply_to,)).fetchone()
-                if not parent or parent["target"] != sender or parent["sender"] != target:
+                if not parent or parent["target"] != sender or (
+                        self.dsh_return_address(parent["id"]) or parent["sender"]) != target:
                     raise CoordinationError("reply does not match this sender and recipient")
                 if parent["closed_at"] is not None or parent["state"] == "not_sent" or (
                         parent["expires"] is not None and parent["expires"] <= now) or (
@@ -807,6 +818,9 @@ class Board:
             metadata = {"v": 1, "id": message_id, "sender": sender, "target": target,
                         "kind": kind, "topic": topic, "created_at": iso(now),
                         "expires_at": iso(expires) if expires is not None else None}
+            if dsh_return_address is not None and dsh_return_address != sender:
+                self.db.execute("INSERT INTO dsh_return_addresses VALUES(?,?)", (message_id, dsh_return_address))
+                metadata["return_address"] = dsh_return_address
             if kind == "state":
                 metadata["event"] = event
             prefix = MARKER + json.dumps(metadata, ensure_ascii=False, separators=(",", ":")) + "]\n"

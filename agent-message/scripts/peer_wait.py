@@ -10,12 +10,19 @@ without `kqueue` or if `kqueue` fails with `OSError`.
 from __future__ import annotations
 
 import errno
+import importlib.util
 import math
 import os
 from pathlib import Path
 import select
 import time
 from typing import Any, Callable, Iterable
+
+_dsh_spec = importlib.util.spec_from_file_location(
+    "peer_wait_dsh_transport", Path(__file__).with_name("dsh_transport.py")
+)
+dsh_transport = importlib.util.module_from_spec(_dsh_spec)
+_dsh_spec.loader.exec_module(dsh_transport)
 
 MIN_TIMEOUT_SECONDS = 0.0
 MAX_TIMEOUT_SECONDS = 3600.0
@@ -71,7 +78,12 @@ def watch_paths_for_target(
         candidates.append(sd / "coordination.sqlite3")
         candidates.append(sd / "coordination.sqlite3-wal")
 
-    if isinstance(target, str) and target.startswith(("antigravity:", "agy:")):
+    if dsh_transport.is_dsh_target(target):
+        endpoint_id = dsh_transport.parse_dsh_id(target)
+        if state_dir is not None:
+            inbox, cursor = dsh_transport.inbox_paths(state_dir, endpoint_id)
+            candidates.extend((inbox.parent, inbox, cursor))
+    elif isinstance(target, str) and target.startswith(("antigravity:", "agy:")):
         raw_id = (
             target.removeprefix("antigravity:")
             if target.startswith("antigravity:")

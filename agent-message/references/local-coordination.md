@@ -616,6 +616,23 @@ ID 的 `[peer-coordination: {...}]`；若宿主额外写入 marker，marker 只�
 
 Antigravity 经 `agy -p` 收到的信封在 `transcript.jsonl` 的 `USER_INPUT.content` 中会包一层 `<USER_REQUEST>\n...\n</USER_REQUEST>`，经可选收件箱 Hook 注入的信封在 `SYSTEM_MESSAGE.content`（或 `<state-dir>/antigravity-inbox/<uuid>.jsonl` 的 `envelope` 字段）中为原始 `<peer-message>` 字符串。保存原始字节后直接运行 `python3 "$PEER_SKILL_ROOT/scripts/peer.py" coord receive "$RECEIVED_FILE" --actor "antigravity:$ANTIGRAVITY_CONVERSATION_ID"`：`coord receive` 会自动剥离单层 `<USER_REQUEST>` 包装并核对 prepared digest，无需手工删标签。
 
+### 从 DSH 入站原件接收
+
+用 `whoami` 核验本机 `dsh:<id>`。`coord start`、`renew`、`release`、`receive` 与 `status`
+接受 `--actor dsh:<id>`，其 ID 必须等于当前 `DSH_SESSION_ID`（未设置时取 `GRU_DSH_SESSION_ID`）。
+`status --actor` 核验当前身份，按需要另传 `--participant dsh:<id>` 筛选消息。
+
+执行 `inbox dsh:worker-1 --json`，按精确 `message_id` 提取对应条目的 `envelope`，以 UTF-8
+原样写入 `$RECEIVED_FILE`。只取 JSON 字符串的值，保留其首尾空白与换行。然后执行：
+
+```bash
+python3 "$PEER_SKILL_ROOT/scripts/peer.py" coord receive "$RECEIVED_FILE" --actor dsh:worker-1
+```
+
+按返回的完整性与处理状态决定下一步。确需回信时用 `reply <message-id>`，它会使用原发送方或
+发送方声明的 DSH 回信端点。传输接受后，协调板结清原入站记录。用 `inbox --ack` 标记已读时，
+另按需要执行 `coord receive`、`reply` 或 `coord finish` 完成协调。
+
 ## 覆盖与验收
 
 新装可初始化、重复调用使用同一状态、并发同事项只 reserve 一条、过期请求不引发
