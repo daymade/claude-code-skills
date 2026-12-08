@@ -54,7 +54,7 @@ Write standardized, reproducible test cases following AAA pattern (Arrange-Act-A
 
 **Test case format**: TC-[CATEGORY]-[NUMBER] (e.g., TC-CLI-001, TC-WEB-042, TC-SEC-007)
 
-**Reference**: See `references/google_testing_standards.md` for AAA guidelines and project-bound coverage and release acceptance.
+**Reference**: See [google_testing_standards.md](references/google_testing_standards.md) for AAA guidelines, [parallel test fixture and concurrency safety](references/google_testing_standards.md#parallel-test-fixtures-and-concurrency-safety), and project-bound coverage and release acceptance.
 
 For cross-platform adapters or compatibility with another runtime/implementation,
 load [runtime compatibility acceptance](references/runtime-compatibility-acceptance.md)
