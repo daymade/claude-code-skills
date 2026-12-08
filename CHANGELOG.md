@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **github-ops** (`github-ops` v1.20.18 → v1.20.19). Add CI pruning order avoiding 0%-failure survivor bias (gating dangling publish/deploy jobs on `workflow_dispatch`, eliminating framework/fixture overhead such as Playwright `captureGitInfo: false` stalls and content-hash fixture caches, verified human-doc directory allowlists, and verifying module retirement before deleting unwired tests) in `references/ci-demand-and-notifications.md`; add solo-runtime timeout-budget recalibration and Linux cgroup v2 `cpu.max` worker capping guidance in `references/workflow_operations.md`.
+
+- **qa-expert** (`qa-expert` v1.2.16 → v1.2.17). Add an `Atomic replace and inode reuse` acceptance row in `references/file-persistence-cli-acceptance.md` covering rapid `os.replace()` state transitions that reuse `(st_dev, st_ino)` on Linux ext4/tmpfs versus static same-inode corruption fail-closed controls.
+
+- **macos-watchdog** & **macos-load-doctor** (`daymade-macos` v1.35.7 → v1.35.8). Add `StartOnMount = true` and consolidated shared-snapshot observer patterns to `macos-watchdog/SKILL.md` §Deploy item 9, and add Case 5 (leaked automated browser media spaces, unmultiplexed SSH `ProxyCommand` relays, and idle local container stacks) to `macos-load-doctor/references/incident-playbook.md`.
+
 - **github-ops** (`github-ops` v1.20.17 → v1.20.18). Classify zero-job `startup_failure` runs across events when all matching self-hosted runners are online and idle, and add the exact-commit `git archive` local CI equivalence recipe for sparse linked worktrees in `references/workflow_operations.md`.
 
 - **frontend-visual-qa** (v1.22.25 → v1.22.26). Add raw-byte UTF-8 BOM verification for CSV/spreadsheet exports (`arrayBuffer()` vs `response.text()`) in `references/media-playback-and-output.md` and two unit-test blind spots (test-harness context providers masking missing page-owned providers; low-cardinality mock fixtures hiding high-cardinality toolbar overflow) in `references/auth-session-and-environment-traps.md`, with matching routing lines in `SKILL.md`.
