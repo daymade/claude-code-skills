@@ -274,6 +274,9 @@ claude plugin install skill-evolver@daymade-skills
 # GitHub operations
 claude plugin install github-ops@daymade-skills
 
+# Rescue wiped/takedown-threatened GitHub repos from verified forks
+claude plugin install github-repo-rescue@daymade-skills
+
 # Teams communication
 claude plugin install teams-channel-post-writer@daymade-skills
 
@@ -407,6 +410,23 @@ independent state verification.
 **🎬 Live Demo**
 
 ![GitHub Ops Demo](./demos/github-ops/create-pr.gif)
+
+---
+
+### **github-repo-rescue** - GitHub Repository Fork Rescue & Private Preservation
+
+Rescues deleted, wiped, DMCA-threatened, or archived GitHub repositories from verified forks into offline Git bundles and independent private non-fork backups.
+
+**When to use:**
+- An upstream open-source repo was wiped, archived without code, or faces takedown
+- Authenticating pristine upstream history across multiple forks (never trusting stars or `pushed_at` alone)
+- Auditing `.gitmodules` submodule gitlinks and Git LFS dependencies before upstream disappears
+- Replacing an existing public fork safely with an independent private non-fork backup while preserving custom commits
+
+**Key features:**
+- Bundled stdlib helper (`scripts/rescue_helper.py`): `rank-forks`, `audit-submodules`, and `verify-archive`
+- Offline bare mirror + `git fsck --full` + `git bundle verify` + isolated fresh-clone verification + `manifest.json`
+- Disables GitHub Actions before import and verifies remote recovery with `git ls-remote` + `git clone --filter=blob:none --no-checkout`
 
 ---
 

@@ -6,7 +6,7 @@
   },
   "metadata": {
     "description": "Professional Claude Code and Codex skills marketplace — production-ready skills spanning GitHub and git operations (including current-base contributor PR review), document conversion and generation (Markdown, PDF, PPTX, DOCX), diagram and UI-design extraction, the full audio pipeline (ASR transcription, TTS, transcript correction, meeting minutes), financial and investment-research data, web scraping and content capture, security/PII tooling and secure repomix packaging, macOS and iOS development, CLI demo and terminal automation, evidence-backed HTML reports, data-analysis, and data-visualization judgment, prompt and skill engineering, product growth diagnosis, deep research and fact-checking, QA and LLM-evaluation infrastructure, internationalization, network/Tailscale and remote-desktop diagnostics, local inter-agent messaging, Claude Code operations and permission triage, technology selection and build-vs-buy decisions, and model-aware Codex workstation setup. Suite plugins bundle related skills under shared namespaces, including the StepFun StepAudio 2.5 audio family. See the Available Skills list in the README for the authoritative per-skill breakdown.",
-    "version": "3.33.0"
+    "version": "3.34.0"
   },
   "plugins": [
     {
@@ -1499,6 +1499,27 @@
         "orchestration",
         "swarm",
         "parallel-workers"
+      ]
+    },
+    {
+      "name": "github-repo-rescue",
+      "description": "Rescues deleted, wiped, or takedown-threatened GitHub repos from verified forks into offline Git bundles and independent private non-fork backups with all branches, tags, and submodules. Use for 抢救仓库, 从 Fork 备份, 上游删库, 私有非 fork 归档, or rescue repo from forks. Not for local Git recovery (git-safety-net) or routine GitHub CRUD (github-ops).",
+      "source": "./github-repo-rescue",
+      "strict": false,
+      "version": "1.0.0",
+      "category": "developer-tools",
+      "keywords": [
+        "github",
+        "fork",
+        "rescue",
+        "backup",
+        "git-bundle",
+        "archive",
+        "dmca",
+        "submodules",
+        "private-mirror",
+        "抢救仓库",
+        "私有归档"
       ]
     }
   ]

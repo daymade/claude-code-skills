@@ -268,6 +268,9 @@ claude plugin install skill-evolver@daymade-skills
 # GitHub 操作
 claude plugin install github-ops@daymade-skills
 
+# 从已验真 Fork 抢救被清空/下架风险的 GitHub 仓库
+claude plugin install github-repo-rescue@daymade-skills
+
 # Teams 通信
 claude plugin install teams-channel-post-writer@daymade-skills
 
@@ -419,6 +422,23 @@ CC-Switch 支持以下中国 AI 服务提供商：
 **🎬 实时演示**
 
 ![GitHub 操作演示](./demos/github-ops/create-pr.gif)
+
+---
+
+### **github-repo-rescue** - GitHub 仓库 Fork 紧急抢救与私有非 Fork 归档
+
+当上游开源仓库被清空代码、归档或面临 DMCA/律师函下架风险时，从多 Fork 验真抢救完整历史至离线 `.bundle` 与独立私有非 fork 备份仓。
+
+**使用场景：**
+- 上游开源项目清空代码分支、删库或宣布停止维护并反对公开 fork
+- 通过上游对象 API 直查与多 fork 共识验真原始提交（绝不按 star 或更新时间盲选）
+- 核查 `.gitmodules` 跨仓 submodule 钉死提交与 Git LFS 依赖
+- 保留既有定制提交，安全替换公开 fork 为独立私有非 fork 仓
+
+**主要功能：**
+- 内置零依赖工具（`scripts/rescue_helper.py`）：`rank-forks`、`audit-submodules`、`verify-archive`
+- 离线裸镜像 + `git fsck --full` + `git bundle verify` + 独立解包校验 + `manifest.json`
+- 推前关闭 GitHub Actions，并用 `git ls-remote` + `git clone --filter=blob:none --no-checkout` 做全图谱远端读回
 
 ---
 
