@@ -190,6 +190,15 @@ them; do not disguise them as a digest mismatch.
    });
    ```
 
+### Parallel Test Fixtures and Concurrency Safety
+
+When parallelizing test suites or caching heavy fixtures across tests:
+
+1. **Use kernel-managed locks for concurrent test stubs.** When multiple parallel test processes append to a shared stub log, do not use a shell `mkdir` spinlock (a sibling terminated by `SIGTERM`/`SIGKILL` leaves the lock directory orphaned and deadlocks subsequent stubs) and do not assume a single shell `printf >>` write is atomic under contention. Guard logging when the log path is unset and acquire a kernel-released advisory lock directly on the log file — for example, `( flock 9; printf '%s\n' "$block" >&9 ) 9>>"$STUB_LOG"` on Linux or `lockf -k "$STUB_LOG" sh -c 'printf "%s\n" "$1" >> "$2"' _ "$block" "$STUB_LOG"` on macOS — so abrupt termination never leaves a stale lock.
+2. **Separate signal-readiness synchronization from orphan-group supervision.** Under multi-worker CPU contention, tight wall-clock deadlines can expire before a spawned child installs its signal handler or writes its PID file. When testing that a live child/grandchild ignores `SIGTERM` until `SIGKILL`, wait for an atomic ready-marker written after `SIG_IGN` registration before starting the supervision deadline. Conversely, when testing that a supervisor cleans up a surviving grandchild after the parent exits naturally, attach supervision before the parent exits (waiting for grandchild readiness first can let the parent exit into a zombie and fail `os.getpgid` with `ESRCH`) and give the child comfortable natural startup headroom.
+3. **Protect in-process cached fixture templates (`@cache` + `shutil.copytree`).** When cloning an immutable template directory (such as an initialized Git repo or release tree) into each test's temp directory, access class constants through the defining class name rather than `self` so non-inheriting suites that reuse `setUp = Base.setUp` do not raise `AttributeError`, and detect class/instance monkeypatches on CLI or command hooks so patched tests fall back to live initialization instead of cloning stale template state.
+4. **Add fail-closed guards for split test modules and preserve cryptographic invariants.** When splitting a large module's `TestCase` subclasses across parallel execution buckets, add a reflection-based guard test that fails if any `TestCase` subclass in the module is omitted from the bucket list. When removing repeated password-hashing overhead from `setUp()`, precompute a valid module-level hash at a production-compliant cost (matching the production validator's minimum bcrypt rounds) rather than lowering rounds below the production invariant.
+
 ---
 
 ## Fail-Fast Validation

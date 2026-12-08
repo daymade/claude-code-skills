@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **qa-expert** (`qa-expert` v1.2.17 → v1.2.18). Add `Parallel Test Fixtures and Concurrency Safety` to `references/google_testing_standards.md` covering kernel-managed stub log locks (`flock` / `lockf -k` vs. `mkdir` spinlock deadlocks on `SIGTERM`/`SIGKILL`), signal ready-marker vs. orphan-group supervision ordering, `@cache + shutil.copytree` fixture template guards (non-inheriting `setUp` reuse and instance monkeypatch fallbacks), reflection guards for split `TestCase` buckets, and production-compliant precomputed password hashes.
+
+- **github-ops** (`github-ops` v1.20.22 → v1.20.23). Add parent cgroup slice aggregate worker capping (`concurrent_shards × workers_per_job ≤ parent_slice_cpus`) and main-thread `os.killpg` sibling reaping to `references/workflow_operations.md`, and require reading real test code before acting on static-heuristic "brittle literal-grep test" flags in `references/ci-demand-and-notifications.md`.
+
 - **macos-cleaner** (`daymade-macos` v1.35.8 → v1.35.9). Document how to identify active pnpm stores, review unavailable Xcode simulator devices, and assess derived search indexes, idle sandbox VM images, and SQLite revision history. Prevent double-counting free space across a removable volume and its mounted sparsebundle.
 
 - **lark-cli-router** (`lark-cli-router` v1.0.18 → v1.0.19). Document private Drive delivery of an original file above the Feishu IM attachment limit, including audience checks, download hash verification and recipient-side DM readback.
