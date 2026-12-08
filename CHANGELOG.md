@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **daymade-macos** (`daymade-macos` v1.35.10 → v1.36.0). Add `macos-troubleshooting` (symptom-driven macOS triage covering display recovery, audio, peripherals, stuck apps, and input/IME baselines with `CGEventSourceKeyState` stuck-key detection) and `macos-remote-ime-guard` (native Swift + Hammerspoon `kCGHIDEventTap` guard for NetEase UU Remote / ToDesk + DoubaoIme `vk=0` and `markedText` drops, with headless E2E self-test and unit tests) to the `daymade-macos` suite.
+
 - **github-repo-rescue** (`github-repo-rescue` v1.0.0). Add new Skill for rescuing deleted, wiped, DMCA-threatened, or archived GitHub repositories from verified forks into offline bare mirrors, verified `.bundle` archives, `manifest.json`, and independent private non-fork GitHub backups with Actions disabled and `--filter=blob:none` remote readback, backed by stdlib `scripts/rescue_helper.py` (`rank-forks`, `audit-submodules`, `verify-archive`) and unit tests.
 
 - **github-ops** (`github-ops` v1.20.24 → v1.20.25). Document checking `delete_repo` scope via `gh auth status` before CLI deletion (preferring least-privileged Settings Danger Zone handoff or explicit temporary `gh auth refresh` scope delta) in `references/repository_operations.md`, and add `git clone --filter=blob:none --no-checkout` large-repo remote readback plus distinguishing dynamic dependency-graph runs from repository `.github/workflows/` runs when Actions are disabled in `references/multi_account_repository_sync.md`.
