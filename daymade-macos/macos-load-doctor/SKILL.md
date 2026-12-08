@@ -248,6 +248,9 @@ precedent for the report you are about to write.
 - **Respawn loops**: a launchd job crashing and restarting every few seconds —
   `launchctl list` shows a non-zero last-exit code and a PID that keeps
   changing.
+- **Cross-layer idle leaks**: leaked automated browser media tabs/spaces,
+  unmultiplexed SSH `ProxyCommand` relays, and idle local container stacks —
+  see [Case 5](references/incident-playbook.md#case-5--idle-background-leaks-across-browser-ssh-transport-and-container-layers).
 
 ## Troubleshooting
 

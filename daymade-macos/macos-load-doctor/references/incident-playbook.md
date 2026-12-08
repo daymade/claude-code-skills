@@ -165,6 +165,28 @@ to be noticed. Only the cumulative-TIME reading finds it. The app's own
 periodic-scan feature was the loop; disabling that feature (owner's call)
 ended the burn without touching the app.
 
+## Case 5 — Idle background leaks across browser, SSH transport, and container layers
+
+**Symptom:** an otherwise idle Mac stays warm or holds elevated RAM; `WindowServer`,
+browser helpers, or a local VM runtime sit near the top of the census with no active
+foreground task.
+
+**Three cross-layer culprits to inspect before chasing host-level symptoms:**
+1. **Leaked automated browser spaces playing media:** a forgotten agent-created browser
+   tab or isolated task space still playing video drives both the browser renderer and
+   `WindowServer` continuously. Inspect open automation spaces/tabs and retire verified
+   leaks through the browser's own lifecycle rather than blaming `WindowServer`.
+2. **Unmultiplexed SSH `ProxyCommand` relays:** recurring background SSH probes or
+   tunnels routed through a userspace VPN/relay `ProxyCommand` without SSH
+   `ControlMaster` multiplexing pin multiple redundant relay processes in RAM and multiply
+   connection-setup forks. Enable `ControlMaster` reuse (or direct routing where safe)
+   and verify port listeners after cleanup.
+3. **Idle local container stacks:** leftover dev/UAT containers (for example local
+   database or staging stacks) inside a container VM retain gigabytes of RAM and idle
+   healthcheck loops long after their task ended. Inventory running containers against
+   active work, stop verified idle stacks with owner authorization, and bound VM memory
+   limits to match real workload needs.
+
 ## Measurement controls
 
 For a confirmed hot preservation or verification script, scope inspection to
