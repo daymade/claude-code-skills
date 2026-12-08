@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **macos-cleaner** (`daymade-macos` v1.35.9 → v1.35.10). Deduplicate the pnpm store retirement classification note in `references/cleanup_targets.md` by cross-referencing `#node_modules`, and include `*.sqlite3` alongside `*.db` and `*.sqlite` under Active Databases to match `references/safety_rules.md`.
+
 - **github-ops** (`github-ops` v1.20.23 → v1.20.24). Align the trigger condition of `Pre-merge local CI equivalence for zero-step budget blocks` in `references/workflow_operations.md`, the downstream pointer in `references/ci-demand-and-notifications.md` (removing duplicated step-3 reporting prose), and the routing lines in `CLAUDE.md` so repo-wide zero-job `startup_failure` and policy-permitted merges match `references/pr_operations.md`.
 
 - **qa-expert** (`qa-expert` v1.2.18 → v1.2.19). Link `Parallel Test Fixtures and Concurrency Safety` in `references/google_testing_standards.md` directly from `qa-expert/SKILL.md`.
