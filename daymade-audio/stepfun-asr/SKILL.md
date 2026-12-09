@@ -18,7 +18,7 @@ Transcribe audio with StepFun's `stepaudio-3-asr-max` (StepAudio 3, released 202
 
 1. **Wrong endpoint, wrong error**. `stepaudio-3-asr-max` does **not** live on `/v1/audio/transcriptions` (that endpoint serves the older `step-asr` family). It lives on `/v1/audio/asr/sse` — SSE streaming, JSON body, base64 audio. Sending it to the wrong endpoint returns `{"error":{"message":"model stepaudio-3-asr-max not supported"}}`, which is **identical in structure** to a genuinely nonexistent model name. People waste hours filing whitelist tickets.
 
-2. **Subscription endpoint vs wallet endpoint**. Step Plan supports `stepaudio-2.5-asr` at `https://api.stepfun.com/step_plan/v1/audio/asr/sse`; the wallet endpoint serves `stepaudio-3-asr-max`. Choose the endpoint and supported model together. Do not infer that Plan is text-only or that changing only a key changes the billing account.
+2. **Subscription endpoint vs wallet endpoint (and misleading 404 when inactive)**. Step Plan supports `stepaudio-2.5-asr` at `https://api.stepfun.com/step_plan/v1/audio/asr/sse`; the wallet endpoint serves `stepaudio-3-asr-max`. Choose the endpoint and supported model together. When an account has no active Step Plan subscription (expired or unsubscribed), `/step_plan/v1/audio/asr/sse` returns a misleading **HTTP 404 `model_invalid`** (`"does not exist or you do not have access to it"`) rather than 402/403, and `/step_plan/v1/models` hides audio models. Run zero-cost `GET https://api.stepfun.com/step_plan/v1/usage` first (`plan.family`, `quota.allowed`, `quota.reason` such as `no_active_subscription`) before assuming model retirement or a wrong endpoint, and never assume changing only a key changes the billing account.
 
 3. **SSE error events are real**. Censorship can fire on the ASR side too (rarely). Don't assume only `transcript.text.delta` and `transcript.text.done` events arrive — handle `type: error` events in the stream or you'll silently drop them.
 
@@ -110,7 +110,7 @@ The script handles base64 encoding, the nested `{audio: {data, input: {transcrip
 | `--model stepaudio-2-asr-pro` returns `internal error` | That model is not usable on `/v1/audio/asr/sse` (measured 2026-09-18); use the default or `stepaudio-2.5-asr` |
 | Highly repetitive content (same phrase 5+ times, > 90s) | Cross-validate with `step-asr-1.1` — see repetition hallucination in `references/known_issues.md` (2.5-era issue, unverified on v3) |
 | Hit `model stepaudio-3-asr-max not supported` | Wrong endpoint. Switch from `/v1/audio/transcriptions` to `/v1/audio/asr/sse` |
-| Plan call fails | Check the actual subscription, Step API Key, `/step_plan/v1/audio/asr/sse` endpoint and supported `stepaudio-2.5-asr` model before choosing a wallet fallback |
+| Plan call fails (including HTTP 404 `model_invalid` on `stepaudio-2.5-asr`) | Run zero-cost `GET https://api.stepfun.com/step_plan/v1/usage` (check `plan.family`, `quota.allowed`, `quota.reason`) and `GET /step_plan/v1/models` before blaming model retirement or endpoint path; distinguish inactive Plan (`no_active_subscription`) from Wallet `402 quota_exceeded` |
 | Need to write raw HTTP (no Python) | Read `references/api_reference.md` for exact JSON body and SSE event shapes |
 
 ## Speaker labels — `scripts/asr_file.py`
@@ -178,7 +178,8 @@ v3 spot measurements (verified 2026-09-16): 10s clip → 1.1s, 53s real-world cl
 | Error response | Actual cause | Fix |
 |---|---|---|
 | `"model stepaudio-3-asr-max not supported"` on `/v1/audio/transcriptions` | Wrong endpoint | Switch to `/v1/audio/asr/sse` (script does this) |
-| Plan audio request fails | Endpoint/model mismatch, credential or subscription failure | Check the actual response and current Plan audio documentation; do not conclude that subscriptions cannot do ASR |
+| HTTP 404 `model_invalid` (`"does not exist or you do not have access to it"`) on `/step_plan/v1/audio/asr/sse` with `stepaudio-2.5-asr` | Inactive/expired Step Plan subscription (`no_active_subscription`) or wrong endpoint/model pair — Plan hides audio models behind 404 instead of 402/403 | Call zero-cost `GET https://api.stepfun.com/step_plan/v1/usage` and `GET /step_plan/v1/models` with the same bearer token to separate subscription state from endpoint/model errors; renew Plan or explicitly switch to wallet/other route |
+| HTTP 402 `quota_exceeded` on `/v1/audio/asr/sse` | Pay-as-you-go wallet balance is exhausted (distinct from Step Plan Credit) | Top up the wallet account or use an active Step Plan subscription on `/step_plan/v1/audio/asr/sse` with `stepaudio-2.5-asr` |
 | ASR returns 3-4× expected character count | Repetition hallucination on highly-repetitive audio | Cross-validate with `step-asr-1.1`; see `references/known_issues.md` |
 | `data: {"type":"error","message":"content blocked..."}` mid-stream | Censorship fired on user-uploaded content | Handle SSE `error` event explicitly; don't assume only `delta`/`done` arrive |
 
@@ -196,16 +197,15 @@ More edge cases in `references/known_issues.md`.
 - `references/api_reference.md` — exact JSON request body, all fields, all SSE event types, response examples. Read when writing raw HTTP calls instead of using the bundled script.
 - `references/known_issues.md` — repetition hallucination details, endpoint and subscription gotchas, ASR-side censorship handling, pricing opacity. Read when debugging anomalous output or evaluating whether to migrate from `step-asr-1.1`.
 
-## Pricing (verified 2026-11-03, volatile)
+## Pricing (verified 2026-12-09, volatile)
 
-The official pricing page lists the StepAudio3 series as free through
-2026-11-08 23:59:59 Beijing time; `stepaudio-3-asr-max` becomes
-7.50 元/音频小时 from 2026-11-09 00:00. Do not use that future rate as a
-current charge or assume the promotion continues after its stated end.
-Step Plan ASR uses `stepaudio-2.5-asr` and consumes subscription Credit. Verify
-current prices and actual account usage before quoting costs; a Studio points
-display does not by itself establish which funding account was charged.
-Source: https://platform.stepfun.com/docs/zh/guides/pricing/details.
+Check live pay-as-you-go rates at https://platform.stepfun.com/docs/zh/guides/pricing/details
+(the launch free period for StepAudio3 ended on 2026-11-08 23:59:59 Beijing time).
+Step Plan ASR uses `stepaudio-2.5-asr` and consumes subscription Credit; check live
+subscription and quota status with zero-cost `GET https://api.stepfun.com/step_plan/v1/usage`
+(https://platform.stepfun.com/docs/zh/step-plan/usage). Verify current prices and actual
+account usage before quoting costs; a Studio points display does not by itself establish
+which funding account was charged.
 
 ## Next Step
 

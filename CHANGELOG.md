@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **stepfun-asr** (`daymade-audio` v1.65.26 → v1.65.27). Document the misleading HTTP 404 `model_invalid` returned by `POST /step_plan/v1/audio/asr/sse` (`stepaudio-2.5-asr`) when a Step Plan subscription is inactive (`no_active_subscription`), add the zero-cost `GET /step_plan/v1/usage` and `GET /step_plan/v1/models` diagnostic sequence versus wallet HTTP 402 `quota_exceeded` in `SKILL.md` and `references/known_issues.md`, and refresh the expired 2026-11-08 pricing promotion note.
+
 - **git-safety-net** (`git-safety-net` v1.33.15 → v1.33.16). Add three worktree-retirement and triage guards in `references/merge_verification.md`: trace one hop through scheduler wrapper scripts (`ProgramArguments`/cron driver scripts) when checking if an idle worktree is referenced, follow up `gh pr list --limit` truncation in high-PR-count repos with targeted REST lookups and file-path `git log` checks (catching both old merged PRs and silently closed PRs superseded by same-title replacements), and compare dirty linked worktrees' live working-tree diffs against `origin/main` before assuming uncommitted edits are unlanded.
 
 - **daymade-audio** (`daymade-audio` v1.65.25 → v1.65.26). Document the stale-runtime source-reader failure mode in `transcript-fixer/references/shared_evidence.md` (task-scoped profile binding instead of in-place shared-config edits) and add the rehearsal-take adjudication row to `transcript-fixer/references/native_review_packets.md` (alternating noun choices across consecutive takes are human A/B word trials; a broken-clause take may be corrected against two intact parallel takes).
