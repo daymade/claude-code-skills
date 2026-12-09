@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **tunnel-doctor** (`tunnel-doctor` v1.18.14 → v1.18.15). Recognize BusyBox `inet addr:` IPv4 interface addresses and reject malformed CIDR prefixes in `scripts/transfer_path.py` during transfer-path preflight, with regression tests in `tests/test_transfer_path.py`.
+
 - **debugging-network-issues** (`debugging-network-issues` v1.12.5 → v1.12.6) and **macos-watchdog** (`daymade-macos` v1.36.0 → v1.36.1). Re-establish Wi-Fi listener state for every capture unit after association/channel changes, require target BSSID/frequency evidence before sealing, bind producer and consumer freshness budgets to one measured cadence contract with a real-anomaly control, and permit a conditional empty cold-start panic baseline that fails on the first new or changed report.
 
 - **tunnel-doctor** (`tunnel-doctor` v1.18.13 → v1.18.14). Add Step 2D-1 in `SKILL.md` diagnosing `launchd` `KeepAlive` SSH local-forward restart loops caused by `~/.ssh/config` `ControlMaster` handoff, with the isolated `-o ControlMaster=no -o ControlPath=none -o ControlPersist=no` invocation and foreground master-adoption supervisor pattern (`ssh -O check` + `lsof` PID/listener check).

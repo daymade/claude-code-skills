@@ -294,6 +294,22 @@ def evaluate(event):
     return row
 
 
+def interface_ipv4_addresses(output):
+    """Read IPv4 addresses from BSD, BusyBox and ip -o interface output."""
+    pattern = re.compile(
+        r'^(?:\d+:[ \t]+\S+[ \t]+)?[ \t]*inet[ \t]+'
+        r'(?:addr:[ \t]*)?(\d{1,3}(?:\.\d{1,3}){3}(?:/\d{1,2})?)(?=[ \t]|$)',
+        re.MULTILINE,
+    )
+    addresses = set()
+    for candidate in pattern.findall(output):
+        try:
+            addresses.add(str(ipaddress.IPv4Interface(candidate).ip))
+        except ValueError:
+            continue
+    return addresses
+
+
 def preflight(command,cwd):
     items=transfers(command,cwd)
     if not items: return dict(status='not-required')
@@ -308,8 +324,7 @@ def preflight(command,cwd):
         # SSH authentication verifies the target before considering discovered
         # interface addresses. A subnet match alone never establishes identity.
         remote=run([*ssh,item['host'],'hostname; id -un; ifconfig 2>/dev/null || ip -o -4 addr show'],timeout=8)
-        addresses=set(re.findall(r'\binet (\d+\.\d+\.\d+\.\d+)',remote))
-        addresses.update(re.findall(r'\binet (\d+\.\d+\.\d+\.\d+)/',remote))
+        addresses = interface_ipv4_addresses(remote)
         if not addresses: raise ValueError('remote interface discovery returned no addresses')
         route=target_route(config)
         if route['kind']=='unknown': raise ValueError('current data path unknown')

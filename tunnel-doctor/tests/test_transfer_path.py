@@ -109,8 +109,27 @@ class TransferPath(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError,'verified LAN endpoint available'):t.preflight(cmd,'/tmp')
             self.assertFalse((Path(folder)/(t.key(cmd,'/tmp')+'.json')).exists())
             self.assertTrue(any(call.args[0][-2]=='host' and 'HostName=192.0.2.9' in call.args[0] for call in probe.call_args_list))
-            with patch.object(t,'run',return_value='node\ntester\n'):
+            invalid = 'node\ntester\n    inet addr:192.0.2.9/garbage\n2: eth0    inet 192.0.2.9/33 scope global eth0\n'
+            with patch.object(t,'run',return_value=invalid):
                 with self.assertRaisesRegex(ValueError,'no addresses'):t.preflight(cmd,'/tmp')
+            self.assertFalse((Path(folder)/(t.key(cmd,'/tmp')+'.json')).exists())
+
+    def test_interface_address_formats(self):
+        output = (
+            'node\ntester\n'
+            '    inet addr:192.0.2.9  Bcast:192.0.2.255  Mask:255.255.255.0\n'
+            '    inet 192.0.2.10 netmask 0xffffff00\n'
+            '2: eth0    inet 192.0.2.11/24 brd 192.0.2.255 scope global eth0\n'
+            '    inet6 addr:fe80::1/64 Scope:Link\n'
+            '    inet addr:192.0.2.999\n'
+            '    inet addr:192.0.2.12garbage\n'
+            'warning: inet 192.0.2.13 unavailable\n'
+            '    inet addr:192.0.2.14/garbage\n'
+            '2: eth1    inet 192.0.2.15/24garbage scope global eth1\n'
+            '3: eth2    inet 192.0.2.16/33 scope global eth2\n'
+        )
+        self.assertEqual(t.interface_ipv4_addresses(output), {'192.0.2.9', '192.0.2.10', '192.0.2.11'})
+        self.assertEqual(t.interface_ipv4_addresses('node\ntester\n'), set())
 
     def test_linux_network_identity_ignores_lifetime_countdown(self):
         def addresses(lifetime,address='192.0.2.2'):
