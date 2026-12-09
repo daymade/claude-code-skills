@@ -23,6 +23,46 @@ coverage assumptions in the current task's plan or result. Existing authorizatio
 governs the change; reversible parameters need no separate approval gate.
 No workflow's default interval is a global minimum: short-lived states may require faster capture.
 
+## Bind producer and consumer to one cadence contract
+
+When one job produces timed evidence and another consumes its freshness, select
+and validate their budgets together. A healthy producer can otherwise publish
+`stale` at its consumer between every two normal segments. Treat this as a
+producer–consumer contract defect, not as a network anomaly and not as a reason
+to weaken missing-evidence handling.
+
+Record the actual configuration and measured worst case for each term:
+
+| Term | What to record |
+|---|---|
+| Capture work | Segment duration, preparation/teardown time, heartbeat period and the timestamp carried by each report |
+| Scheduling | Native trigger and start-to-start interval; verify work finishes before the next eligible start |
+| Observation gap | Largest measured age of the oldest required frame/report, including normal between-segment gaps |
+| Consumption | Reader poll interval, decode/read time, and where age is evaluated (use observation completion) |
+| Tolerated gap | Maximum acceptable missing-observation window from the business requirement or a declared reversible default |
+
+Require `max_frame_age_seconds` and `max_status_age_seconds` to cover the
+producer's measured normal maximum age plus reader/decoder/scheduling margin.
+Derive the values from the configured durations and observed rotations; do not
+copy a constant from another deployment. Keep independent budgets when frame
+freshness and report freshness have different predicates.
+
+Add a deterministic contract test that reads the deployed producer schedule and
+consumer configuration, so a later cadence change cannot silently invalidate
+the budgets. Then run the installed producer through real file rotation and
+sealing while sampling the actual consumer. Require zero normal-gap
+`unknown`/`stale` results and completed units with the intended target evidence.
+Inject a genuine sustained gap or missing target and require the consumer to
+remain failed/unknown; a budget widened until real anomalies disappear is not a
+fix.
+
+For example, a 45-second capture started every 60 seconds has normal
+between-segment report ages above 20 seconds; a 20-second consumer budget will
+misclassify that schedule. The replacement budget must come from the measured
+maximum plus margin, not from the fact that 90 seconds happened to pass once.
+This procedure defines the contract; the owning project supplies its scheduler,
+consumer and regression tests.
+
 ## Verify observation cost and delivery
 
 1. Fix the business predicate before optimizing. Preserve owner intent, original

@@ -239,7 +239,7 @@ LaunchAgent misses initial HTTP readiness or times out, use
 [macos-watchdog troubleshooting](daymade-macos/macos-watchdog/SKILL.md#troubleshooting-quick-map).
 For a scheduled release job, including a shared job with an active batch, follow the [periodic deployment replay](daymade-macos/macos-watchdog/references/event-driven-observers.md#periodic-deployment-replay).
 When independent watchdog faults overlap and notifications repeat, use [incident cooldown and recovery](daymade-macos/macos-watchdog/references/alert-discipline.md#channel-isolation-and-fingerprint-stability).
-For an interrupted batch collector, follow [interrupted-batch recovery](daymade-macos/macos-watchdog/references/interrupted-batches.md). For intermittent network evidence, use the [collection and recovery acceptance SOP](debugging-network-issues/references/intermittent-evidence-collection.md).
+For an interrupted batch collector, follow [interrupted-batch recovery](daymade-macos/macos-watchdog/references/interrupted-batches.md). For a panic-guarded collector with no historical reports, follow the [conditional cold-start baseline contract](daymade-macos/macos-watchdog/references/quiet-watchdog-patterns.md#pattern-10-an-empty-cold-start-baseline-is-conditional-not-disabled-protection). For intermittent network evidence, use the [collection and recovery acceptance SOP](debugging-network-issues/references/intermittent-evidence-collection.md). For scheduled Wi-Fi capture whose association or channel state may change, follow [per-unit listener-state recovery](debugging-network-issues/references/packet-capture-recipes.md#re-establish-listener-state-for-every-capture-unit).
 For unresolved tunnel packet-loss
 localization, read the [capture procedure](debugging-network-issues/references/packet-capture-recipes.md#four-boundary-tunnel-captures).
 For same-provider node failures with a working subscription, enter
@@ -574,6 +574,9 @@ Before replacing an existing launchd job, enter its
 [authorized unload and replacement procedure](daymade-macos/macos-watchdog/references/event-driven-observers.md#wait-for-an-authorized-unload-before-replacement).
 Before deploying or integrating a periodic observer, or choosing or changing its cadence, follow
 [macos-watchdog's observation contract](daymade-macos/macos-watchdog/references/probe-cost.md).
+When separate jobs produce and consume timed evidence, use its
+[producer–consumer cadence contract](daymade-macos/macos-watchdog/references/probe-cost.md#bind-producer-and-consumer-to-one-cadence-contract)
+to derive freshness budgets and validate real rotations against a genuine-gap control.
 Before choosing an observer's failure-notification threshold, follow
 [observation-failure timing](daymade-macos/macos-watchdog/references/alert-discipline.md#observation-failure-timing).
 When a local job emitted a notification but its banner or card is not visible, follow
