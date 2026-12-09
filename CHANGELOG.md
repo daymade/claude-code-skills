@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **stepfun-asr** (`daymade-audio` v1.65.27 → v1.65.28). Isolate `test_cli_forwards_explicit_plan_arguments` in `daymade-audio/stepfun-asr/tests/test_routes.py` by setting `HOME` and `XDG_CONFIG_HOME` to the temporary test directory inside `patch.dict(..., clear=True)` so a host-side `~/.config/daymade-audio/config.json` `external_dispatch` binding cannot intercept the offline unit test.
+
 - **git-safety-net** (`git-safety-net` v1.33.16 → v1.33.17) and **macos-watchdog** (`daymade-macos` v1.36.1 → v1.36.2). Clean up persisted derived counts and structure in touched references: separate tracked per-path stash diffs from the third-parent untracked-files note and drop the stale "Two consequences" count in `git-safety-net/references/recovery_playbook.md`, remove the derived "two" count in `git-safety-net/references/merge_verification.md`, and remove the hand-maintained `## Contents` TOC and cross-file "four" clause count from `daymade-macos/macos-watchdog/references/quiet-watchdog-patterns.md`.
 
 - **stepfun-asr** (`daymade-audio` v1.65.26 → v1.65.27). Document the misleading HTTP 404 `model_invalid` returned by `POST /step_plan/v1/audio/asr/sse` (`stepaudio-2.5-asr`) when a Step Plan subscription is inactive (`no_active_subscription`), add the zero-cost `GET /step_plan/v1/usage` and `GET /step_plan/v1/models` diagnostic sequence versus wallet HTTP 402 `quota_exceeded` in `SKILL.md` and `references/known_issues.md`, and refresh the expired 2026-11-08 pricing promotion note.
