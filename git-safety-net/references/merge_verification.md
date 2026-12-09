@@ -464,6 +464,15 @@ restoring it would be a regression, not a recovery. Judge supersession by escala
    had labeled "unfinished development — handle later" held a 1128-line renderer; the base's
    was 1151 lines — every function present *plus* a later-added `base_url` image-rendering
    parameter. The scary label was stale; the stash was an early draft of already-landed work.
+
+   **Pre-rebase local tips of merged PRs:** when a PR was rebased and pushed from another checkout
+   before merging (so `git_classify_refs.sh --pr-map` cannot match the stale local tip's
+   `headRefOid`, even though the PR is `MERGED` and upstream tracking shows `: gone`), a raw
+   `git diff <merge-commit> <local-tip>` mixes the branch's real delta with unrelated base commits
+   that landed before the rebase. Instead, extract only the lines the branch itself introduced
+   against its own fork point (`git -c core.quotePath=false diff -U0 "$(git merge-base <base> <local-tip>)" <local-tip> -- <path>`)
+   and verify every substantive added hunk is present in `<merge-commit>` (treating manifest or
+   changelog version bumps bumped during rebase separately) before retiring the stale local ref.
 3. **Distinctive-marker candidate search** — grep the base for the leftover's unique additions (new
    function names, constants, error strings) only to locate candidate current code; search repo-wide,
    not just the original path. Then compare every affected hunk and behavior with the current base
@@ -744,6 +753,20 @@ each absorbed branch's own pull request (if it had one) as merged, and plain `gi
 content check, no `-D`, no supersession ladder — succeeds for every one of them by ordinary
 ancestry. The squash-vs-merge choice for the convergence PR's own content is unaffected; this is
 specifically about *how the absorption itself lands*.
+
+**Plumbing batch merge when the primary checkout has unrelated live dirty paths:** when merging a
+batch of purely additive, conflict-free archive/review branches onto `main` while the primary
+checkout holds unrelated dirty data files or cold-storage symlinks that must not be disturbed,
+chain `git merge-tree --write-tree --merge-base` in the object store and construct one multi-parent
+`git commit-tree` with `origin/main` plus each branch tip as parents. Before pushing, assert that
+(a) `git -c core.quotePath=false diff --name-status origin/main "$MERGE_SHA"` contains only the
+expected additive paths inside the disjoint target subtree, and (b) every absorbed branch tip
+satisfies `git merge-base --is-ancestor <tip> "$MERGE_SHA"`. Push directly via
+`git push origin "${MERGE_SHA}:refs/heads/main"` (letting pre-push hooks run), then update the
+primary checkout with `git fetch origin main && git merge --ff-only origin/main`. If `--ff-only`
+exits nonzero because a concurrent session committed on local `main` in the meantime, stop and
+inspect `git log --oneline --left-right HEAD...origin/main` instead of resetting or rebasing out
+from under that active writer.
 
 ### 3. Preserve refs and dirty WIP through different channels
 
@@ -1278,6 +1301,9 @@ before this sequence:
    equality: a plist often pins a parent task root (such as `~/.local/share/<task-dir>/`) while linked
    worktrees live two or three directories deeper (for example `.../<subtask>/artifacts/source`), so
    a match holds whenever a scheduled path is an ancestor prefix of the worktree path or vice versa.
+   Exclude generic container roots (`$HOME`, `~/.local`, `~/.local/share`, `~/.local/state`,
+   `~/workspace`, `/tmp`, `/Volumes`) from matching as scheduler ancestor prefixes so a job pointing
+   under a shared parent directory does not falsely lock unrelated worktrees.
    Real case: a detached "deploy" worktree with no open handles and no file change in ten days was
    the working copy of a LaunchAgent that ran every 30 minutes.
    When batch-retiring a large set of verified-landed local branches (`ANCESTOR` / `LANDED-AT-MERGE`
@@ -1321,7 +1347,14 @@ before this sequence:
      `HEAD` or touching the working tree.
 2. **Inspect tracked and untracked state in the linked checkout itself:** run
    `git -C <worktree-path> status --porcelain=v1 --untracked-files=all --ignore-submodules=none`.
-   The output must be empty. Do not substitute the primary checkout's status. Enumerate the
+   The output must be empty. Do not substitute the primary checkout's status. Before declaring a
+   non-empty status genuinely dirty or reaching for `--force`, classify two verified false-dirty
+   patterns separately from real WIP: (a) pure ` D`/`D ` deletions in an authorized sparse checkout
+   where zero modified, untracked, or non-disposable ignored entries exist, and (b) transient SQLite
+   `-shm`/`-wal` sidecar files adjacent to a tracked test fixture database when `lsof` reports no
+   open handles and no other dirty paths exist. Only after proving every non-clean line falls
+   strictly into these verified classes — and completing Step 3's ignored-file inventory — is a
+   targeted `git worktree remove --force` appropriate. Enumerate the
    gitlinks and `git submodule status --recursive`; inspect each initialized nested checkout with
    the same status command. Record each module's HEAD, gitlink SHA, resolved Git/common directory,
    local refs, symbolic refs, reflogs, and local object inventory. An uninitialized gitlink is not

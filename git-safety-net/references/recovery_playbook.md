@@ -295,6 +295,14 @@ consequences that bite in real recoveries:
   git rev-parse -q --verify 'stash@{0}^3' && git ls-tree -r --name-only 'stash@{0}^3'
   ```
 
+- **Per-path stash diffs**: `git stash show -p 'stash@{N}' -- <path>` can silently emit empty output
+  when filtering a stash by pathspec, making a modified file look unchanged. Inspect individual
+  tracked paths with an explicit parent diff instead:
+
+  ```bash
+  git diff 'stash@{N}^1' 'stash@{N}' -- <path>
+  ```
+
 ### Export and recover selected stashes
 
 A single `.patch` backup loses the untracked half and cannot independently restore
