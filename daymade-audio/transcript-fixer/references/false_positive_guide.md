@@ -16,7 +16,7 @@ Dictionary-based corrections are powerful but dangerous. Adding the wrong rule s
 
 ## Defense layers and guard state
 
-1. **Add time** — `--add` runs `check_correction_safety()` and blocks a rule whose `from_text` is a known common word or a substring-collision source (override with `--force`); a bare number or a single surname + 老师/总 is an error in every mode, with no override, because it names timestamps or everyone with that surname.
+1. **Add time** — `--add` first checks the real-word corpus gate (`common_word` / `≤2 chars` / `substring_collision` / jieba-decomposable phrase require `--check-corpus --corpus <dir>`, exit 2, not bypassed by `--force`), then runs `check_correction_safety()` and blocks a rule whose `from_text` is a known common word or curated substring-collision source (override with `--force`); a bare number or a single surname + 老师/总 is an error in every mode, with no override, because it names timestamps or everyone with that surname.
 2. **Apply time** — In default safe mode, `_assess_risk()` grades each rule and medium/high-risk candidates remain in the review report and queue. A low-risk label is a screening result, not proof that the occurrence is correct. Selected-domain trust and occurrence-specific deferral follow [Stage 1 variant matching](dictionary_identity_and_context.md#stage-1-variant-matching).
 3. **Match time** — `DictionaryProcessor` refuses a match at the position itself, before risk scoring, when the corrected form is already in place (superset check), when a short rule sits inside a longer listed common word, or when the match is a fragment of real words. That last check picks its rule by script: an ASCII match with an ASCII *letter* directly before or after it is inside a longer word (`Cloud` in `iCloud`, `Joe` in `Joey`; digits do not count, so `cloud3` and `fiber5` still correct); a match containing CJK is refused only when every segment of a dictionary-only jieba cut (HMM off, nothing invented) that overlaps it is a multi-character word and at least one of them crosses a match boundary — 新一 in 更新|一下, 下电 in 楼下|电动车, 问题记 in 问题|记录, 同龄 in 同龄人. One single-character segment under the match is what an unknown fragment looks like, so 巨|神智|能, 章|伟大|概 and 叫|新|一下|单 all pass through to risk scoring. Refusals are counted as `Refused at word boundaries` (summary) and `boundary_refused` (JSON), listed in the summary, and never deferred, so a rerun no longer re-defers the same fragments. When the check is wrong: `--apply-all` disables this straddle check and bypasses risk deferral; superset and listed-common-word refusals remain; a context rule (`--add-context-rule`) skips it for one phrase but is still risk scored, so in safe mode that match is deferred to the review queue, where it is accepted like any other row. The cut itself depends on jieba's bundled dictionary (`requirements.txt` pins only a floor), so the examples here hold for the dictionary shipped with jieba 0.42.1. **Without jieba the CJK half of this straddle check does not run**. Its diagnostic is: a one-time stderr warning, a `Refused at word boundaries: CHECK OFF` line in the summary instead of a count, and `boundary_check_active: false` in the JSON. Read that flag before trusting `boundary_refused`; on its own, `0` cannot distinguish "nothing straddled" from "nothing was examined". Blind spots, both directions: a real mishearing whose neighbours complete whole words on both sides is refused; a fragment whose neighbours are single-character or out-of-vocabulary words (的是 in 看它的是什么, 书妙 in 飞书妙记) is not — safe mode still defers it as before, so "a rerun no longer re-defers the same fragments" holds only for words jieba knows. The separate entity-tail guard follows [Stage 1 variant matching](dictionary_identity_and_context.md#stage-1-variant-matching); its missing-segmentation behavior is independent of this straddle-check status.
 
@@ -80,9 +80,10 @@ because the heuristic flagged it.
 
 ## Forcing a risky addition
 
-If you understand the risks and still want to add a flagged rule:
+If you understand the risks and still want to add a flagged real-word or short (`≤2` char) rule, include `--check-corpus --corpus <dir>` alongside `--force` (the corpus-probe gate is not bypassed by `--force`):
 ```bash
-uv run scripts/fix_transcription.py --add "仿佛" "反复" --domain general --force
+uv run scripts/fix_transcription.py --add "仿佛" "反复" --domain general \
+  --check-corpus --corpus /path/to/transcripts/ --force
 ```
 
 ## Re-adding a disabled rule
@@ -92,14 +93,18 @@ uv run scripts/fix_transcription.py --add "仿佛" "反复" --domain general --f
 ```bash
 # Without --force: reports the disable and refuses, so a deliberate
 # false-positive disable is never un-done by accident.
-uv run scripts/fix_transcription.py --add "小茗" "小明" --domain demo
+# (Short/real-word FROM still requires --check-corpus --corpus <dir>.)
+uv run scripts/fix_transcription.py --add "小茗" "小明" --domain demo \
+  --check-corpus --corpus /path/to/transcripts/
 # -> Correction '小茗' -> '小名' exists in domain 'demo' but is DISABLED
 #    ([FALSE POSITIVE reported by <user>]), added 2026-01-01 ...
 #    To reactivate it with target '小明', re-run with --force.
 
-# With --force: reactivates (is_active=1) AND updates the target,
-# writing a reactivate_correction audit entry.
-uv run scripts/fix_transcription.py --add "小茗" "小明" --domain demo --force
+# With --force (keeping --check-corpus --corpus <dir> for short/real-word FROM):
+# reactivates (is_active=1) AND updates the target, writing a
+# reactivate_correction audit entry.
+uv run scripts/fix_transcription.py --add "小茗" "小明" --domain demo \
+  --check-corpus --corpus /path/to/transcripts/ --force
 ```
 
 Reactivating restores the rule to `--apply-all` (and, per its risk grade, safe-mode) behavior, so re-verify it the same way you would a fresh `--add`.

@@ -29,7 +29,7 @@ description: Transport-neutral addressing (with >=8-hex prefix expansion), Claud
 
 将新键原样传给脚本的 send、verify、replies、coord prepare 或 `--reply-to`；不要交给官方原生发送工具。在 Claude、Codex 或 Antigravity 宿主内省略 `--from` 时，`send`/`broadcast`/`reply` 自动解析当前宿主身份（若环境变量同时暴露多个宿主身份则 fail-closed 报错并要求显式 `--from`，绝不盲猜）；非 Claude/Codex/Antigravity 宿主或本地脚本没有宿主会话身份，省略 `--from` 时默认走 `local-script`（发送单向 `--kind notice` 时应在正文标明发送方身份；传自定义前缀如 `host:<id>` 给 `--from` 会落入 Claude 注册表解析并以 `EXIT_TARGET` 失败）。脚本向 Claude 包装回信时仍先归一化为原生 `uds:` 地址，无法归一化则附上脚本回信提示。保留旧 `claude:<exact-name>`／PID／UUID／`uds:` 输入的原解析语义；裸字符串以 `claude-session:` 或 `claude-pid:` 开头时属于新键，名称恰为这种形状时改用 `claude:<exact-name>` 明确寻址，非法新键拒绝后不退回名称匹配。重新发现目标，不把旧名称地址当作稳定身份。PID 不能跨进程退出或复用保存为永久身份；同一 UUID 的多进程存活集合改变时，也不保证绑定同一进程。类型键保持到解析确认；旧 canonical 拼写只用于 Board 持久化或相等比较，不先降级再交给 legacy resolver。当前 actor 结清记录、claim 或 release 时可直接按宿主身份比较已有记录，不因 registry 消失改认别人；prepare 无法解析当前 actor 时明确失败，不产生错误 sender 的记录。已有任务记录不迁移。
 
-### 两个 route 的地址空间
+### 脚本与原生路由的地址空间
 
 上表是 `scripts/peer.py` 的地址空间。官方 Claude peer tools 支持的地址与它并不相同：
 
@@ -161,7 +161,7 @@ thread 出现在 `state` 只能说明它已保存；不能据此断言活跃、�
 
 ### 发现输出的范围
 
-`list` 支持可选 `--cwd <path>` 按工作目录（精确或子目录前缀，经 `realpath` 归一化）收窄跨三个 provider 的日常发现结果；用于归属排查时，记得按 `coordination-and-learning-loop.md` §5.2 记录施加的过滤条件（避免遗漏跨目录写入的写者）。
+`list` 支持可选 `--cwd <path>` 按工作目录（精确或子目录前缀，经 `realpath` 归一化）收窄跨已配置 provider 的日常发现结果；用于归属排查时，记得按 `coordination-and-learning-loop.md` §5.2 记录施加的过滤条件（避免遗漏跨目录写入的写者）。
 
 `list` 默认只展示 Codex 标题的短预览，并返回 `title_chars` 和
 `title_truncated`。标题可能是完整首条输入，行数限制不限制其长度。地址、ID、
@@ -219,7 +219,7 @@ Antigravity（`agy`）跨宿主发现直接以只读方式读取 `${ANTIGRAVITY_
 
 ### 活跃 Antigravity TUI 的收件消费
 
-队列消息在目标活跃 TUI 中有两种消费方式（均不触发竞争 LS，零 `.pb` 损坏风险）：
+队列消息在目标活跃 TUI 中支持以下消费方式（均不触发竞争 LS，零 `.pb` 损坏风险）：
 
 - **按需 CLI 读取**：在目标会话内运行 `python3 "$PEER_SKILL_ROOT/scripts/peer.py" inbox [--all] [--ack] [--json]`（默认只读，不推进游标；`--ack` 原子标记已消费）。
 - **可选生命周期 Hook（需用户显式授权安装）**：运行 `python3 "$PEER_SKILL_ROOT/scripts/install_antigravity_hook.py" --install`（先用 `--status` 查看，`--uninstall` 可撤回；写入前自动备份并完整保留 `~/.gemini/config/hooks.json` 中其他顶层键）。它注册 `scripts/antigravity_inbox_hook.py` 至 `SessionStart`、`PreInvocation` 与 `Stop` 扁平数组：
@@ -378,15 +378,15 @@ Claude、Codex 和 Antigravity 的发送 receipt 带 `resolved` 对象（目标�
 
 ### 统一收件箱、一键回复与零轮询等待
 
-1. **统一三产品收件箱（`peer.py inbox`）**：
-   - `python3 "$PEER_SKILL_ROOT/scripts/peer.py" inbox [target] [--all] [--ack] [--json]` 统一聚合当前（或显式指定）Claude、Codex、Antigravity 会话的入站消息，并与本地 `coord` 中针对该目标的未关闭入站记录合并（补齐 `ack_required`、`expires_in`、`next_command`）。
+1. **统一收件箱（`peer.py inbox`）**：
+   - `python3 "$PEER_SKILL_ROOT/scripts/peer.py" inbox [target] [--all] [--ack] [--json]` 统一聚合当前（或显式指定）Claude、Codex、Antigravity 与 DSH（见 §3.6）会话的入站消息，并与本地 `coord` 中针对该目标的未关闭入站记录合并（补齐 `ack_required`、`expires_in`、`next_command`）。
    - Claude 读取 transcript 中 `queue-operation: enqueue` 的 `<cross-session-message>`；Codex 读取只读 `queued_items` 与 `thread_items`（`userMessage` 与 `peer_message/delivery` `functionCallOutput`）；Antigravity 读取 `<state-dir>/antigravity-inbox/<uuid>.jsonl`。
    - 默认只读返回未读项（`--all` 显示全部）。传 `--ack` 时，Antigravity 原子推进 `<state-dir>/antigravity-inbox/<uuid>.cursor`（并在 `<state-dir>/inbox-cursors/` 记录直投 `coord` 项游标），Claude 与 Codex 在 `<state-dir>/inbox-cursors/<provider>-<id>.json` 中经 `flock` 原子记录已读游标，**绝不修改 Claude transcript 或 Codex SQLite**。
 
 2. **一键回复（`peer.py reply`）**：
    - `python3 "$PEER_SKILL_ROOT/scripts/peer.py" reply <message-id> [message_file|-|--message TEXT] [--wait-reply <N>] [--json]` 接受完整 message ID 或唯一的 `>=8` 位 hex 前缀（冲突时 fail-closed 退出 3）。
    - 自动从本地协调库（未命中时回退检查当前 Claude/Codex/Antigravity 收件箱）查回原消息并填充目标（原 `sender`）、`--kind reply`、`--in-reply-to`、原 `topic` 与 `thread_id`（保存在 companion 表 `message_threads`），并支持 `message_file` 传 `-` 从 stdin 读入多行正文。
-   - 若原 `sender` 不可回复（如 `local-script`）则明确失败，不猜测收件人；投递返回 `transport_status=accepted` 时自动结清原入站协调记录，减少未关闭行堆积。
+   - 若原 `sender` 不可回复（如 `local-script` 或 Antigravity 子代理，后者处理见 [local-coordination.md](local-coordination.md#收件回信和关闭)）则明确失败，不猜测收件人；投递返回 `transport_status=accepted` 时自动结清原入站协调记录，减少未关闭行堆积。
 
 3. **OS 级零轮询等待（`peer.py wait` 与 `--wait-reply`）**：
    - 独立命令：`python3 "$PEER_SKILL_ROOT/scripts/peer.py" wait (--message-id <id> | --inbox) [target] [--timeout 60] [--json]`（`--message-id` 支持完整 ID 或唯一 `>=8` 位 hex 前缀）。

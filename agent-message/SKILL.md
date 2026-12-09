@@ -61,6 +61,6 @@ description: >-
 
 - `references/protocol-and-discovery.md` — 统一地址（含短前缀）、Claude UDS、Codex 实时/queued、Antigravity 发现/收件箱/Hook、`reply`/`wait`/`inbox`、独立读回、receipt 与 broadcast 语义。
 - `scripts/dsh_transport.py` — DSH 本机收件箱、文件锁和未读游标，由 `peer.py` 调用。
-- `references/local-coordination.md` — `coord start/renew/release/status`（含 `--ttl` 与 glob）、`--kind state`、原生前置 guard、Codex 返回值驱动执行与三产品入站原件取件配方。
+- `references/local-coordination.md` — `coord start/renew/release/status`（含 `--ttl` 与 glob）、`--kind state`、原生前置 guard、Codex 返回值驱动执行与各宿主入站原件取件配方。
 - `references/coordination-and-learning-loop.md` — 原生与脚本回传、可合并正文、状态语言与已读核查、Git-first／非 Git 共享目录与进程反查 WIP 协调、否认口径、第三写者冻结令与证据驱动演进。
 - `references/official-feature.md` — 当前官方 Claude/Codex/Antigravity 工具面、Held 修复路径与协议漂移判断。
