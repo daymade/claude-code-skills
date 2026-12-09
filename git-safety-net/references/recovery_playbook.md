@@ -285,23 +285,21 @@ fsck output.
 
 **The third parent — untracked files a stash silently carries.** A stash made with
 `git stash -u` (or `-a`) stores untracked files in a **third parent commit** (`stash@{N}^3`),
-and `git stash show -p` **does not display them** — it only shows the tracked diff. Two
-consequences that bite in real recoveries:
+and `git stash show -p` **does not display them** — it only shows the tracked diff. Judging a
+stash by `stash show -p` alone under-reports what it holds; check for the third parent explicitly
+and list what is inside:
 
-- **Inspecting**: judging a stash by `stash show -p` alone under-reports what it holds. Check for
-  the third parent explicitly, and list what's inside:
+```bash
+git rev-parse -q --verify 'stash@{0}^3' && git ls-tree -r --name-only 'stash@{0}^3'
+```
 
-  ```bash
-  git rev-parse -q --verify 'stash@{0}^3' && git ls-tree -r --name-only 'stash@{0}^3'
-  ```
+**Per-path stash diffs.** `git stash show -p 'stash@{N}' -- <path>` can silently emit empty output
+when filtering a stash by pathspec, making a modified tracked file look unchanged. Inspect
+individual tracked paths with an explicit parent diff instead:
 
-- **Per-path stash diffs**: `git stash show -p 'stash@{N}' -- <path>` can silently emit empty output
-  when filtering a stash by pathspec, making a modified file look unchanged. Inspect individual
-  tracked paths with an explicit parent diff instead:
-
-  ```bash
-  git diff 'stash@{N}^1' 'stash@{N}' -- <path>
-  ```
+```bash
+git diff 'stash@{N}^1' 'stash@{N}' -- <path>
+```
 
 ### Export and recover selected stashes
 
