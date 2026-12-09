@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **stepfun-asr** (`daymade-audio` v1.65.28 → v1.65.29). Register `daymade-audio/stepfun-asr/tests` in `scripts/ci/test-suites.txt` so the isolated offline route suite runs in CI, and remove persisted derived counts and struck-through revision history from `daymade-audio/stepfun-asr/SKILL.md` and `references/known_issues.md`.
+
 - **stepfun-asr** (`daymade-audio` v1.65.27 → v1.65.28). Isolate `test_cli_forwards_explicit_plan_arguments` in `daymade-audio/stepfun-asr/tests/test_routes.py` by setting `HOME` and `XDG_CONFIG_HOME` to the temporary test directory inside `patch.dict(..., clear=True)` so a host-side `~/.config/daymade-audio/config.json` `external_dispatch` binding cannot intercept the offline unit test.
 
 - **git-safety-net** (`git-safety-net` v1.33.16 → v1.33.17) and **macos-watchdog** (`daymade-macos` v1.36.1 → v1.36.2). Clean up persisted derived counts and structure in touched references: separate tracked per-path stash diffs from the third-parent untracked-files note and drop the stale "Two consequences" count in `git-safety-net/references/recovery_playbook.md`, remove the derived "two" count in `git-safety-net/references/merge_verification.md`, and remove the hand-maintained `## Contents` TOC and cross-file "four" clause count from `daymade-macos/macos-watchdog/references/quiet-watchdog-patterns.md`.

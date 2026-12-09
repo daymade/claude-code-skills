@@ -2,7 +2,7 @@
 
 > **版本框定**：本文件多数条目为 2.5 时代（2026-04）实测证据；2026-09 起新增的 v3/两代条目自带日期标注。当前默认模型是 `stepaudio-3-asr-max`（2026-09-16 起）；这些条目多数与模型版本无关（端点形状 / key 类型 / SSE 行为），但与 censorship、幻觉等模型行为相关的条目在 v3 上未经回归实测。
 
-> **v3 能力缺口（2026-09-17 核对，时间戳一条已于 2026-09-18 撤回）**：~~`stepaudio-3-asr-max` 响应只有句段级 `start_time`/`end_time`，无逐词时间戳~~——**此断言错误**。实测 `stepaudio-3-asr-max` 与 `stepaudio-2.5-asr` 都逐词返回毫秒时间戳，见下方「逐词时间戳要显式开」。失误不在文档缺字段——`enable_timestamp` 一直写在官方**请求**字段表里，而只读了**响应**字段表（那里确实没有 word 级字段）。`hotwords` 参数虽在该 API 参考中对 v3 列出（无版本限定），但实测两个同音陷阱（「某人名」「某机构名」）带与不带结果逐字相同——按「接受但不生效」对待（此条未在 2026-09-18 复测）。
+> **v3 能力与参数实测（2026-09-18 核对）**：`stepaudio-3-asr-max` 与 `stepaudio-2.5-asr` 均需在请求中显式开启 `enable_timestamp` 才会填充逐词毫秒时间戳（见下方「逐词时间戳要显式开」）。`hotwords` 参数虽在该 API 参考中对 v3 列出（无版本限定），但实测两个同音陷阱（「某人名」「某机构名」）带与不带结果逐字相同——按「接受但不生效」对待（此条未在 2026-09-18 复测）。
 
 
 Collected from end-to-end testing 2026-04-23. These are things that burned real time to discover; they are not in the official docs.
@@ -166,7 +166,7 @@ The default `urllib`/`requests` timeout is too short for 17+ minute audio. The b
 
 ## 说话人识别在另一个端点（已跑通），音频必须公网 URL
 
-**这个 SSE 端点没有说话人能力**，两个方向的证据：官方请求字段表无任何 speaker 字段；
+**这个 SSE 端点没有说话人能力**，实测证据：官方请求字段表无任何 speaker 字段；
 14 个候选字段名（`enable_speaker_diarization` / `enable_diarization` / `enable_speaker` /
 `speaker_diarization` / `diarization` / `enable_spk` / `enable_speaker_label` / `speaker_label` /
 `enable_multi_speaker` / `speaker_info` / `enable_speaker_info` / `num_speakers` / `speaker_num` /
@@ -191,7 +191,7 @@ The default `urllib`/`requests` timeout is too short for 17+ minute audio. The b
 **已端到端验证**（2026-09-18，pyannote 双人教程样本 30s）：8 个 utterance，
 `speaker_0` ×4 / `speaker_1` ×4，切分与真实轮次一致，每句带逐词时间戳。
 
-三个文档没写、会直接坑到人的事实：
+文档未写明、容易直接踩坑的实测行为：
 
 1. **说话人 id 是 `speaker_0` / `speaker_1`，不是文档写的 `spk_1`。**
 2. **`audio_download` 失败经常是抖动，必须重试。** 同一个 URL 实测连失败两次、
