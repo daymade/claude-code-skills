@@ -136,3 +136,32 @@ This state is stable and harmless if the WSL node is the one doing the work — 
 - **v2rayN ≥7.17 moves the LAN listener off the loopback ports.** With `NewPort4LAN=true` (default after upgrade), the classic 10808 (SOCKS) / 10809 (HTTP) ports bind **127.0.0.1 only**; the LAN-facing mixed listener moves to **LocalPort+2** (default 10810, bound `::`). Every WSL-side consumer, `ssh ProxyCommand`, Docker proxy override, and runbook that says `<wsl-gateway>:10809` silently breaks — and the failure reads as "proxy is down" while the proxy is fine on loopback. Verify with `Get-NetTCPConnection -State Listen -OwningProcess <xray-pid>`: loopback-only 10809 plus `:::10810` means you're on the new scheme and every LAN consumer must use 10810.
 - **Docker Desktop on a WSL2 host: `docker pull` being proxied does NOT mean build pulls are.** The `OverrideProxy*` keys in `settings-store.json` (full Docker Desktop restart required to apply) cover the containerd pull path only. BuildKit resolves base-image manifests/tokens through its own fetcher and **dials direct** — and with GFW DNS pollution inside the VM, `auth.docker.io` resolving to Facebook/Twitter IP ranges is the tell — so builds die with `TLS handshake timeout` / `i/o timeout` even while `docker pull` of the same image succeeds. Daemon-free workaround: `docker pull` every `FROM` image first (containerd path, proxied), then pin each with `--build-context docker.io/<repo>:<tag>=docker-image://<repo>@sha256:<digest>`, add `--build-arg HTTP_PROXY/HTTPS_PROXY=http://<wsl-gateway>:10810` (Docker's predefined proxy ARGs need no Dockerfile declaration) and `--network host`. Base images then resolve from the local store and `RUN` steps fetch through the proxy.
 - **Rebuilding a deleted v2rayN chain-exit node from another client.** A pinned chain-exit `ProfileItem` (`IsSub=0`) may be HTTP, SOCKS, VLESS, or another protocol; never infer its type, billing class, or credentials from a display name such as “ISP” or “residential.” Read the exact current profile from the configuration owner (for example Shadowrocket's `ServerManager`), keep credentials out of stdout and tracked files, stop v2rayN, inspect `PRAGMA table_info(ProfileItem)`, write the matching protocol fields, restore `SubItem.NextProfile`, and restart. Read back protocol type, endpoint presence, credential presence, chain pointer, and active front without printing credential values. Verify the user's required destinations through the chain. An exit-IP/ASN lookup is useful observation but not proof of the subscription's billing class, and a fixed IP-prefix gate will drift when providers rotate infrastructure.
+
+## Windows IPv4 Duplicate/APIPA fallback and Docker Desktop transparent-proxy hosts drift
+
+Two Windows-side failures masquerade as proxy-node outages while leaving WSL SSH reachable:
+
+### 1. Host NIC IPv4 `Duplicate` / APIPA fallback (Event 4199)
+
+- **Symptom signature**: Every Windows-native proxy core (shared and isolated ports alike) stalls at TCP dial to IPv4 proxy endpoints (`curl` via the proxy gets `200 Connection established` then times out at TLS ClientHello), making it look as if every proxy provider died at once — **yet** direct IPv4 `curl` inside WSL2 still works, IPv6-capable sites still load on Windows, and Tailscale SSH into WSL stays up.
+- **Mechanism**: Another LAN host triggers an IPv4 address conflict on the active Windows NIC (`System` log provider `Tcpip`, Event ID `4199`). Windows marks the DHCP lease `Duplicate` and falls back to APIPA (`169.254.x.x`, `Preferred`). Native Windows sockets refuse the `Duplicate` address and emit IPv4 packets sourced from `169.254.x.x` (dropped by the router), whereas Hyper-V NAT and IPv6 keep WSL and Tailscale reachable.
+- **Fast discriminator (run before refreshing subscriptions or restarting proxy cores)**:
+  ```powershell
+  Get-NetIPAddress -AddressFamily IPv4 | Select-Object InterfaceAlias,IPAddress,AddressState,PrefixOrigin
+  Test-NetConnection -ComputerName <remote-ipv4> -Port 443 | Select-Object SourceAddress,InterfaceAlias,TcpTestSucceeded
+  Get-WinEvent -FilterHashtable @{LogName="System"; StartTime=(Get-Date).AddHours(-24)} |
+    Where-Object { $_.Id -eq 4199 } | Select-Object -First 5 TimeCreated,Message
+  ```
+  `AddressState = Duplicate` alongside a `Preferred` `169.254.x.x` (or `SourceAddress = 169.254.x.x`) confirms host IPv4 fallback rather than a proxy-node outage.
+- **Recovery**: Run `ipconfig /renew "<adapter>"` (omit `/release` to avoid unnecessary link drop; expect a brief Tailscale peer-IP shift while the new DHCP lease settles). Verify a `Preferred` non-APIPA IPv4 returns and re-test existing proxy ports directly before touching proxy configs.
+
+### 2. Docker Desktop `VpnKitTransparentProxy` + stale or dual-IP `hosts`
+
+- **Symptom signature**: After a Windows DHCP lease change or IPv4 conflict, containers on Docker Desktop can reach the internet when using explicit `HTTPS_PROXY=http://host.docker.internal:<proxy-port>`, **but** any container request that bypasses `HTTPS_PROXY` (`curl --noproxy "*"` or runtimes such as Node's default `http`/`https` clients that ignore proxy env vars) completes local TCP connect and then hangs at TLS ClientHello — even to domestic/direct endpoints that succeed from both Windows and WSL.
+- **Mechanism**: With `VpnKitTransparentProxy: true` and `OverrideProxyHTTPS: http://host.docker.internal:<proxy-port>`, Docker Desktop intercepts container port `80`/`443` traffic on the Windows host and forwards it to `host.docker.internal`. Explicit container `HTTPS_PROXY` resolves `host.docker.internal` inside Docker's VM DNS to the gateway, whereas the Windows-side transparent proxy resolves `host.docker.internal` from `C:\Windows\System32\drivers\etc\hosts`. If `hosts` points to the old/conflicting LAN IP — or holds a malformed multi-IP line such as `<old-ip> 169.254.x.x host.docker.internal` written by a script that failed to filter for a single `Preferred` IPv4 — transparent-proxied port 80/443 traffic black-holes.
+- **Verify and fix**:
+  ```powershell
+  Resolve-DnsName host.docker.internal
+  Select-String -Path C:\Windows\System32\drivers\etc\hosts -Pattern 'docker\.internal'
+  ```
+  Back up `hosts`, update `host.docker.internal` and `gateway.docker.internal` to the single `Preferred` non-APIPA LAN IPv4, run `ipconfig /flushdns`, and re-test `curl --noproxy "*"` inside the container (no Docker Desktop restart needed).
