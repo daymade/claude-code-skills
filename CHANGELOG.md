@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **git-safety-net** (`git-safety-net` v1.33.15 → v1.33.16). Add three worktree-retirement and triage guards in `references/merge_verification.md`: trace one hop through scheduler wrapper scripts (`ProgramArguments`/cron driver scripts) when checking if an idle worktree is referenced, follow up `gh pr list --limit` truncation in high-PR-count repos with targeted REST lookups and file-path `git log` checks (catching both old merged PRs and silently closed PRs superseded by same-title replacements), and compare dirty linked worktrees' live working-tree diffs against `origin/main` before assuming uncommitted edits are unlanded.
+
 - **daymade-audio** (`daymade-audio` v1.65.25 → v1.65.26). Document the stale-runtime source-reader failure mode in `transcript-fixer/references/shared_evidence.md` (task-scoped profile binding instead of in-place shared-config edits) and add the rehearsal-take adjudication row to `transcript-fixer/references/native_review_packets.md` (alternating noun choices across consecutive takes are human A/B word trials; a broken-clause take may be corrected against two intact parallel takes).
 
 - **tunnel-doctor** (`tunnel-doctor` v1.18.14 → v1.18.15). Recognize BusyBox `inet addr:` IPv4 interface addresses and reject malformed CIDR prefixes in `scripts/transfer_path.py` in transfer-path preflight, with regression tests in `tests/test_transfer_path.py`.
