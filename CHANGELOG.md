@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **transcript-fixer** (`daymade-audio` v1.65.30 → v1.65.31). Document multi-file single-batch `--enqueue-review`, frontmatter-before-anchor line ordering, and post-merge `--reanchor-review --reanchor-to` for temporary linked or sparse worktrees in `daymade-audio/transcript-fixer/references/native_queue_finalization.md`.
+
 - **stepfun-asr** (`daymade-audio` v1.65.29 → v1.65.30). Remove the remaining cross-file derived count (`the three dead ends`) from `daymade-audio/stepfun-asr/scripts/asr_file.py` docstring.
 
 - **stepfun-asr** (`daymade-audio` v1.65.28 → v1.65.29). Register `daymade-audio/stepfun-asr/tests` in `scripts/ci/test-suites.txt` so the isolated offline route suite runs in CI, and remove persisted derived counts and struck-through revision history from `daymade-audio/stepfun-asr/SKILL.md` and `references/known_issues.md`.
