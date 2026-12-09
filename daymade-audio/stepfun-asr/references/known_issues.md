@@ -64,12 +64,37 @@ Don't assume "permission denied" on the first error.
 
 **Practical implication:** If your workload is many short (<10s) clips, the speedup over `step-asr-1.1` is modest — 2× not 5×. If your workload is long audio (>2 min), the difference is dramatic and you should migrate.
 
-## Step Plan needs its supported endpoint/model pair
+## Step Plan needs its supported endpoint/model pair (and returns 404 when inactive)
 
 Step Plan supports ASR: `stepaudio-2.5-asr` through HTTP SSE at
 `https://api.stepfun.com/step_plan/v1/audio/asr/sse`. The wallet model
 `stepaudio-3-asr-max` is not the Plan ASR model. Inspect endpoint, model,
 credential, subscription status and the real error before diagnosing an auth failure.
+
+**Misleading HTTP 404 `model_invalid` when Step Plan has no active subscription (verified 2026-12-09):**
+When an account has no active Step Plan subscription (expired or not subscribed), calling
+`POST https://api.stepfun.com/step_plan/v1/audio/asr/sse` with `model="stepaudio-2.5-asr"`
+does **not** return HTTP 402/403 — it returns HTTP 404:
+
+```json
+{"error":{"message":"The model \"stepaudio-2.5-asr\" does not exist or you do not have access to it.","type":"model_invalid"}}
+```
+
+At the same time, `GET https://api.stepfun.com/step_plan/v1/models` omits audio models. Do
+not misread this 404 as model retirement or a changed URL.
+
+**Zero-cost diagnostic sequence before blaming endpoint or model:**
+
+1. Query `GET https://api.stepfun.com/step_plan/v1/usage` with the same bearer token
+   (`Authorization: Bearer $STEPFUN_PLAN_TOKEN`). Inspect `plan.family`, `quota.allowed`,
+   and `quota.reason` — an inactive account returns HTTP 200 with
+   `"plan":{"family":"none"}` and `"quota":{"allowed":false,"reason":"no_active_subscription"}`.
+   Official reference: [Step Plan usage API](https://platform.stepfun.com/docs/zh/step-plan/usage).
+2. Query `GET https://api.stepfun.com/step_plan/v1/models` with the same token to verify
+   which models the active subscription exposes.
+3. Contrast with the wallet endpoint (`POST https://api.stepfun.com/v1/audio/asr/sse`): an
+   empty pay-as-you-go wallet returns HTTP 402 `quota_exceeded`, proving the model/endpoint
+   pair is recognized and isolating billing state cleanly.
 
 Use the caller's authorized subscription first and keep any wallet fallback explicit.
 Current authority: [Step Plan audio integration](https://platform.stepfun.com/docs/zh/step-plan/integrations/audio-api).
