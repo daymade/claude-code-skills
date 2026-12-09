@@ -327,6 +327,14 @@ or the REST equivalent `gh api repos/<owner>/<repo>/pulls/<number>`, for the che
 number itself is not yet known, REST search still beats `pr list`:
 `gh api "repos/<owner>/<repo>/pulls?state=all&head=<owner>:<branch>"`.
 
+**`--pr-map` pagination truncation in high-PR-count repos:** when building `--pr-map` with
+`gh pr list --state all --limit <N>`, any merged PR older than `<N>` drops out of the map and
+shows up as a false `NEEDS-REVIEW-CONFLICT` row in `git_classify_refs.sh`. For every ref still
+classified `NEEDS-REVIEW-CONFLICT` after a batch pass, run the targeted REST lookup above and
+`git log --oneline origin/main -- <touched-file>` — which also surfaces silently closed PRs
+whose changes landed under a newer same-title replacement PR — before treating the ref as
+unmerged.
+
 ## Landed, then lost — investigating content that provably merged but is missing from the current base
 
 **Identify the signal first: one pair of verdicts covers both a routine case and a loss, and only
@@ -473,6 +481,13 @@ restoring it would be a regression, not a recovery. Judge supersession by escala
    against its own fork point (`git -c core.quotePath=false diff -U0 "$(git merge-base <base> <local-tip>)" <local-tip> -- <path>`)
    and verify every substantive added hunk is present in `<merge-commit>` (treating manifest or
    changelog version bumps bumped during rebase separately) before retiring the stale local ref.
+
+   **Dirty linked worktrees whose uncommitted edits already landed:** when a linked worktree has
+   modified tracked files (`M`), do not stop at comparing its committed `HEAD` against `origin/main`.
+   Compare its live working tree (`git -C <worktree> diff origin/main -- <path>`) and check every
+   uncommitted added line (`git -C <worktree> diff -U0 -- <path>`) against `origin/main:<path>`.
+   Uncommitted polish copied into another checkout or PR before merging still appears dirty locally
+   even when every dirty line is already present (or superseded by newer prose) on `origin/main`.
 3. **Distinctive-marker candidate search** — grep the base for the leftover's unique additions (new
    function names, constants, error strings) only to locate candidate current code; search repo-wide,
    not just the original path. Then compare every affected hunk and behavior with the current base
@@ -1304,6 +1319,11 @@ before this sequence:
    Exclude generic container roots (`$HOME`, `~/.local`, `~/.local/share`, `~/.local/state`,
    `~/workspace`, `/tmp`, `/Volumes`) from matching as scheduler ancestor prefixes so a job pointing
    under a shared parent directory does not falsely lock unrelated worktrees.
+   Also trace one hop through wrapper scripts: a launchd plist or cron entry often runs a driver
+   script whose body — not the plist itself — pins the linked worktree path (for example
+   `MIRROR_REPO="$HOME/workspace/.../<worktree>"`). Search the scripts referenced in scheduler
+   `ProgramArguments`/cron commands (and the user's automation script directory) for the worktree
+   basename and branch name before concluding an idle worktree is unreferenced.
    Real case: a detached "deploy" worktree with no open handles and no file change in ten days was
    the working copy of a LaunchAgent that ran every 30 minutes.
    When batch-retiring a large set of verified-landed local branches (`ANCESTOR` / `LANDED-AT-MERGE`
