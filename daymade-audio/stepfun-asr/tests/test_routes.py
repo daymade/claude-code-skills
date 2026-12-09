@@ -76,7 +76,9 @@ class RouteTests(unittest.TestCase):
     def test_cli_forwards_explicit_plan_arguments(self):
         argv = [str(SCRIPT), str(self.audio), "--endpoint", PLAN_URL, "--key-env",
                 "STEPFUN_PLAN_TOKEN", "--model", "stepaudio-2.5-asr", "--json"]
-        with patch.dict(os.environ, {"STEPFUN_PLAN_TOKEN":"synthetic-plan-key"}, clear=True):
+        with patch.dict(os.environ, {"STEPFUN_PLAN_TOKEN": "synthetic-plan-key",
+                                     "HOME": self.tmp.name,
+                                     "XDG_CONFIG_HOME": self.tmp.name}, clear=True):
             with patch.object(asr.sys, "argv", argv), patch.object(asr, "transcribe",
                     return_value={"ok":True,"text":"sample","errors":[]}) as transcribe:
                 with contextlib.redirect_stdout(io.StringIO()) as output:
