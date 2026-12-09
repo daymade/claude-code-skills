@@ -113,6 +113,30 @@ bands has unsampled intervals; no-frame claims apply only to observed windows.
 For pre-trigger retention and shutdown, use
 [the intermittent collection SOP](intermittent-evidence-collection.md).
 
+### Re-establish listener state for every capture unit
+
+Treat monitor mode, association state and channel selection as a lease held by
+one capture unit, not as permanent process state. Auto-rejoin, roaming, a driver
+reset or an external network operation can invalidate that lease while the
+collector process and its `prepared` flag still look healthy. On macOS,
+CoreWLAN rejects setting a channel while the interface is associated; retrying
+that call cannot repair a stale preparation flag.
+
+For each scheduled capture unit, use the platform's bounded sequence:
+disassociate → select the intended channel once → independently read back the
+actual channel. The selection helper must not scan, join a network or remain
+resident; the verification helper must be read-only. Verify again after the
+first target packet and periodically during the unit. A failed or mismatched
+readback makes that unit incomplete; it does not become healthy because
+`tcpdump` is running.
+
+Seal a unit as complete only after observing the intended BSSID in a Beacon on
+the intended channel/frequency. An opened pcap, a live PID, arbitrary traffic or
+a header-only file does not establish target coverage. Ordinary capture-process
+rotation is likewise not proof that monitor mode or the channel was restored.
+When a producer and a freshness consumer both deploy, bind their timing contract
+in [macOS Watchdog's observation-cost procedure](https://github.com/daymade/claude-code-skills/blob/main/daymade-macos/macos-watchdog/references/probe-cost.md#bind-producer-and-consumer-to-one-cadence-contract).
+
 ## HTTP/2 specifics
 
 A key trap: HTTP/2 has its own RST mechanism at the stream level (`RST_STREAM` frame) that is unrelated to TCP-level RST. The two failure modes look different:

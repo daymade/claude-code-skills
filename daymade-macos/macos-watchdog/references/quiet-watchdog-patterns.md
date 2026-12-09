@@ -12,6 +12,7 @@ Design patterns for the four contract clauses in SKILL.md, each with the sanitiz
 - Pattern 7: A green success log is not a health signal
 - Pattern 8: A stale failure signal is history, not current state
 - Pattern 9: Terminal phase is sticky across heartbeats
+- Pattern 10: An empty cold-start baseline is conditional, not disabled protection
 
 ## Pattern 1: Premise-state self-check
 
@@ -88,3 +89,26 @@ sr_open() {  # name yours after the target
 **War story.** An archive worker reset `phase=observing` at cycle start, then failed minutes later on a capacity guard. Its 5-second heartbeat published the transient phase. The inspector sampled at roughly the same cadence as the 30-second cycle and produced hundreds of archive incident/recovered transitions over four days, including a one-hour burst. The disk stayed just above its protection line throughout; no recovery had occurred.
 
 **Acceptance.** Replay a bad cycle followed by one or more heartbeats and assert the published phase/error stay degraded. Then replay a complete good cycle and assert it is the first state allowed to clear the incident. Cover a slow cycle whose heartbeat lands between start and terminal failure.
+
+## Pattern 10: An empty cold-start baseline is conditional, not disabled protection
+
+**Pattern.** A crash/panic guard may start with an empty baseline only when its
+current matching-report inventory is also empty. Validate the configured report
+directory, cutoff and exact report-name shape first; fail closed on unreadable
+or invalid input. Record the startup inventory and admit a run only if it
+matches the declared baseline.
+
+After startup, enumerate the matching reports again before any guarded action.
+Any path absent from the baseline fails, even if its mtime predates the cutoff.
+A previously known path whose mtime changes also fails. An empty list therefore
+means "no reports existed at this reviewed start," not "ignore future panic
+reports." Keep boot/session identity and other guards independent; establishing
+a cold-start baseline never bypasses them.
+
+**Acceptance.** Use four inputs: an empty current inventory with an empty
+baseline passes; the first newly appearing matching report fails; a changed
+known report fails; and a known unchanged report passes. Add a separate
+boot-session mismatch control and an unreadable-directory control. Each must
+fail before the guarded interface operation. Later runs continue to fail for as
+long as the new report remains outside the baseline; only an explicit review
+and re-baseline admits it.

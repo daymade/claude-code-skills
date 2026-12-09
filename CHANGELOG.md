@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **debugging-network-issues** (`debugging-network-issues` v1.12.5 → v1.12.6) and **macos-watchdog** (`daymade-macos` v1.36.0 → v1.36.1). Re-establish Wi-Fi listener state for every capture unit after association/channel changes, require target BSSID/frequency evidence before sealing, bind producer and consumer freshness budgets to one measured cadence contract with a real-anomaly control, and permit a conditional empty cold-start panic baseline that fails on the first new or changed report.
+
 - **tunnel-doctor** (`tunnel-doctor` v1.18.13 → v1.18.14). Add Step 2D-1 in `SKILL.md` diagnosing `launchd` `KeepAlive` SSH local-forward restart loops caused by `~/.ssh/config` `ControlMaster` handoff, with the isolated `-o ControlMaster=no -o ControlPath=none -o ControlPersist=no` invocation and foreground master-adoption supervisor pattern (`ssh -O check` + `lsof` PID/listener check).
 
 - **tunnel-doctor** (`tunnel-doctor` v1.18.12 → v1.18.13). Document two Windows + WSL2 + Docker Desktop failure modes in `references/windows_host_tun_wsl_cascade.md` (with symptom routing in `SKILL.md`): Windows NIC IPv4 `Duplicate`/APIPA fallback (Event ID 4199) where Windows-native proxy cores hang while WSL IPv4 and Tailscale remain reachable, and Docker Desktop `VpnKitTransparentProxy` black-holing container `--noproxy "*"` / non-proxy-aware HTTPS when Windows `hosts` carries a stale or dual-IP `host.docker.internal` line.

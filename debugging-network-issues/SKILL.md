@@ -30,6 +30,7 @@ Before applying the general methodology below, check whether the symptom points 
 | A page or API completes slowly, including small responses that return 200; the slow layer is unknown | Read [latency investigation priorities](references/layered-isolation-experiment.md#latency-investigation-priorities) before selecting a lower-level probe |
 | Bulk transfers crawl, jobs overrun their estimates, or files arrive truncated while latency and health checks look fine | **this skill** — go straight to [Step 0.7](#step-07-throughput-collapse--when-nothing-errors-and-everything-is-slow); preserve the throughput comparison |
 | A whole group of smart-home / IoT devices is offline at once — often weeks after a router/AP swap or Wi-Fi settings change; the hub is "right there" but its children are all dead, plus some direct-Wi-Fi devices | **this skill** — read [references/case-iot-router-migration-wpa3.md](references/case-iot-router-migration-wpa3.md) first |
+| A Wi-Fi collector keeps running but loses target coverage after auto-rejoin/roaming, returns `-3903` when setting a channel, or rotates pcap files without proving monitor state | **this skill** — read [listener-state recovery](references/packet-capture-recipes.md#re-establish-listener-state-for-every-capture-unit) before retrying the channel call |
 
 If none match — or you tried a domain skill and the evidence points elsewhere — continue below. The methodology generalizes to any multi-layer system.
 
@@ -413,7 +414,10 @@ For non-network domains:
 For intermittent incidents that need unattended pre-failure evidence, first use
 [the collection SOP](references/intermittent-evidence-collection.md). It covers
 raw-before-parse preservation, independent planes, capture validation, bounded
-shutdown, clock uncertainty and authentication/restart gaps.
+shutdown, clock uncertainty and authentication/restart gaps. For scheduled
+Wi-Fi capture, also apply the
+[per-unit listener-state contract](references/packet-capture-recipes.md#re-establish-listener-state-for-every-capture-unit)
+when association or channel state may have changed.
 
 If the decisive experiment requires an observation that cannot currently be made, add it — do not skip it. The canonical pattern is env-gated instrumentation that:
 
