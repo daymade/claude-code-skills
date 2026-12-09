@@ -14,7 +14,7 @@ Transcribe audio with StepFun's `stepaudio-3-asr-max` (StepAudio 3, released 202
 
 > Companion: for TTS with `stepaudio-3-tts` (the sibling model), use the `stepfun-tts` skill — they share an API key but live on different endpoints with different body shapes.
 
-## Why this skill exists — three traps that cost hours
+## Why this skill exists — traps that cost hours
 
 1. **Wrong endpoint, wrong error**. `stepaudio-3-asr-max` does **not** live on `/v1/audio/transcriptions` (that endpoint serves the older `step-asr` family). It lives on `/v1/audio/asr/sse` — SSE streaming, JSON body, base64 audio. Sending it to the wrong endpoint returns `{"error":{"message":"model stepaudio-3-asr-max not supported"}}`, which is **identical in structure** to a genuinely nonexistent model name. People waste hours filing whitelist tickets.
 
@@ -131,7 +131,7 @@ v3 is not served on this endpoint.
 The hard constraint: **it fetches a URL and nothing else.** Base64 is rejected and so is
 StepFun's own `stepfile://` file store, so there is no way to feed it a local file without
 first putting that file somewhere publicly fetchable. Treat that as the caller's decision.
-`references/known_issues.md` has the three dead ends and the retry/redirect behaviour.
+`references/known_issues.md` documents the upload dead ends and the retry/redirect behaviour.
 
 ## Parameters are free — never omit one silently
 
@@ -144,7 +144,7 @@ python3 scripts/check_params.py            # diff official field table vs REQUES
 python3 scripts/check_params.py --selftest # calibrate the check before trusting it
 ```
 
-Two guards, one per direction:
+Guards in both directions:
 
 - **Request side** — `check_params.py` fetches the official field table and fails if it lists
   a field `REQUEST_PARAMS` does not mention. `--selftest` calibrates both ways: the real
@@ -209,7 +209,7 @@ which funding account was charged.
 
 ## Next Step
 
-ASR transcripts almost always benefit from one of two downstream steps. After producing the transcript, suggest the natural next skill:
+ASR transcripts commonly lead to a downstream step. After producing the transcript, suggest the natural next skill:
 
 ```
 Transcription complete. The output is raw text from the model — common next steps:
