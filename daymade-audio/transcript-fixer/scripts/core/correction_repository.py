@@ -342,6 +342,7 @@ class CorrectionRepository:
         notes: Optional[str] = None,
         force: bool = False,
         update_existing: bool = True,
+        requires_corpus_check: bool = False,
     ) -> int:
         """
         Add a new correction with full validation.
@@ -360,6 +361,8 @@ class CorrectionRepository:
             update_existing: Whether a duplicate active row may be updated.
                 Automated learning passes False so a concurrent human write
                 cannot be overwritten between its read and insert.
+            requires_corpus_check: Whether CLI callers must also retain
+                ``--check-corpus --corpus <dir>`` when re-running with ``--force``.
 
         Returns:
             ID of inserted correction
@@ -436,9 +439,14 @@ class CorrectionRepository:
                             detail += f" ({old_notes})"
                         if old_added_at:
                             detail += f", added {old_added_at}"
+                        rerun_hint = (
+                            "re-run with --force and keep --check-corpus --corpus <dir>."
+                            if requires_corpus_check
+                            else "re-run with --force."
+                        )
                         raise ValidationError(
                             detail
-                            + f".\nTo reactivate it with target '{to_text}', re-run with --force."
+                            + f".\nTo reactivate it with target '{to_text}', {rerun_hint}"
                         )
 
                     reactivated = not is_active

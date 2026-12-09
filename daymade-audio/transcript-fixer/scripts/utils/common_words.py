@@ -20,6 +20,15 @@ from typing import List, Optional, Set
 HONORIFIC_SUFFIXES = ("老师", "老師", "总", "總")
 UNFORCEABLE_CATEGORIES = frozenset({"numeric_text", "honorific_only"})
 
+# SafetyWarning categories that mean "the FROM text is itself real text" — a
+# common word, a very short (substring-prone) string, a substring of common
+# words, or a string jieba decomposes into all-known words. CLI --add requires
+# in-corpus calibration (--check-corpus --corpus <dir>) on the record for these
+# shapes, and --force does not bypass that gate.
+REAL_WORD_SHAPE_CATEGORIES = frozenset({
+    "common_word", "both_common", "substring_collision", "valid_phrase", "short_text",
+})
+
 
 def _is_cjk_char(ch: str) -> bool:
     cp = ord(ch)
