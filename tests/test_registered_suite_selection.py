@@ -99,6 +99,7 @@ class SelectionTests(unittest.TestCase):
         self.assertFalse(result["full"])
         self.assertEqual({target for _, target in result["suites"]},
                          contracts | {"daymade-audio/transcript-fixer/tests",
+                                      "daymade-audio/stepfun-asr/tests",
                                       "daymade-audio/stepfun-tts/tests",
                                       "daymade-audio/asr-transcribe-to-text/tests",
                                       "daymade-audio/asr-transcribe-to-text/scripts/review-workbench/tests"})
