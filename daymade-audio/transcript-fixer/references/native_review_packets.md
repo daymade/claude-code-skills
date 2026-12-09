@@ -123,6 +123,7 @@ Apply these synthetic contrasts; they are not dictionary rules:
 | Raw address `小林老师`; participant roster says `晓林`; no source establishes whether the speaker used a nickname | Retain the spoken address; leave an actual uncertainty pending. Identity alone does not select the address's characters. |
 | Raw `负债五月`; the same speaker explicitly explains that payment was made in May and repeats `五月付` for that transaction | A minimal `负债`→`付在` correction may use that payment chain; preserve month, amount and all qualifications. |
 | A tax discussion contains the unusual spoken form `税入`; no occurrence evidence establishes `收入` | Keep the raw form. Topic and grammatical preference do not establish a transcription error. |
+| One spoken line was rehearsed and re-recorded; the transcript holds three consecutive takes. Takes alternate plausible noun choices (`甲板/乙板/丙板`, `防砸/能砸`), and take 1 alone shows a broken clause (`完工。掉了多少？`) while takes 2–3 read the intact `打完功率掉了多少` | Treat alternating noun choices across rehearsal takes as human A/B word trials, not ASR errors — do not normalize one take to another's wording. A take whose clause is broken may be corrected against two intact parallel takes of the same sentence; each take's own noun choices stay as spoken. |
 
 Use these additional wholly synthetic controls for first-pass adjudication or
 cold review. They do not correspond to a real channel, person or transcript.
