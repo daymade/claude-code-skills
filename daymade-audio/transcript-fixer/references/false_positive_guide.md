@@ -98,13 +98,15 @@ uv run scripts/fix_transcription.py --add "小茗" "小明" --domain demo \
   --check-corpus --corpus /path/to/transcripts/
 # -> Correction '小茗' -> '小名' exists in domain 'demo' but is DISABLED
 #    ([FALSE POSITIVE reported by <user>]), added 2026-01-01 ...
-#    To reactivate it with target '小明', re-run with --force.
+#    To reactivate it with target '小明', re-run with --force and keep --check-corpus --corpus <dir>.
 
 # With --force (keeping --check-corpus --corpus <dir> for short/real-word FROM):
-# reactivates (is_active=1) AND updates the target, writing a
-# reactivate_correction audit entry.
+# reactivates (is_active=1), updates the target, writes a reactivate_correction
+# audit entry, and persists --note to corrections.notes (omitting --note clears
+# the previous false-positive note).
 uv run scripts/fix_transcription.py --add "小茗" "小明" --domain demo \
-  --check-corpus --corpus /path/to/transcripts/ --force
+  --check-corpus --corpus /path/to/transcripts/ --force \
+  --note "用户裁决：正字为小明"
 ```
 
 Reactivating restores the rule to `--apply-all` (and, per its risk grade, safe-mode) behavior, so re-verify it the same way you would a fresh `--add`.

@@ -191,6 +191,7 @@ class CorrectionService:
         notes: Optional[str] = None,
         force: bool = False,
         update_existing: bool = True,
+        requires_corpus_check: bool = False,
     ) -> int:
         """
         Add a correction with full validation and safety checks.
@@ -208,6 +209,8 @@ class CorrectionService:
             notes: Optional notes
             force: If True, downgrade safety errors to warnings
             update_existing: Whether an existing active mapping may be updated
+            requires_corpus_check: If True, CLI callers must also retain
+                ``--check-corpus --corpus <dir>`` when re-running with ``--force``
 
         Returns:
             ID of inserted correction
@@ -252,10 +255,15 @@ class CorrectionService:
                 for w in errors:
                     msg_parts.append(f"[{w.category}] {w.message}")
                     msg_parts.append(f"  Suggestion: {w.suggestion}")
+                override_hint = (
+                    "Use --force and keep --check-corpus --corpus <dir> to override (at your own risk)."
+                    if requires_corpus_check
+                    else "Use --force to override (at your own risk)."
+                )
                 raise ValidationError(
                     f"Safety check BLOCKED adding '{from_text}' -> '{to_text}':\n"
                     + "\n".join(msg_parts)
-                    + "\n\nUse --force to override (at your own risk)."
+                    + f"\n\n{override_hint}"
                 )
 
             # Print warnings (errors downgraded by --force, or genuine warnings)
@@ -281,6 +289,7 @@ class CorrectionService:
                 notes=notes,
                 force=force,
                 update_existing=update_existing,
+                requires_corpus_check=requires_corpus_check,
             )
 
             logger.info(

@@ -357,7 +357,7 @@ at resolve time it is the question testifying for its own answer, and the
 incident pair would otherwise read "claimed" at its own accept. And `--force`
 buys nothing past the gate — the missing piece is named evidence, not
 confidence. `--add` has no evidence field, so `--note` doubles as its
-authority channel at the name-convergence check (it is not persisted to `corrections.notes`).
+authority channel at the name-convergence check and is persisted to `corrections.notes` (omitted or whitespace-only `--note` stores `NULL`).
 
 Sibling `--add` gates run alongside it. An OPEN review source or any appended candidate
 containing the literal FROM refuses the add, including a longer phrase containing
