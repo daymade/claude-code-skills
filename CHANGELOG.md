@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **stepfun-asr** (`daymade-audio` v1.65.29 → v1.65.30). Remove the remaining cross-file derived count (`the three dead ends`) from `daymade-audio/stepfun-asr/scripts/asr_file.py` docstring.
+
 - **stepfun-asr** (`daymade-audio` v1.65.28 → v1.65.29). Register `daymade-audio/stepfun-asr/tests` in `scripts/ci/test-suites.txt` so the isolated offline route suite runs in CI, and remove persisted derived counts and struck-through revision history from `daymade-audio/stepfun-asr/SKILL.md` and `references/known_issues.md`.
 
 - **stepfun-asr** (`daymade-audio` v1.65.27 → v1.65.28). Isolate `test_cli_forwards_explicit_plan_arguments` in `daymade-audio/stepfun-asr/tests/test_routes.py` by setting `HOME` and `XDG_CONFIG_HOME` to the temporary test directory inside `patch.dict(..., clear=True)` so a host-side `~/.config/daymade-audio/config.json` `external_dispatch` binding cannot intercept the offline unit test.

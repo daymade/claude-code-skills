@@ -6,7 +6,7 @@ field names measured inert, 2026-09-18). Speaker diarization lives here instead:
 POST /v1/audio/asr/file/submit + /v1/audio/asr/file/query.
 
 The catch: this endpoint only takes a publicly fetchable URL. Base64 is rejected, and
-so is StepFun's own file store (see references/known_issues.md for the three dead ends).
+so is StepFun's own file store (see references/known_issues.md for the upload dead ends).
 So this script takes a URL, never a local path — putting audio somewhere public is the
 caller's decision, not this script's.
 
