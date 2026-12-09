@@ -44,6 +44,19 @@ def run_script(script_name: str, args: list[str], *, stdin_text: str | None = No
     )
 
 
+IDENTITY_FIXTURE_SIGNALS = {"signals": {"keychain_cred_fp": {"status": "ok", "fp": "aaaaaaaa"}}}
+
+
+def cli_env(**extra: str) -> dict[str, str]:
+    merged = dict(os.environ)
+    merged.update(extra)
+    return merged
+
+
+def identity_block(fp: str = "aaaaaaaa") -> dict:
+    return {"source": "test-fixture", "signals": {"keychain_cred_fp": {"status": "ok", "fp": fp}}}
+
+
 def sample_agy_payload(
     *,
     gemini_weekly_rem: float = 0.75,
@@ -100,6 +113,7 @@ class QueryAntigravityUsageTests(unittest.TestCase):
             proc = run_script(
                 "query_antigravity_usage.py",
                 ["--input-json", str(inp), "--observed-at", "2026-12-06T12:00:00Z", "--state-dir", str(state), "--diff"],
+                env=cli_env(VARUN_AGY_IDENTITY_JSON=json.dumps(IDENTITY_FIXTURE_SIGNALS)),
             )
             self.assertEqual(proc.returncode, 0, proc.stderr)
             # Read-only --diff must NOT create state dir
@@ -139,6 +153,7 @@ class QueryAntigravityUsageTests(unittest.TestCase):
             p1 = run_script(
                 "query_antigravity_usage.py",
                 ["--input-json", str(snap1), "--observed-at", "2026-12-05T15:00:00Z", "--state-dir", str(state), "--account-id", "primary", "--record"],
+                env=cli_env(VARUN_AGY_IDENTITY_JSON=json.dumps(IDENTITY_FIXTURE_SIGNALS)),
             )
             self.assertEqual(p1.returncode, 0, p1.stderr)
             ledger = state / "usage-snapshots.jsonl"
@@ -165,6 +180,7 @@ class QueryAntigravityUsageTests(unittest.TestCase):
             p2 = run_script(
                 "query_antigravity_usage.py",
                 ["--input-json", str(snap2), "--observed-at", "2026-12-06T02:00:00Z", "--state-dir", str(state), "--account-id", "primary", "--diff", "--record"],
+                env=cli_env(VARUN_AGY_IDENTITY_JSON=json.dumps(IDENTITY_FIXTURE_SIGNALS)),
             )
             self.assertEqual(p2.returncode, 0, p2.stderr)
             out2 = json.loads(p2.stdout)
@@ -193,6 +209,7 @@ class QueryAntigravityUsageTests(unittest.TestCase):
             p3 = run_script(
                 "query_antigravity_usage.py",
                 ["--input-json", str(snap3), "--observed-at", "2026-12-06T06:00:00Z", "--state-dir", str(state), "--account-id", "primary", "--diff", "--markdown"],
+                env=cli_env(VARUN_AGY_IDENTITY_JSON=json.dumps(IDENTITY_FIXTURE_SIGNALS)),
             )
             self.assertEqual(p3.returncode, 0, p3.stderr)
             self.assertIn("premature_jump_candidate", p3.stdout)
@@ -211,7 +228,11 @@ class QueryAntigravityUsageTests(unittest.TestCase):
             state = t / "state"
             state.mkdir()
             (state / "usage-snapshots.jsonl").write_text("{broken json\n", encoding="utf-8")
-            p2 = run_script("query_antigravity_usage.py", ["--input-json", str(good), "--state-dir", str(state), "--diff"])
+            p2 = run_script(
+                "query_antigravity_usage.py",
+                ["--input-json", str(good), "--state-dir", str(state), "--diff"],
+                env=cli_env(VARUN_AGY_IDENTITY_JSON=json.dumps(IDENTITY_FIXTURE_SIGNALS)),
+            )
             self.assertEqual(p2.returncode, 1)
             self.assertIn("Corrupted JSONL", p2.stderr)
 
@@ -248,13 +269,20 @@ class QueryAntigravityUsageTests(unittest.TestCase):
             sample_agy_payload(gemini_weekly_rem=0.9),
             usage.parse_utc("2026-12-06T11:00:00Z", "after"), "primary",
         )
-        self.assertTrue(usage.diff_snapshots(before, after)["any_candidate_reset_jump"])
-        legacy = {key: value for key, value in before.items() if key != "account_id"}
+        before["identity"] = identity_block("aaaaaaaa")
+        after["identity"] = identity_block("aaaaaaaa")
+        verified_pair = usage.diff_snapshots(before, after)
+        self.assertEqual(verified_pair["identity_binding"], "verified")
+        self.assertEqual(verified_pair["account_binding"], "verified")
+        self.assertTrue(verified_pair["any_candidate_reset_jump"])
+        legacy = {key: value for key, value in before.items() if key not in ("account_id", "identity")}
+        switched = {**after, "identity": identity_block("bbbbbbbb")}
         for prior, current, expected_kind, expected_binding in (
             (legacy, after, "unverified_account_binding", "unverified"),
-            (before, {**after, "account_id": None}, "unverified_account_binding", "unverified"),
-            (before, {**after, "account_id": " "}, "unverified_account_binding", "unverified"),
+            (before, {**after, "account_id": None, "identity": None}, "unverified_account_binding", "unverified"),
+            (before, {**after, "account_id": " ", "identity": None}, "unverified_account_binding", "unverified"),
             (before, {**after, "account_id": "secondary"}, "account_mismatch", "mismatch"),
+            (before, switched, "account_mismatch", "mismatch"),
             (before, {**after, "observed_at_utc": before["observed_at_utc"]}, "non_monotonic_observation", "verified"),
             (before, {**after, "observed_at_utc": "2026-12-06T09:00:00Z"}, "non_monotonic_observation", "verified"),
         ):
@@ -267,6 +295,82 @@ class QueryAntigravityUsageTests(unittest.TestCase):
                 self.assertEqual(weekly["kind"], expected_kind)
                 self.assertFalse(weekly["candidate_reset_jump"])
                 self.assertEqual(weekly["remaining_delta_pct"], 75.0)
+
+    def test_identity_gate_breaks_pairing_on_credential_change(self) -> None:
+        usage = load_script("query_antigravity_usage")
+        # Real incident shape (2026-12-09): pre-switch 0% LOCKED, post-switch 96.63% ACTIVE,
+        # identical local label "primary" — only the credential fingerprint tells them apart.
+        before = usage.normalize_usage_payload(
+            sample_agy_payload(
+                gemini_weekly_rem=0.0, gemini_weekly_reset="2026-12-12T21:51:28Z",
+                gemini_5h_rem=0.0, gemini_5h_reset="2026-12-09T11:18:12Z",
+            ),
+            usage.parse_utc("2026-12-08T19:55:49Z", "before"), "primary",
+        )
+        after = usage.normalize_usage_payload(
+            sample_agy_payload(
+                gemini_weekly_rem=0.9663, gemini_weekly_reset="2026-12-15T20:15:47Z",
+                gemini_5h_rem=1.0, gemini_5h_reset="2026-12-09T11:18:12Z",
+            ),
+            usage.parse_utc("2026-12-09T06:18:07Z", "after"), "primary",
+        )
+        before["identity"] = identity_block("aaaa1111")
+        after["identity"] = identity_block("bbbb2222")
+        switched = usage.diff_snapshots(before, after)
+        self.assertEqual(switched["account_binding"], "mismatch")
+        self.assertEqual(switched["identity_binding"], "mismatch")
+        self.assertFalse(switched["any_candidate_reset_jump"])
+        for transition in switched["transitions"]:
+            self.assertEqual(transition["kind"], "account_mismatch")
+            self.assertFalse(transition["candidate_reset_jump"])
+
+        # Positive control: the exact same shapes pair and stay detectable when the
+        # fingerprints match — the gate must not over-block healthy same-account jumps.
+        after["identity"] = identity_block("aaaa1111")
+        same_account = usage.diff_snapshots(before, after)
+        self.assertEqual(same_account["identity_binding"], "verified")
+        self.assertEqual(same_account["account_binding"], "verified")
+        self.assertTrue(same_account["any_candidate_reset_jump"])
+        weekly = next(t for t in same_account["transitions"] if t["id"] == "gemini-weekly")
+        self.assertEqual(weekly["kind"], "premature_jump_candidate")
+        self.assertTrue(weekly["candidate_reset_jump"])
+
+    def test_identity_collection_override_and_binding_rules(self) -> None:
+        usage = load_script("query_antigravity_usage")
+        with patch.dict(os.environ, {"VARUN_AGY_IDENTITY_JSON": "{broken"}):
+            with self.assertRaisesRegex(usage.UsageQueryError, "not valid JSON"):
+                usage.collect_identity_signals(1.0)
+        with patch.dict(os.environ, {"VARUN_AGY_IDENTITY_JSON": json.dumps({"signals": []})}):
+            with self.assertRaisesRegex(usage.UsageQueryError, "signals object"):
+                usage.collect_identity_signals(1.0)
+        override = {"signals": {"keychain_cred_fp": {"status": "ok", "fp": "cafe0001"}}}
+        with patch.dict(os.environ, {"VARUN_AGY_IDENTITY_JSON": json.dumps(override)}):
+            signals = usage.collect_identity_signals(1.0)
+        self.assertEqual(signals["source"], "env-override")
+        self.assertEqual(signals["signals"]["keychain_cred_fp"]["fp"], "cafe0001")
+        self.assertEqual(usage.identity_binding_between({"identity": signals}, {"identity": signals}), "verified")
+        self.assertEqual(usage.identity_binding_between({"identity": None}, {"identity": signals}), "unverified")
+        non_account_bound = {"identity": {"signals": {"cred_scope_file": {"status": "ok", "fp": "same00"}}}}
+        self.assertEqual(usage.identity_binding_between(non_account_bound, non_account_bound), "unverified")
+        snapshot = usage.normalize_usage_payload(sample_agy_payload(), datetime(2026, 12, 6, tzinfo=timezone.utc))
+        for bad_identity in ("x", {"signals": "bad"}, {"signals": {"k": {"status": "nope"}}}, {"signals": {"k": {"status": "ok"}}}):
+            with self.subTest(bad_identity=bad_identity):
+                with self.assertRaisesRegex(usage.UsageQueryError, "identity"):
+                    usage.validate_snapshot({**snapshot, "identity": bad_identity}, "row")
+
+    def test_missing_reset_time_maps_to_unopened_only_at_full_quota(self) -> None:
+        usage = load_script("query_antigravity_usage")
+        raw = sample_agy_payload()
+        del raw["command"]["data"]["groups"][1]["buckets"][0]["reset_time"]
+        snapshot = usage.normalize_usage_payload(raw, datetime(2026, 12, 6, tzinfo=timezone.utc))
+        weekly = next(b for b in snapshot["buckets"] if b["id"] == "3p-weekly")
+        self.assertEqual(weekly["status"], "UNOPENED")
+        self.assertIsNone(weekly["reset_time_utc"])
+        self.assertIsNone(weekly["implied_window_start_utc"])
+        partial = sample_agy_payload(p3_weekly_rem=0.5)
+        del partial["command"]["data"]["groups"][1]["buckets"][0]["reset_time"]
+        with self.assertRaisesRegex(usage.UsageQueryError, "no reset_time"):
+            usage.normalize_usage_payload(partial, datetime(2026, 12, 6, tzinfo=timezone.utc))
 
     def test_rejects_malformed_snapshot_rows_without_appending(self) -> None:
         usage = load_script("query_antigravity_usage")
@@ -312,7 +416,7 @@ class QueryAntigravityUsageTests(unittest.TestCase):
             state = root / "state"
             proc = run_script("query_antigravity_usage.py", [
                 "--input-json", str(fixture), "--state-dir", str(state), "--diff", "--markdown",
-            ])
+            ], env=cli_env(VARUN_AGY_IDENTITY_JSON=json.dumps(IDENTITY_FIXTURE_SIGNALS)))
             self.assertEqual(proc.returncode, 0, proc.stderr)
             self.assertIn("Diff: No previous snapshot in ledger;", proc.stdout)
             self.assertNotIn("Diff vs", proc.stdout)
@@ -1234,6 +1338,8 @@ class ResetAttributionTests(unittest.TestCase):
                     )
                     for observation in pair.values()
                 ]
+                for snapshot in snapshots:
+                    snapshot["identity"] = identity_block("aaaaaaaa")
                 diff = usage.diff_snapshots(*snapshots)
                 report = gate.evaluate_bundle({"transitions": [pair]})
                 self.assertEqual(diff["any_candidate_reset_jump"], expected)
