@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 from datetime import datetime, timedelta, timezone
 import fcntl
+import hashlib
 import json
 import math
 import os
@@ -28,6 +29,18 @@ WINDOW_DURATIONS = {
     "5h": timedelta(hours=5),
     "weekly": timedelta(days=7),
 }
+# Identity gate: `agy /usage` exposes no account identity, so snapshot pairing
+# binds on opaque fingerprints of account-bound local credentials. Only keys
+# listed here may verify a pair; labels like `--account-id` never do.
+IDENTITY_ENV_OVERRIDE = "VARUN_AGY_IDENTITY_JSON"
+KEYCHAIN_IDENTITY_SERVICE = "gemini"
+KEYCHAIN_IDENTITY_ACCOUNT = "antigravity"
+ACCOUNT_BOUND_IDENTITY_KEYS = ("keychain_cred_fp",)
+CREDENTIAL_SCOPE_CANDIDATE_PATHS = (
+    "Library/Application Support/Antigravity/credential-user-scope",
+    "Library/Application Support/antigravity/credential-user-scope",
+)
+IDENTITY_FINGERPRINT_CHARS = 8
 
 
 class UsageQueryError(RuntimeError):
@@ -86,6 +99,123 @@ def classify_bucket_status(remaining_fraction: float, reset_dt: datetime | None)
     return "ACTIVE"
 
 
+def _fingerprint(raw: str) -> str:
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:IDENTITY_FINGERPRINT_CHARS]
+
+
+def _read_keychain_credential_fingerprint(timeout: float) -> dict[str, Any]:
+    """Fingerprint the agy login credential; emit the hash only, never the secret."""
+    try:
+        proc = subprocess.run(
+            [
+                "security",
+                "find-generic-password",
+                "-s",
+                KEYCHAIN_IDENTITY_SERVICE,
+                "-a",
+                KEYCHAIN_IDENTITY_ACCOUNT,
+                "-w",
+            ],
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return {"status": "unavailable", "reason": f"security unavailable: {type(exc).__name__}"}
+    secret = proc.stdout.strip()
+    if proc.returncode != 0 or not secret:
+        return {
+            "status": "unavailable",
+            "reason": f"security exited {proc.returncode} (item missing or access denied)",
+        }
+    return {"status": "ok", "fp": _fingerprint(secret)}
+
+
+def _read_credential_scope_file() -> dict[str, Any]:
+    home = Path.home()
+    for relative in CREDENTIAL_SCOPE_CANDIDATE_PATHS:
+        path = home / relative
+        try:
+            data = path.read_bytes()
+            mtime = int(path.stat().st_mtime)
+        except OSError:
+            continue
+        return {
+            "status": "ok",
+            "fp": hashlib.sha256(data).hexdigest()[:IDENTITY_FINGERPRINT_CHARS],
+            "mtime_epoch": mtime,
+        }
+    return {"status": "unavailable", "reason": "credential-user-scope not found"}
+
+
+def collect_identity_signals(timeout: float) -> dict[str, Any]:
+    """Collect local login-identity fingerprints for snapshot pairing.
+
+    Emits opaque fingerprint hashes only — never credential material or an
+    account email. `VARUN_AGY_IDENTITY_JSON` (an object with a `signals` object)
+    overrides live collection for offline replay and calibration; malformed
+    override JSON fails closed.
+    """
+    override = os.environ.get(IDENTITY_ENV_OVERRIDE, "").strip()
+    collected_at = fmt_utc(datetime.now(timezone.utc))
+    if override:
+        try:
+            parsed = json.loads(override)
+        except json.JSONDecodeError as exc:
+            raise UsageQueryError(f"{IDENTITY_ENV_OVERRIDE} is not valid JSON: {exc}") from exc
+        if not isinstance(parsed, dict) or not isinstance(parsed.get("signals"), dict):
+            raise UsageQueryError(f"{IDENTITY_ENV_OVERRIDE} must decode to an object with a signals object")
+        return {"source": "env-override", "collected_at_utc": collected_at, "signals": parsed["signals"]}
+    return {
+        "source": "live",
+        "collected_at_utc": collected_at,
+        "account_bound_keys": list(ACCOUNT_BOUND_IDENTITY_KEYS),
+        "signals": {
+            "keychain_cred_fp": _read_keychain_credential_fingerprint(timeout),
+            "cred_scope_file": _read_credential_scope_file(),
+        },
+        "identity_note": (
+            "Opaque credential fingerprints bind readings across snapshots; labels "
+            "like --account-id are display-only and never prove binding."
+        ),
+    }
+
+
+def _account_bound_fingerprints(identity: Any) -> dict[str, str]:
+    if not isinstance(identity, dict) or not isinstance(identity.get("signals"), dict):
+        return {}
+    fingerprints: dict[str, str] = {}
+    for key in ACCOUNT_BOUND_IDENTITY_KEYS:
+        entry = identity["signals"].get(key)
+        if (
+            isinstance(entry, dict)
+            and entry.get("status") == "ok"
+            and isinstance(entry.get("fp"), str)
+            and entry["fp"].strip()
+        ):
+            fingerprints[key] = entry["fp"].strip()
+    return fingerprints
+
+
+def identity_binding_between(previous: dict[str, Any], current: dict[str, Any]) -> str:
+    """Compare account-bound identity fingerprints across a snapshot pair.
+
+    Returns "verified" only when at least one account-bound fingerprint exists on
+    both sides and every shared one matches; a differing fingerprint returns
+    "mismatch" (the account switched); anything else returns "unverified". Local
+    labels never contribute to this decision.
+    """
+    prev_fp = _account_bound_fingerprints(previous.get("identity"))
+    curr_fp = _account_bound_fingerprints(current.get("identity"))
+    shared = [key for key in ACCOUNT_BOUND_IDENTITY_KEYS if key in prev_fp and key in curr_fp]
+    if not shared:
+        return "unverified"
+    if any(prev_fp[key] != curr_fp[key] for key in shared):
+        return "mismatch"
+    return "verified"
+
+
 def normalize_usage_payload(
     payload: dict[str, Any], observed_at: datetime, account_id: str | None = None
 ) -> dict[str, Any]:
@@ -123,11 +253,19 @@ def normalize_usage_payload(
                 raise UsageQueryError(f"bucket {bucket_id!r} has invalid remaining_fraction: {rem!r}")
             rem_f = float(rem)
 
-            reset_dt = parse_utc(raw_bucket.get("reset_time"), f"bucket {bucket_id!r} reset_time")
-            if reset_dt <= UNOPENED_RESET_MAX:
+            reset_raw = raw_bucket.get("reset_time")
+            if reset_raw is None or (isinstance(reset_raw, str) and not reset_raw.strip()):
+                # agy omits `reset_time` entirely for never-opened windows (observed
+                # 2026-12-09); treat it like the epoch sentinel.
                 reset_dt = None
                 if rem_f < 1.0 - 1e-6:
-                    raise UsageQueryError(f"bucket {bucket_id!r} has an unopened window without full quota")
+                    raise UsageQueryError(f"bucket {bucket_id!r} has no reset_time without full quota")
+            else:
+                reset_dt = parse_utc(reset_raw, f"bucket {bucket_id!r} reset_time")
+                if reset_dt <= UNOPENED_RESET_MAX:
+                    reset_dt = None
+                    if rem_f < 1.0 - 1e-6:
+                        raise UsageQueryError(f"bucket {bucket_id!r} has an unopened window without full quota")
             pool = classify_pool(group_name, bucket_id)
             bucket_status = classify_bucket_status(rem_f, reset_dt)
             duration = WINDOW_DURATIONS.get(window)
@@ -257,6 +395,16 @@ def validate_snapshot(obj: Any, label: str) -> None:
         status = bucket["status"]
         if status != classify_bucket_status(fraction, reset_at) or (status == "UNOPENED" and fraction < 1.0 - 1e-6):
             raise UsageQueryError(f"{prefix}.status is inconsistent with remaining_fraction or reset_time_utc")
+    identity = obj.get("identity")
+    if identity is not None:
+        if not isinstance(identity, dict) or not isinstance(identity.get("signals"), dict):
+            raise UsageQueryError(f"{label}.identity must be an object with a signals object")
+        for key, entry in identity["signals"].items():
+            signal_prefix = f"{label}.identity.signals.{key}"
+            if not isinstance(entry, dict) or entry.get("status") not in ("ok", "unavailable"):
+                raise UsageQueryError(f"{signal_prefix}.status must be 'ok' or 'unavailable'")
+            if entry["status"] == "ok" and (not isinstance(entry.get("fp"), str) or not entry["fp"].strip()):
+                raise UsageQueryError(f"{signal_prefix}.fp must be a non-empty string when status is 'ok'")
 
 
 def load_snapshots(ledger_path: Path) -> list[dict[str, Any]]:
@@ -307,12 +455,16 @@ def diff_snapshots(previous: dict[str, Any], current: dict[str, Any]) -> dict[st
     curr_obs = parse_utc(current["observed_at_utc"], "current.observed_at_utc")
     prev_acct = previous.get("account_id")
     curr_acct = current.get("account_id")
-    if not all(isinstance(acct, str) and acct.strip() for acct in (prev_acct, curr_acct)):
-        account_binding = "unverified"
-    elif prev_acct != curr_acct:
+    label_binding = "unverified"
+    if all(isinstance(acct, str) and acct.strip() for acct in (prev_acct, curr_acct)):
+        label_binding = "verified" if prev_acct == curr_acct else "mismatch"
+    identity_binding = identity_binding_between(previous, current)
+    if label_binding == "mismatch" or identity_binding == "mismatch":
         account_binding = "mismatch"
-    else:
+    elif identity_binding == "verified":
         account_binding = "verified"
+    else:
+        account_binding = "unverified"
     blocked_kind = None
     if curr_obs <= prev_obs:
         blocked_kind = "non_monotonic_observation"
@@ -401,12 +553,15 @@ def diff_snapshots(previous: dict[str, Any], current: dict[str, Any]) -> dict[st
         "current_observed_at_utc": fmt_utc(curr_obs),
         "elapsed_seconds": int((curr_obs - prev_obs).total_seconds()),
         "account_binding": account_binding,
+        "identity_binding": identity_binding,
         **({"kind": blocked_kind} if blocked_kind is not None else {}),
         "any_candidate_reset_jump": any(t["candidate_reset_jump"] for t in transitions),
         "transitions": transitions,
         "attribution_note": (
             "Local snapshot diff detects window shape only; run reset_attribution.py with "
-            "first-party/community evidence before claiming a global reset."
+            "first-party/community evidence before claiming a global reset. Pairing requires "
+            "matching account-bound identity fingerprints: a fingerprint change is an account "
+            "switch (break the pair), and label equality never proves binding."
         ),
     }
 
@@ -434,6 +589,7 @@ def render_markdown(snapshot: dict[str, Any], diff_obj: dict[str, Any] | None) -
             f"Diff vs `{diff_obj['previous_observed_at_utc']}` "
             f"(elapsed {diff_obj['elapsed_seconds']}s, "
             f"account_binding={diff_obj.get('account_binding', 'unverified')}, "
+            f"identity_binding={diff_obj.get('identity_binding', 'unverified')}, "
             f"any_candidate_reset_jump={diff_obj['any_candidate_reset_jump']}):"
         )
         for t in diff_obj["transitions"]:
@@ -491,6 +647,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.diff or args.record:
             state_dir = args.state_dir.expanduser() if args.state_dir else default_state_dir()
             ledger_path = state_dir / "usage-snapshots.jsonl"
+            snapshot["identity"] = collect_identity_signals(args.timeout)
         if args.diff:
             existing = load_snapshots(ledger_path)
             if existing:

@@ -33,6 +33,41 @@ Antigravity rolling windows open when your **first request after a reset** lands
 - Subtracting 7 days yields `implied_window_start_utc = 2026-12-06T01:30:00Z` — your **first post-reset request**, not the server reset instant.
 - Conversely, if your `implied_window_start_utc` is slightly *before* the tweet timestamp (for example, `21:51:28Z` vs tweet at `22:05:13Z`), that is consistent with the backend executing the reset rollout ~15 minutes before the public X post went live.
 
+## Identity Gate (Pairing Requires the Same Login Credential)
+
+`agy /usage` exposes no account identity: it has no whoami/account subcommand, and
+the raw JSON, the response table, and the `credential-user-scope` file carry no
+email or account id. The only local account-bound signal is the login credential
+itself: the macOS keychain item `service=gemini, account=antigravity` holding the
+opaque (non-JWT) agy credential. Switching accounts overwrites that item, so a
+truncated SHA-256 fingerprint of the secret changes on a switch while remaining
+stable on the same account.
+
+`query_antigravity_usage.py --diff/--record` collects opaque identity
+fingerprints into each snapshot (`identity.signals`; hashes only — never the
+credential material or an account email) and computes `identity_binding`:
+
+| `identity_binding` | Condition | Effect on the pair |
+|---|---|---|
+| `verified` | At least one account-bound fingerprint exists on both sides and every shared one matches | Normal classification; premature shapes may pair |
+| `mismatch` | A shared account-bound fingerprint differs | Pair breaks: transitions become `account_mismatch`, never reset evidence |
+| `unverified` | Any side lacks an account-bound fingerprint (legacy rows, keychain denied) | Premature shapes downgrade to `unverified_account_binding` |
+
+Rules:
+
+- `account_binding` is `mismatch` if labels differ **or** fingerprints differ; it
+  is `verified` only from fingerprints. Label equality (two reads both labeled
+  `primary`) is display-only and never proves binding.
+- Keychain `mdat` rotates on token refresh — use the fingerprint, never the
+  timestamp. A token rotation while staying on the same account produces a
+  conservative false `mismatch` (it breaks a pair); re-record the baseline after
+  re-auth. It can never fabricate a reset shape.
+- `credential-user-scope` is collected as secondary evidence but is not
+  account-bound; it never contributes to `verified`.
+- When building `reset_attribution.py` bundles, use distinct `account_id` labels
+  whenever `identity_binding` is not `verified` — the gate rejects mismatched
+  labels instead of pairing them.
+
 ## Use-or-Lose Burn Strategy (No Banked Vouchers)
 
 Because Antigravity does **not** bank extra resets into vouchers:
@@ -92,7 +127,7 @@ Feed a JSON object to `python3 scripts/reset_attribution.py --input bundle.json`
 
 - `transitions[].event_id` is an optional, case-sensitive label for the reset being investigated. Supply a non-empty string or `null`. Surrounding whitespace is removed.
 - `transitions[].before` / `after`:
-  - `account_id` accepts a non-empty local label or `null`. Verify the account on both reads and use the same opaque label, such as `--account-id primary` on a local usage query. Keep email addresses and other personal information out of labels.
+  - `account_id` accepts a non-empty local label or `null`. Bind readings with the snapshot identity fingerprints (`identity_binding=verified`), not label equality; use distinct labels whenever fingerprints mismatch or are missing. Keep email addresses and other personal information out of labels.
   - `pool`: `"gemini"` | `"3p"`
   - `window`: `"5h"` | `"weekly"`
   - `status`: `"ACTIVE"` | `"UNOPENED"` | `"SOFT_LOCKOUT"` | `"LOCKED"` (default `"ACTIVE"`)
