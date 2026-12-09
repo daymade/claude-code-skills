@@ -99,6 +99,7 @@ Determine which scenario applies:
 - **Tailscale ping works, SSH/TCP times out** → Check route ownership (Step 2B); if the peer is online only via DERP and ordinary TCP 22 still times out, use Step 2B-1. A matching symptom alone does not prove a route conflict.
 - **Tailscale IPv4 SSH times out, or an alternate peer address triggers host-key verification** → Read [same-peer IPv4/IPv6 SSH recovery](references/tailscale_address_family_ssh.md) before declaring the host offline or changing trust/network state.
 - **Remote dev server auth redirects to `localhost` → browser can't follow** → SSH tunnel needed (Step 2D)
+- **A `launchd` `KeepAlive` SSH local-forward agent exits 0 immediately and respawns in a tight throttle loop while manual SSH works** → `ControlMaster` handoff conflict (Step 2D-1)
 - **`make status` / scripts curl to localhost fail with proxy** → localhost proxy interception (Step 2E)
 - **`git push/pull` fails with `FATAL: failed to begin relaying via HTTP`** → SSH double tunnel (Step 2F)
 - **`docker build` `RUN apk/apt` fails with `Connection refused` instantly** → OrbStack transparent proxy + TUN conflict (Step 2G-1, fix: `--network host`)
@@ -492,6 +493,25 @@ Now access `http://localhost:3010` in the browser. Auth redirects to `localhost:
 **Install autossh**: `brew install autossh` (macOS) or `apt install autossh` (Linux)
 
 **Kill background tunnel**: `pkill -f 'autossh.*<tailscale-ip>'`
+
+### Step 2D-1: launchd KeepAlive SSH Tunnel Loops Because of ControlMaster
+
+**Symptom**: A `launchd` `KeepAlive` agent running `ssh -N -L 127.0.0.1:<local_port>:127.0.0.1:<remote_port> <host>` exits immediately (often with exit code `0`) and respawns in a tight loop, even though interactive `ssh <host>` works and the target service is healthy.
+
+**Root cause**: `~/.ssh/config` enables `ControlMaster auto` (and/or `ControlPersist`). When a shared master connection is already alive for `<host>`, the foreground `ssh` command delegates or collides with the existing master socket and exits instead of staying resident. `launchd` interprets every immediate exit as a crashed daemon and restarts it continuously.
+
+**Fix** — isolate dedicated supervised tunnels from SSH multiplexing so `launchd` supervises the actual tunnel process lifetime:
+
+```bash
+exec /usr/bin/ssh -n -N -T \
+    -L "127.0.0.1:<local_port>:127.0.0.1:<remote_port>" \
+    -o BatchMode=yes -o StrictHostKeyChecking=yes -o ExitOnForwardFailure=yes \
+    -o ConnectTimeout=8 -o ServerAliveInterval=15 -o ServerAliveCountMax=3 \
+    -o ControlPath=none -o ControlMaster=no -o ControlPersist=no \
+    "<host>"
+```
+
+If an existing shared `ControlMaster` already owns the `127.0.0.1:<local_port>` listener (so a new `-L` would fail with `Address already in use`), wrap the agent in a small foreground supervisor script: probe `ssh -o BatchMode=yes -o ConnectTimeout=8 -O check "<host>"` to read the master PID, confirm via `lsof -nP -a -p "<pid>" -iTCP@127.0.0.1:<local_port> -sTCP:LISTEN` that that exact master owns the listener, stay resident in a foreground loop while that holds, and `exec` the isolated `-o ControlMaster=no -o ControlPath=none -o ControlPersist=no` command once the master exits.
 
 ### Step 2E: Fix localhost Proxy Interception in Scripts
 
