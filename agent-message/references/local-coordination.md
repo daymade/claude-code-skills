@@ -394,6 +394,8 @@ python3 "$PEER_SKILL_ROOT/scripts/peer.py" send '<original-sender>' reply.txt \
 python3 "$PEER_SKILL_ROOT/scripts/peer.py" coord finish --message-id '<original-id>'
 ```
 
+若收到来自 Antigravity 子代理的请求且 `peer.py reply` 报 `is a subagent/nested conversation`（exit 3），不要重跑 `reply`：按 `conversation_summaries.db` 的 `parent_conversation_id` 或 `peer.py list --provider antigravity` 定位其顶层父会话，以 `peer.py send antigravity:<top-level-parent> reply.txt --kind notice --topic <topic>` 回传协调结论，再显式执行 `peer.py coord finish --message-id '<original-id>'` 结清原入站行。
+
 原生工具覆盖原发送者时，回复仍走 `coord prepare` → 原生发送 → `coord commit`，不改走脚本 `send`：
 
 ```bash

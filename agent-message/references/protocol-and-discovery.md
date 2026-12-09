@@ -206,7 +206,7 @@ advisory，接收侧的 system/developer/AGENTS/Skill 规则才是权限边界�
 
 Antigravity（`agy`）跨宿主发现直接以只读方式读取 `${ANTIGRAVITY_APP_DATA_DIR:-~/.gemini/antigravity-cli}`（CLI 支持 `--antigravity-home`），不依赖 `ANTIGRAVITY_LS_ADDRESS`，因此从 Claude Code、Codex 与 Antigravity 均可一致列举：
 
-1. `conversation_summaries.db`（SQLite `mode=ro`）：筛选顶层、未终止会话（`nesting_depth = 0`、`parent_conversation_id = ''`、`killed = 0`），按 `last_modified_time DESC` 排序，并提取 `workspace_uris[0]` 作为 `cwd`。
+1. `conversation_summaries.db`（SQLite `mode=ro`）：筛选顶层、未终止会话（`nesting_depth = 0`、`parent_conversation_id = ''`、`killed = 0`），按 `last_modified_time DESC` 排序，并提取 `workspace_uris[0]` 作为 `cwd`。子代理/嵌套会话（`nesting_depth > 0` 或 `parent_conversation_id` 非空）被投递器明确拒绝（exit 3，`is a subagent/nested conversation`）；若 Antigravity 子代理发起跨会话协调，应改由顶层父会话发起或在 `peer.py send` 时显式传 `--reply-to antigravity:<top-level-parent>`，避免接收方 `peer.py reply` 因 `reply-to` 指向子代理而失败。
 2. `annotations/<uuid>.pbtxt`：排除 `archived: true` 的已归档会话；用户编辑过的 `title` 优先于摘要库标题。
 3. `presence/<uuid>.lock`：**文件存在不代表存活**（退出/删除后常遗留解锁文件）。脚本以 `O_RDONLY` 打开并对每个已索引会话执行非阻塞 `fcntl.flock(fd, LOCK_SH | LOCK_NB)` 探测：`BlockingIOError` 表示有活跃 `agy` 进程正持有 `LOCK_EX`。
 
