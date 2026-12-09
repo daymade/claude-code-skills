@@ -276,6 +276,21 @@ tun:
 
 Test with `route -n get 100.x.x.x` after applying to confirm no `en0` hijack.
 
+### Mihomo Root TUN on macOS: LAN-Router DNS Bypass, GeoDNS Steering & `pf` Coexistence with Tailscale
+
+When running root `mihomo` in macOS TUN mode (`auto-route: true`, `strict-route: true`) alongside Tailscale or selective `DIRECT` allowlists, watch for these recurring root causes:
+
+1. **LAN-router DHCP DNS bypasses macOS TUN `dns-hijack`**:
+   - Even with `tun.dns-hijack: [any:53, tcp://any:53]`, macOS TUN cannot intercept DNS packets addressed to a local LAN router IP (e.g. `192.168.0.1` via DHCP), because LAN subnets are routed directly on `en0`.
+   - **Fix**: Bind `mihomo` DNS to `127.0.0.1:53` and explicitly lock the active macOS network service DNS to `127.0.0.1` (`sudo networksetup -setdnsservers <service> 127.0.0.1`), then confirm `scutil --dns` lists only `127.0.0.1`.
+2. **Authoritative GeoDNS steering breaks `DIRECT` latency under `#PROXY` DoH**:
+   - Adding `DOMAIN-SUFFIX,<domestic-service>,DIRECT` while all DNS resolves via an overseas `#PROXY` DoH server (`https://1.1.1.1/dns-query#PROXY`) causes GeoDNS-aware providers to hand back overseas CDN POPs (high RTT) instead of nearby local POPs.
+   - **Fix**: Add a narrow `dns.nameserver-policy` keyed *only* to those specific GeoDNS-sensitive domains using an IPv4-literal local DoH endpoint (`#DIRECT`), leaving `dns.nameserver` on `#PROXY` DoH for all other domains.
+3. **macOS `pf` kill-switch + selective `DIRECT` + Tailscale Network Extension (`SO_BOUND_IF`)**:
+   - Tailscale's standalone macOS system extension (`io.tailscale.ipn.macsys.network-extension`) binds sockets directly to the physical NIC via `SO_BOUND_IF` as `root`. Add `+.tailscale.com`, `+.tailscale.io`, and `+.ts.net` to `dns.fake-ip-filter` so it never receives `198.18.0.0/15` fake IPs.
+   - When combining a fail-closed `pf` egress kill-switch with selective `DIRECT` rules inside `mihomo`, run `mihomo` under a **dedicated non-`wheel`/non-`staff` macOS system group** (e.g. `sudo dseditgroup -o create -i 389 _mihomo`, `GroupName=_mihomo` in its LaunchDaemon) and allow `pass out quick on <iface> inet proto { tcp, udp } from any to any group _mihomo keep state`, plus narrow `user root` rules to Tailscale's controlplane block (`192.200.0.0/24`) + DERP map ports `{443, 3478}` and WireGuard UDP `41641`. If `mihomo` stops, zero processes hold that GID, keeping even `root:wheel` and login users fail-closed.
+   - When auditing live sockets on macOS, pass `+c 0` to `lsof` and cross-reference PIDs against `ps -axo pid=,uid=,stat=,gid=,comm=` because default `lsof` truncates `COMMAND` to 9 characters (`io.tailsc`, `IPNExtens`) and skips zombie (`Z`) children.
+
 ## Surge
 
 ### The Fix
