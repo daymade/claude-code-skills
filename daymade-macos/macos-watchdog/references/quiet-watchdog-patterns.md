@@ -1,18 +1,6 @@
 # Quiet-Watchdog Patterns
 
-Design patterns for the four contract clauses in SKILL.md, each with the sanitized war story that produced it. Every story is real; identifiers are generalized (the lesson transfers, the names don't).
-
-## Contents
-- Pattern 1: Premise-state self-check
-- Pattern 2: Patient mode (defer disruption, not detection)
-- Pattern 3: Escalating auto-cooldown
-- Pattern 4: Never resurrect a user-quit app
-- Pattern 5: Health checks certify only the plane they probe
-- Pattern 6: Batch loops throttle by default
-- Pattern 7: A green success log is not a health signal
-- Pattern 8: A stale failure signal is history, not current state
-- Pattern 9: Terminal phase is sticky across heartbeats
-- Pattern 10: An empty cold-start baseline is conditional, not disabled protection
+Design patterns for the contract clauses in SKILL.md, each with the sanitized war story that produced it. Every story is real; identifiers are generalized (the lesson transfers, the names don't).
 
 ## Pattern 1: Premise-state self-check
 

@@ -1368,7 +1368,7 @@ before this sequence:
 2. **Inspect tracked and untracked state in the linked checkout itself:** run
    `git -C <worktree-path> status --porcelain=v1 --untracked-files=all --ignore-submodules=none`.
    The output must be empty. Do not substitute the primary checkout's status. Before declaring a
-   non-empty status genuinely dirty or reaching for `--force`, classify two verified false-dirty
+   non-empty status genuinely dirty or reaching for `--force`, classify verified false-dirty
    patterns separately from real WIP: (a) pure ` D`/`D ` deletions in an authorized sparse checkout
    where zero modified, untracked, or non-disposable ignored entries exist, and (b) transient SQLite
    `-shm`/`-wal` sidecar files adjacent to a tracked test fixture database when `lsof` reports no
