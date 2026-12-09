@@ -80,7 +80,14 @@ zero-risk but compounds nothing. The surprise this kills: intuition says "this
 is obviously an error form", and a 30-second sweep finds the word carrying
 perfectly real meanings all over the corpus — or the reverse, a "real word"
 whose every single in-corpus occurrence is the mishearing, making the bare
-rule safe where a word-checker would have scared you off it.
+rule safe where a word-checker would have scared you off it. Reactivating a
+previously disabled short or real-word-shaped rule requires **both** `--force`
+(to clear the disabled-row guard) **and** `--check-corpus --corpus <dir>` on
+the same `--add` call: the real-word corpus gate is deliberately not bypassed
+by `--force`, so dropping `--check-corpus` on the retry exits 2. When invoking
+from outside the skill directory, run `uv run --script <skill-dir>/scripts/fix_transcription.py ...`
+(not `uv run --project <skill-dir> python ...`) so `uv` loads the script's
+PEP 723 dependencies such as `rapidfuzz`.
 
 Batch add multiple corrections in one session:
 ```bash

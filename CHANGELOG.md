@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **transcript-fixer** (`daymade-audio` v1.65.31 → v1.65.32) and **agent-message** (`agent-message` v2.1.0 → v2.1.1). Document combining `--force` with `--check-corpus --corpus <dir>` when reactivating disabled short/real-word rules and invoking `fix_transcription.py` with `uv run --script` outside the skill directory in `daymade-audio/transcript-fixer/references/dictionary_identity_and_context.md`; document Antigravity subagent `reply-to` top-level routing (`--reply-to` on send, or top-level parent `--kind notice` + explicit `coord finish` when `peer.py reply` exits 3) in `agent-message/references/protocol-and-discovery.md` and `agent-message/references/local-coordination.md`.
+
 - **transcript-fixer** (`daymade-audio` v1.65.30 → v1.65.31). Document multi-file single-batch `--enqueue-review`, frontmatter-before-anchor line ordering, and post-merge `--reanchor-review --reanchor-to` for temporary linked or sparse worktrees in `daymade-audio/transcript-fixer/references/native_queue_finalization.md`.
 
 - **stepfun-asr** (`daymade-audio` v1.65.29 → v1.65.30). Remove the remaining cross-file derived count (`the three dead ends`) from `daymade-audio/stepfun-asr/scripts/asr_file.py` docstring.
