@@ -41,8 +41,12 @@ knows which one you are in.)
 
 **Warning versus error, because they end differently.** A `valid_phrase` warning
 means *review this by hand*, **not** *it was rejected* — the rule is added and
-`--add` exits 0. `common_word` and `both_common` are **errors**: `--add` exits 1
-and writes nothing, and `--force` is the only way past. `substring_collision`
+`--add` exits 0. Before safety scoring runs, any real-word-shaped FROM (`common_word`,
+`both_common`, `≤2 chars`, `substring_collision`, or jieba-decomposable phrase)
+hits the corpus-probe gate and exits **2** unless `--check-corpus --corpus <dir>`
+is supplied (`--force` does not bypass that gate). Once probed, `common_word` and
+`both_common` are **errors**: `--add` exits 1 and writes nothing unless `--force`
+is also supplied. `substring_collision`
 is *both*, depending on which branch fires — a hit against the curated collision
 map is an error, while the broader dynamic check is only a warning and the rule
 lands. So read the exit status rather than the noise: a loud add may have
@@ -83,11 +87,9 @@ whose every single in-corpus occurrence is the mishearing, making the bare
 rule safe where a word-checker would have scared you off it. Reactivating a
 previously disabled short or real-word-shaped rule requires **both** `--force`
 (to clear the disabled-row guard) **and** `--check-corpus --corpus <dir>` on
-the same `--add` call: the real-word corpus gate is deliberately not bypassed
-by `--force`, so dropping `--check-corpus` on the retry exits 2. When invoking
-from outside the skill directory, run `uv run --script <skill-dir>/scripts/fix_transcription.py ...`
-(not `uv run --project <skill-dir> python ...`) so `uv` loads the script's
-PEP 723 dependencies such as `rapidfuzz`.
+the same `--add` call (see [Re-adding a disabled rule](false_positive_guide.md#re-adding-a-disabled-rule)):
+the real-word corpus gate is deliberately not bypassed by `--force`, so dropping
+`--check-corpus` on the retry exits 2.
 
 Batch add multiple corrections in one session:
 ```bash
@@ -350,14 +352,14 @@ in order:
 | found NOWHERE (dictionary / roster / context rules / **decided** queue rows) AND the evidence names no authority | refuse — the majority-collapse shape verbatim; the message names the exits (`--enqueue-review` `kind:entity`, or name the authority) |
 | evidence names an authority — roster line / 名册 / group `displayName` / 群昵称 / 用户…裁决 / 音证 / 音频 / StepFun / dashboard | pass |
 
-Two rules keep the gate honest. A PENDING review row never counts as a claim:
+Additional invariants keep the gate honest. A PENDING review row never counts as a claim:
 at resolve time it is the question testifying for its own answer, and the
 incident pair would otherwise read "claimed" at its own accept. And `--force`
 buys nothing past the gate — the missing piece is named evidence, not
 confidence. `--add` has no evidence field, so `--note` doubles as its
-authority channel.
+authority channel at the name-convergence check (it is not persisted to `corrections.notes`).
 
-Two sibling `--add` gates shipped with it. An OPEN review source or any appended candidate
+Sibling `--add` gates run alongside it. An OPEN review source or any appended candidate
 containing the literal FROM refuses the add, including a longer phrase containing
 it: the replacement would rewrite an undecided question. Resolve those rows first.
 A different source merely proposing the same TO remains pending and does not block
@@ -388,7 +390,7 @@ artifact classes, not prose. (2026-10-28: first applied end-to-end on a
 - **ASR 变体**: 晓明, 小铭          # optional — only for forms actually misheard
 ```
 
-**Three lines, three different jobs.** `ASR 变体` is the only one that changes
+**Each field line has a distinct job.** `ASR 变体` is the only one that changes
 text: each variant is rewritten to the heading. `别名` and the heading itself are
 *findable but never rewritten* — `--lookup` reports them so "is this string a
 real person" is answerable, while nothing edits them. That distinction is why a
@@ -408,7 +410,7 @@ and nothing is loaded — no warning, no error, exit 0. The entry looks filed an
 is inert. A 34-person cohort written up as a markdown table scored zero on every
 one of them while reading, to a human, like a complete ledger.
 
-Two ways to catch it, both cheap. The run prints what it actually took:
+Cheap verification checks catch silent load failures. The run prints what it actually took:
 `👥 People roster: +N person-name corrections (people.md)` — N should climb by
 roughly the variants you added. And `--lookup <the canonical name>` should
 answer from the roster; a `no trace anywhere` on a name you just filed means the
@@ -418,8 +420,8 @@ for every one of them, and the rules were dead until they were rewritten as
 headings.)
 
 Both example shapes are worth copying. An English given name spoken inside
-Chinese speech produces *two* kinds of variant — a misspelling (`Aida`) and a
-Chinese transliteration (`艾达`) — and a Chinese name produces homophone
+Chinese speech produces misspellings (`Aida`) and
+Chinese transliterations (`艾达`), while a Chinese name produces homophone
 variants (`小铭`). List only the misrecognized name token, not a whole
 honorific-bearing form: the `小铭` rule can correct `小铭老师` while preserving
 the spoken `老师`; a whole-string `小铭老师` roster entry would wrongly replace
@@ -468,15 +470,14 @@ After this, every `--stage 1` run automatically merges roster corrections
 roster fills gaps without overriding hand-tuned entries. See
 `scripts/core/people_roster.py` for the parser.
 
-**Precedence has three layers, and the third one is domain-scoped while the
-roster is global** — the asymmetry is what surprises people:
+**Precedence is asymmetric because the roster is global while disabled-rule suppression is domain-scoped:**
 
 1. A DB rule active in the run's domain wins.
 2. Otherwise the roster supplies the pair.
 3. **Unless** the pair is disabled in the run's domain — then the roster copy is
    suppressed too, and the run prints `🚫 People roster: N variant(s) suppressed`.
 
-Layer 3 is per-domain, so retiring a pair with `--report-false-positive
+That suppression is per-domain, so retiring a pair with `--report-false-positive
 --domain A` does **not** retire it under `--domain B`: the roster is global and
 nothing vetoes it there, so the rule keeps firing in B. That is intended (a
 false positive in one domain is often correct in another), but it means "I

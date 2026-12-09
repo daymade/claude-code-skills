@@ -555,7 +555,7 @@ Claude 宿主显示的 `<cross-session-message from-name="…">` 不走 `inspect
 
 已知当前 Claude Session ID 与入站 coordination ID 时，从该会话的精确宿主事件取件。
 宿主既可能在 wrapper 第二行写入 `[peer-message-id: <id>]`，也可能直接让
-`[peer-coordination: {...}]` 成为第一正文行；两种形状都必须按原始 `content` 保存：
+`[peer-coordination: {...}]` 成为第一正文行；以下形状均须按原始 `content` 保存：
 
 ```bash
 (
