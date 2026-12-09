@@ -7,7 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-- **tunnel-doctor** (`tunnel-doctor` v1.18.14 → v1.18.15). Recognize BusyBox `inet addr:` IPv4 interface addresses and reject malformed CIDR prefixes in `scripts/transfer_path.py` during transfer-path preflight, with regression tests in `tests/test_transfer_path.py`.
+- **daymade-audio** (`daymade-audio` v1.65.25 → v1.65.26). Document the stale-runtime source-reader failure mode in `transcript-fixer/references/shared_evidence.md` (task-scoped profile binding instead of in-place shared-config edits) and add the rehearsal-take adjudication row to `transcript-fixer/references/native_review_packets.md` (alternating noun choices across consecutive takes are human A/B word trials; a broken-clause take may be corrected against two intact parallel takes).
+
+- **tunnel-doctor** (`tunnel-doctor` v1.18.14 → v1.18.15). Recognize BusyBox `inet addr:` IPv4 interface addresses and reject malformed CIDR prefixes in `scripts/transfer_path.py` in transfer-path preflight, with regression tests in `tests/test_transfer_path.py`.
 
 - **debugging-network-issues** (`debugging-network-issues` v1.12.5 → v1.12.6) and **macos-watchdog** (`daymade-macos` v1.36.0 → v1.36.1). Re-establish Wi-Fi listener state for every capture unit after association/channel changes, require target BSSID/frequency evidence before sealing, bind producer and consumer freshness budgets to one measured cadence contract with a real-anomaly control, and permit a conditional empty cold-start panic baseline that fails on the first new or changed report.
 

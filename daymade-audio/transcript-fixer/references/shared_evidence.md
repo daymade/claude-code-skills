@@ -38,6 +38,15 @@ IDs are diagnostics, never native mutation IDs. Reporting a shared-only false
 positive writes an exact-pair decision to the native audit log; a native active
 rule and its explicit reactivation retain precedence.
 
+If a configured `source_reader` argv points at a stale runtime copy that no
+longer ships its module (import-time traceback before any dictionary step),
+bind a task-scoped profile instead of editing the shared configuration in
+place: copy the current profile to the task's output directory, point its
+`source_reader`/`source_publisher` argv at the installed CLI, and run with
+`DAYMADE_AUDIO_CONFIG` directed at that copy. Leave the existing shared
+configuration file unchanged and record the task profile path with the run
+artifacts so later runs reuse the working binding.
+
 The original people-roster parser reads shared ASR variants; local roster entries
 win a conflict. The original context parser reads traps from both the pinned
 shared context and local domain file, retaining local vetoes. Stage 2 receives
