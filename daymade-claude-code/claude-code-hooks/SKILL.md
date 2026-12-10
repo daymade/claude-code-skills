@@ -420,6 +420,10 @@ When the host registers a shared dispatcher, follow
   [turn-scoped transcript and termination checks](references/hook_pitfalls.md#75-antigravity-stop-can-continue-without-setting-continuationactive).
   For porting Claude write or Stop hooks to Codex, follow the
   [Codex `apply_patch` and rollout JSONL checks](references/hook_pitfalls.md#79-porting-a-claude-hook-matcher-and-transcript-parser-verbatim-to-codex-leaves-a-trusted-dead-hook).
+  For two-stage LLM-backed `Stop` judges (fail-open on missing transcripts,
+  Codex system-wrapper filtering, tool-error context, and strict sibling-only
+  standalone adapters), follow
+  [Pitfall 82](references/hook_pitfalls.md#82-llm-backed-stop-judges-loop-on-transcriptless-fallback-keys-and-codex-response_item-system-wrappers).
 - **If the guard needs a release valve, make it a *human* gate, not an env var.**
   A static `GUARD_OK=1` escape hatch is no gate — the model can set the env var
   itself. Use a native macOS dialog (`osascript` — the model can't click);

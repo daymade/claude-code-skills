@@ -3812,3 +3812,66 @@ action, and a nonblocking fault must not be reported as a healthy no-match.
   in full once and retry — do not relaunch the Skill tool in a loop. If this
   recurs across sessions, verify the tracker against the guard source and
   calibrate both channels (Skill-tool launch and Read) before changing it.
+
+## 82. LLM-backed Stop judges loop on transcriptless fallback keys and Codex `response_item` system wrappers
+
+- **Failure:** a cross-host `Stop` judge that delegates ambiguous end-of-turn
+  decisions to a stateless helper model can enter an infinite continuation loop
+  or misfire across independent edge cases:
+  1. **Transcriptless fallback key drift:** when `transcript_path` is missing,
+     unreadable, or exceeds the hook's max-bytes cap, hashing
+     `last_assistant_message` as the per-turn deduplication key lets every
+     remediation turn (which edits the reply and resets Claude Code's
+     `stop_hook_active` via tool calls, see Pitfall #27) produce a brand-new key
+     and re-block indefinitely while judging blind without user intent or tool
+     errors.
+  2. **Codex `response_item` system wrappers:** real Codex rollout JSONL emits
+     `# AGENTS.md instructions`, `<environment_context>`, `<INSTRUCTIONS>`,
+     `<permissions instructions>`, `<collaboration_mode>`,
+     `<subagent_notification>`, and `<turn_aborted>` as `response_item`
+     `message` records with `role: "user"`. Treating every `role: "user"` item
+     as a human turn pollutes the judge prompt and — when a system wrapper lands
+     after `Stop` hook feedback — advances the turn boundary past the hook's own
+     marker, clearing one-bite protection.
+  3. **Post-block noise `USER_INPUT` on Antigravity:** if a periodic reanchor or
+     system-injected `USER_INPUT` arrives after the `Stop` hook's
+     `SYSTEM_MESSAGE` marker, scanning for the marker only after the raw latest
+     `USER_INPUT` clears the transcript-based one-bite guard.
+  4. **Standalone adapter fallback to a mutable checkout:** a host adapter
+     copied into an isolated hook install root (for example
+     `~/.gemini/config/hooks/`) that falls back to a mutable source checkout
+     when its sibling core module is absent silently breaks standalone isolation
+     (see Pitfalls #6 and #72).
+- **Fix:**
+  - Use a two-stage funnel: a local, zero-cost Stage 0 prefilter skips clean
+    completions, pure read-only Q&A, active async tasks, and already-fired
+    turns; only flagged candidates invoke the stateless Stage 1 judge with
+    recent real user messages, tool-error/blocker excerpts (preventing false
+    positives on genuine HTTP 503/403/concurrency blockers), and the final
+    reply, blocking only on explicit high-confidence verdicts and failing open
+    on any error, timeout, or malformed JSON.
+  - **Fail open when no real user turn is observable:** if `transcript_path` is
+    missing, unreadable, oversized, or contains no real human turn, return allow
+    immediately — never derive a per-turn ledger key from `last_assistant_message`.
+  - **Anchor Codex turns on `event_msg` (`user_message`)** and fold `turn_id`
+    into the ledger key; fall back to `response_item/message/user` only when no
+    `event_msg/user_message` exists, and filter all Codex system wrapper
+    prefixes. On Antigravity, scan `SYSTEM_MESSAGE` markers from the latest
+    *real* human `USER_INPUT` boundary rather than the raw last `USER_INPUT`.
+  - **Enforce strict sibling-only core loading** (`Path(__file__).resolve().parent / "<core>.py"`)
+    in standalone adapters with no fallback to a mutable checkout.
+- **Bidirectional calibration:** calibrate the full Stage 0 + Stage 1 pipeline
+  on balanced real historical positives (premature optional-menu punts) and real
+  negatives (hard gates, user-acceptance handoffs, read-only Q&A, proven
+  external tool blockers) before enabling `enforce` mode. Add deterministic
+  regression tests covering: (a) repeated missing-transcript `Stop` calls with
+  changing replies (all allow); (b) a Codex rollout with `# AGENTS.md
+  instructions` before the turn and `<environment_context>` after feedback
+  (blocks once, then allows); (c) a post-block noise `USER_INPUT` after an
+  Antigravity `SYSTEM_MESSAGE` marker (stays blocked-once); and (d) an isolated
+  copy of the standalone adapter without its sibling core (fails open without
+  importing the source repo). For headless native `agy -p` live verification,
+  place any test-only "stop early" instruction inside a scratch file the agent
+  reads rather than in the user prompt (so the clean judge sees natural user
+  authorization) and scope temporary permissions via `--settings` with `-p`
+  immediately preceding the prompt argument.
