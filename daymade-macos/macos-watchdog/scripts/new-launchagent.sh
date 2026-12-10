@@ -10,6 +10,8 @@
 #
 # Idempotent: safe to re-run — if the label is already loaded it is booted out
 # first, so editing the generated plist and re-running converges state.
+# Defaults: RunAtLoad=false, ProcessType=Background, Nice=10, LowPriorityIO=true
+# (for central monitors or deadline-bound jobs, adjust QoS per references/launchd-plist-reference.md).
 set -euo pipefail
 
 usage() { sed -n '2,10p' "$0"; exit 2; }
@@ -88,12 +90,11 @@ for a in ${EXTRA_ARGS[@]+"${EXTRA_ARGS[@]}"}; do
     <string>$a</string>"
 done
 
-runatload_xml=""
-$RUNATLOAD && runatload_xml="  <key>RunAtLoad</key>
-  <true/>
-"
+runatload_val="false"
+$RUNATLOAD && runatload_val="true"
 
-tmp_plist="$(mktemp -t "$LABEL")"
+tmp_base="${TMPDIR:-/tmp}"
+tmp_plist="$(mktemp "${tmp_base%/}/${LABEL}.XXXXXX")"
 cat > "$tmp_plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -107,12 +108,20 @@ $args_xml
   </array>
   <key>StartInterval</key>
   <integer>$INTERVAL</integer>
-$runatload_xml  <key>StandardOutPath</key>
+  <key>RunAtLoad</key>
+  <${runatload_val}/>
+  <key>StandardOutPath</key>
   <string>$LOG_OUT</string>
   <key>StandardErrorPath</key>
   <string>$LOG_ERR</string>
   <key>ThrottleInterval</key>
   <integer>10</integer>
+  <key>ProcessType</key>
+  <string>Background</string>
+  <key>Nice</key>
+  <integer>10</integer>
+  <key>LowPriorityIO</key>
+  <true/>
 </dict>
 </plist>
 EOF

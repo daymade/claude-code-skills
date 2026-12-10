@@ -16,7 +16,7 @@ Label convention: reverse-DNS (`com.example.thermal-watch`). The label is the jo
 ```xml
 <key>Label</key>                <string>com.example.my-watch</string>
 <key>ProgramArguments</key>     <array><string>/bin/bash</string><string>/ABS/path/to/script.sh</string><string>heal</string></array>
-<key>RunAtLoad</key>            <true/>                  <!-- also fire once at bootstrap/login -->
+<key>RunAtLoad</key>            <false/>                 <!-- default: wait for trigger; set true only for KeepAlive daemons or bounded boot-recovery checks -->
 ```
 
 Select a trigger through [the event workflow](event-driven-observers.md).
