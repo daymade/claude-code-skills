@@ -226,6 +226,63 @@ IP-CIDR,100.64.0.0/10,DIRECT
 - `tun-excluded-routes` — NO, never include `100.64.0.0/10` (would hijack routing)
 - `[Rule]` — YES, include `IP-CIDR,100.64.0.0/10,DIRECT` (TUN passthrough)
 
+### Shadowrocket DIRECT Plane vs. Upstream UDP/53 DNS Failure
+
+When Shadowrocket uses system DNS (inheriting DHCP router DNS such as `192.168.0.1`) and the venue router or ISP drops UDP/53, the failure mimics Step 2J TUN DIRECT split-brain almost identically:
+
+- **Before tunnel restart**: cached DIRECT domains still answer while newly queried DIRECT domains (such as a custom API gateway) fail with `SSL_ERROR_SYSCALL`, `ECONNRESET`, or proxy-port `HTTP 503`.
+- **After tunnel restart**: restarting `MacPacketTunnel` clears its DNS cache and immediately breaks **every** DIRECT domain on a brand-new tunnel PID, while `--resolve <host>:443:<real-ip>` via TUN still returns `200` and proxied overseas domains continue working (resolved at the remote exit node).
+
+**Why `dig @<ns>` and `dig -b <lan-ip>` can mislead under TUN**: default `dig` routes UDP/53 into `utun*`, and `dig -b <lan-ip>` only binds the source IP without setting macOS `IP_BOUND_IF`, so off-subnet packets still enter the TUN. In addition, a venue/ISP can drop UDP/53 selectively (for example, router DNS + `223.5.5.5` + `114.114.114.114` time out while `119.29.29.29` UDP/53 and TCP/53 or DoH to `223.5.5.5` still answer).
+
+**Interface-bound physical DNS bisection (macOS)**:
+
+```bash
+python3 - <<'PY'
+import socket, struct, time
+
+if_idx = socket.if_nametoindex("en0")  # replace with active physical interface
+IP_BOUND_IF = 25  # macOS IP_BOUND_IF
+query = (
+    b"\x12\x34\x01\x00\x00\x01\x00\x00\x00\x00\x00\x00"
+    b"\x07example\x03com\x00\x00\x01\x00\x01"
+)
+
+for ns in ["192.168.0.1", "223.5.5.5", "119.29.29.29", "114.114.114.114", "1.1.1.1"]:
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    s.setsockopt(socket.IPPROTO_IP, IP_BOUND_IF, struct.pack("I", if_idx))
+    s.settimeout(2.0)
+    t0 = time.time()
+    try:
+        s.sendto(query, (ns, 53))
+        data, _ = s.recvfrom(512)
+        print(f"en0 UDP/53 -> {ns:15s}: OK ({(time.time()-t0)*1000:.1f}ms)")
+    except Exception as e:
+        print(f"en0 UDP/53 -> {ns:15s}: FAIL {e}")
+    finally:
+        s.close()
+PY
+
+# Cross-check DoH over the physical interface when UDP/53 is selectively dropped:
+curl -sS --noproxy '*' --interface en0 --max-time 4 \
+  "https://223.5.5.5/resolve?name=example.com&type=A"
+```
+
+**Targeted recovery**:
+
+1. Record the original DNS (`networksetup -getdnsservers Wi-Fi`) and confirm no sibling session or watchdog is actively mutating Shadowrocket or Wi-Fi DNS (`ps`, `nesessionmanager` logs).
+2. Set the physical network service DNS to two independent operators verified live on that interface (do not blindly include a resolver whose UDP/53 just timed out on that wire):
+
+```bash
+networksetup -setdnsservers Wi-Fi <verified-dns-1> <verified-dns-2>
+```
+
+3. Run **one** bounded Shadowrocket reconnect under [network_change_recovery.md](network_change_recovery.md) so `MacPacketTunnel` reloads system DNS.
+4. Verify DIRECT domains, proxied overseas endpoints, `dscacheutil -q host -a name <target-host>`, and the actual failing consumer runtime (for example Node `fetch` against the affected API endpoint, not only `curl` to `/`).
+5. After leaving a broken venue network, restore automatic DHCP DNS if desired: `networksetup -setdnsservers Wi-Fi Empty`.
+
+**Watchdog resilience note**: health daemons that hardcode a single UDP/53 real-IP resolver (such as only `223.5.5.5`) or a single bare-IP physical probe will emit false `NO_REALIP` or false network-outage stand-downs during selective UDP/53 drops. Use multiple independent resolvers for real-IP lookup and at least two bare-IP targets for physical-path probing.
+
 ## Clash / ClashX Pro
 
 ### macOS Python urllib: empty environment can still select a proxy
