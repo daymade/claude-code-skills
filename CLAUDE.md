@@ -1280,6 +1280,7 @@ If it fires, fix the issue — do NOT use `--no-verify` to bypass.
 ## Marketplace Configuration
 
 For marketplace metadata changes, use the [repository checker](scripts/ci/check_marketplace.py) and its [regression cases](scripts/ci/test_check_marketplace.py); the executable check sequence is in [CI](.github/workflows/ci.yml).
+For pure-stdlib active skill scripts (without `requires-python` >= 3.10 in `pyproject.toml` or PEP 723 metadata), maintain macOS `/usr/bin/python3` (3.9) compatibility (`from __future__ import annotations`, no runtime `isinstance(..., X | Y)`, no `match`/`case`) verified by [check_python39_stdlib_compat.py](scripts/ci/check_python39_stdlib_compat.py) and [test_check_python39_stdlib_compat.py](scripts/ci/test_check_python39_stdlib_compat.py) in [CI](.github/workflows/ci.yml); pre-existing exceptions live only in `LEGACY_ALLOWLIST` inside that checker (shrink-only).
 
 The marketplace is configured in `.claude-plugin/marketplace.json`:
 - Contains plugin entries: single-skill plugins point `source` directly at the skill directory (no `skills` field); any plugin entry with a non-empty `skills` array is a suite and uses those relative paths for multi-skill routing
