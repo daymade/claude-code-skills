@@ -25,7 +25,7 @@ but omits `ServerAliveInterval` / `ServerAliveCountMax` (defaulting to `0`, disa
 
 ## Step 1: Isolate Mux Freeze vs. Remote Hang (Read-Only)
 
-Run these three probes against the peer's **resolved Tailscale IP** (not only its
+Run these probes against the peer's **resolved Tailscale IP** (not only its
 MagicDNS hostname, because `tailscale ssh` matches `~/.ssh/config` by resolved IP):
 
 ```bash
