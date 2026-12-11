@@ -195,6 +195,15 @@ plutil -p ~/Library/Group\ Containers/group.com.liguangming.Shadowrocket/Network
 lsof -nP -iTCP -a -p $(pgrep -f MacPacketTunnel) | grep ESTABLISHED
 ```
 
+**Post-fix stale TUN sockets on already-running apps**: Adding `tun-excluded-routes`
+or `DIRECT` rules changes routing only for *new* sockets (`route -n get` immediately
+shows the physical interface), while long-lived apps (such as video-conferencing or
+persistent UDP/TCP clients) retain pre-existing sockets bound to the TUN local
+address (`198.18.0.1` — both real public-IP UDP/TCP flows and Fake-IP `198.18.x.x`
+sockets). Audit **both TCP and UDP** via `lsof -nP -i -a -p <pid>`, separate real-IP
+from Fake-IP sockets, restart the client in an idle window, and re-audit; a Fake-IP
+socket that reappears *after* restart identifies an uncovered domain rule.
+
 ### Example tun-excluded-routes (correct)
 
 ```
