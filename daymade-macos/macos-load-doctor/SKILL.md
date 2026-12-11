@@ -251,6 +251,10 @@ precedent for the report you are about to write.
 - **Cross-layer idle leaks**: leaked automated browser media tabs/spaces,
   unmultiplexed SSH `ProxyCommand` relays, and idle local container stacks —
   see [Case 5](references/incident-playbook.md#case-5--idle-background-leaks-across-browser-ssh-transport-and-container-layers).
+- **CoreSpotlight & SpotlightKnowledge sawtooth burn**: `corespotlightd` and
+  `spotlightknowledged.updater` can burn high cumulative CPU in periodic bursts
+  even when `mdutil -a -s` shows `Indexing disabled.` — see
+  [Case 6](references/incident-playbook.md#case-6--corespotlight-and-spotlightknowledge-sawtooth-burn-even-with-mdutil-off).
 
 ## Troubleshooting
 
