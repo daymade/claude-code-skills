@@ -181,6 +181,14 @@ Check:
 - whether dense calendars, timelines, event blocks, labels, tags, or annotation
   lanes overlap one another, obscure adjacent targets, or become inoperable with
   representative worst-case data;
+- whether dense workbench, calendar, or table headers that claim a compact top
+  bar actually stay within their declared row count and vertical chrome budget
+  at desktop viewports (`1440×900`): measure both the distinct rendered
+  `getBoundingClientRect().top` line count across direct toolbar controls and
+  the total header-to-primary-canvas height, because `scrollWidth <=
+  clientWidth` stays green while `flex-wrap` silently expands a claimed compact
+  toolbar into multiple wrapped lines consuming a large fraction of the
+  viewport;
 - whether whitespace is intentional and symmetric rather than a broken grid.
 
 Measure local alignment after the screenshot shows a real mismatch. Compare
