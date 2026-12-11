@@ -383,7 +383,7 @@
       "description": "Apple-platform development and operations suite for macOS window capture, TCC and Keychain dialog diagnosis, Full Disk Access repair, iOS/macOS app development, disk cleanup, launchd watchdogs, symptom-driven macOS troubleshooting, and remote-desktop IME guards.",
       "source": "./daymade-macos",
       "strict": false,
-      "version": "1.36.6",
+      "version": "1.36.7",
       "category": "suite",
       "keywords": [
         "suite",

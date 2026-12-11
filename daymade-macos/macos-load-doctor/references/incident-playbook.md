@@ -187,6 +187,46 @@ foreground task.
    active work, stop verified idle stacks with owner authorization, and bound VM memory
    limits to match real workload needs.
 
+## Case 6 — CoreSpotlight and SpotlightKnowledge sawtooth burn (even with `mdutil` off)
+
+**Symptom:** `corespotlightd` ranks near the top by cumulative CPU time (hundreds of
+CPU-minutes) with periodic multi-core spikes every 15–35 minutes, paired with steady
+`spotlightknowledged.updater` activity, even though `mdutil -a -s` reports
+`Indexing disabled.` on every volume.
+
+**Diagnostic traps to avoid:**
+- **Spotlight Privacy / `mdutil -i off` only governs filesystem `mds`**, not
+  app-pushed `CSSearchableIndex` donations handled by `corespotlightd`. Adding
+  high-churn cache or AI-tool directories to Spotlight Privacy and `tmutil` stops
+  filesystem/backup churn (Layer 1) but will not stop `corespotlightd` by itself.
+- **Do not declare victory on a single quiet 60s `%CPU` sample:** a wedged
+  `corespotlightd` idles near `0%` between 15–35 minute flush bursts. Verify
+  underlying error rates, FD trend, and store size across multiple windows.
+
+**Check four root-cause signals directly (read-only):**
+1. **FD & RSS creep:** `lsof -n -P -p <pid> | wc -l` against
+   `HardResourceLimits.NumberOfFiles` (typically 1024) and RSS growth; monotonic FD
+   growth signals a wedged index segment loop.
+2. **Wedged Class C store (`kMDStoreProperties rc:7`):** run a bounded
+   `log show --last 5m --style compact --predicate 'process == "corespotlightd" OR process == "spotlightknowledged.updater"'`.
+   Recurring `Failed to add field "kMDStoreProperties" ... rc:7` (>16 KB property
+   overflow) or multi-GB bloat under
+   `~/Library/Metadata/CoreSpotlight/NSFileProtectionCompleteUntilFirstUserAuthentication/index.spotlightV3`
+   causes every sync flush to fail and re-trigger `spotlightknowledged.updater`.
+3. **AppKit window/tab donation storms & Spotlight extensions:** inspect top
+   `Enqueue work for <bundle>` and `Linked timestamp chain broken` callers. On modern
+   macOS, `AppKit.WindowTabIndexer` injects window/tab donations from active GUI apps
+   (controlled by `defaults write -g NSEnableWindowTabIndexing -bool false`, read at
+   app launch), while unused Spotlight search rules (`com.apple.Spotlight`
+   `EnabledPreferenceRules`), `com.apple.corespotlightui` receiver states, and
+   `pluginkit` `SpotlightIndexExtension` plugins feed Mail/Contacts/Notes churn.
+4. **SIP boundary on `spotlightknowledged.updater`:** `launchctl disable gui/<uid>/com.apple.spotlightknowledged{.updater,,.importer}`
+   persists cleanly, but SIP blocks `launchctl bootout` in the already-bootstrapped
+   login session. Atomically quarantining a verified wedged Class C `index.spotlightV3`
+   (with a backup/restore script) and restarting `corespotlightd` via `SIGTERM`
+   reduces live CPU immediately; one normal logout/login or reboot finishes converging
+   already-running GUI apps and `spotlightknowledged.updater` without bypassing SIP.
+
 ## Measurement controls
 
 For a confirmed hot preservation or verification script, scope inspection to
