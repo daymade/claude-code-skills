@@ -108,3 +108,19 @@ and re-baseline admits it.
 **War story.** A network watchdog shared a helper that read a TCC-protected app container and recorded a 6-hour TCC-denied cooldown file whenever reads failed, preventing the LaunchAgent from hammering a denied permission. An operator ran `<watchdog> status` from an interactive agent shell that lacked TCC; the shared helper tripped on `Operation not permitted` and wrote the daemon's cooldown file, threatening to blind the TCC-authorized LaunchAgent for 6 hours even though the daemon itself had intact access. Fix: pass `*_READONLY=1` on `status` and inspection paths so non-daemon callers report the probe error without creating or refreshing shared cooldown/backoff state.
 
 **Acceptance.** Run the read-only CLI subcommand against an unreadable protected path while pointing at a scratch state directory and assert that exit output reports the failure while no cooldown, failure-counter, or circuit-breaker state file is created or modified; then run the normal daemon path against the same unreadable fixture and assert the cooldown state file IS written as expected.
+
+## Pattern 12: Bound every child invoked from a persistent `KeepAlive` loop (do not assume GNU `timeout`)
+
+**Pattern.** When a persistent `KeepAlive: true` shell daemon invokes a child script synchronously inside its loop (for example, running a metrics exporter or probe after each tick), always wrap the child with a wall-clock timeout that works under launchd's minimal `PATH` (`/usr/bin:/bin:/usr/sbin:/sbin`). macOS does not ship `/usr/bin/timeout`, and `/opt/homebrew/bin/timeout` is absent from default launchd `PATH`; use `/usr/bin/perl -e 'alarm shift; exec @ARGV' <seconds> <cmd> ...` (exits `142` on `SIGALRM`) or an equivalent built-in watchdog.
+
+**Why.** If a synchronous child hangs (an XPC stall across sleep/wake, a wedged subprocess, or disk/SQLite stall), the parent shell blocks forever while remaining alive, so `launchd` `KeepAlive` never restarts it and every downstream sample stops silently.
+
+**Acceptance.** Point the child hook at a stub that sleeps longer than the configured timeout under `PATH=/usr/bin:/bin:/usr/sbin:/sbin`, run one loop iteration, and assert the child is terminated within the bound (`rc=142`), a warning is logged, and the loop advances cleanly to the next tick.
+
+## Pattern 13: Fail-closed shell gates must use a distinct non-error exit sentinel
+
+**Pattern.** In a shell guard written as `if is_busy; then defer`, returning a child interpreter's raw exit status (`0` = busy, `1` = safe) fails **open** whenever the child fails to execute (`126`/`127`), is killed by a signal (`>128`), or raises an unhandled exception before `try:` (e.g., an import or stale-interpreter error exiting `1`, which collides with "safe"). Wrap all imports inside `try:`, exit with a distinct non-error sentinel (such as `sys.exit(10)`) **only** when the scan explicitly confirms no active work, and map exit codes explicitly in shell (`[ "$rc" -eq 10 ] && return 1; return 0`).
+
+**War story.** A transfer-avoidance guard ran an embedded Python SQLite check before reloading a network tunnel. Because `if check_active; then` treated only exit `0` as busy, a stale `uv`-managed interpreter path or pre-`try` import failure returned non-zero and silently fell through as "safe to reload" while the app was running. Moving imports inside `try:` and requiring an explicit sentinel exit code (`10`) closed the gap.
+
+**Acceptance.** Exercise the guard with an unreadable/corrupt database fixture and with a broken/non-executable interpreter override (`PYTHON_BIN=/nonexistent`); assert both return `0` (defer/busy) while the clean idle fixture returns `1` (safe).
