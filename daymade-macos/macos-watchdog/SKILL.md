@@ -234,7 +234,7 @@ for direct environment execution and its
 ### Authenticated evidence observers
 
 Treat process startup, credential readiness and a fresh successful observation as
-three separate checks. `KeepAlive` can relaunch a process; it cannot reconstruct a
+separate checks. `KeepAlive` can relaunch a process; it cannot reconstruct a
 password/token that existed only in its old memory. A live PID or recent error
 log does not establish renewed access to the target.
 

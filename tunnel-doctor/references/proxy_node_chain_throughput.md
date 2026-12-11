@@ -80,7 +80,7 @@ entry lines. Switching lines preserves the egress identity the user selected;
 switching to another product's node changes the exit IP, which is a topology
 change, not a throughput experiment.
 
-After each switch, confirm two things independently: the tool's active-node
+After each switch, confirm independently: the tool's active-node
 readout (the switch took effect) and the egress IP through the tunnel (identity
 was preserved). An unchanged egress IP alone proves nothing — a failed switch
 reads identically; the changed measurement is the other half of the proof.
