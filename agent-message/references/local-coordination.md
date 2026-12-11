@@ -342,6 +342,11 @@ python3 "$PEER_SKILL_ROOT/scripts/peer.py" coord receive received.txt
 ```
 
 `coord receive` 默认输出 JSON，传入 `--json` 时退出 `2`。
+
+帧格式实测（2026-12-11）：保存的信封若含完整 cross-session-message 文本（`[peer-message-id]` 行 +
+coordination 行 + 正文）会报 `unknown coordination envelope framing`；`coord receive` 接受的帧是仅含
+`[peer-coordination: {...}]` 那一行的文件。`conflicts with prepared record` 表示该 id 已有接收记录，
+不阻断对实际问题的回答——reply 在 accepted 时自动结清协调行，原 request 过期则按 SKILL 的 notice 路径补发。
 也可从 stdin 读取（`coord receive -`）。`action_needed` 原子领取该记录一次，随后只
 处理它仍有效的问题；`already_processing` 不重复执行，也不声称上次动作已成功。
 `ignore_expired/ignore_superseded/ignore_closed` 安静收下，不回 ACK、不申请新窗口。
