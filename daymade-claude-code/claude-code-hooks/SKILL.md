@@ -424,6 +424,10 @@ When the host registers a shared dispatcher, follow
   Codex system-wrapper filtering, tool-error context, and strict sibling-only
   standalone adapters), follow
   [Pitfall 82](references/hook_pitfalls.md#82-llm-backed-stop-judges-loop-on-transcriptless-fallback-keys-and-codex-response_item-system-wrappers).
+  For hardening those judges against rationalization capture, hot-path ReDoS or
+  outbound secret leaks, zero-risk negation traps, and silent standalone-copy
+  or route drift, follow
+  [Pitfall 83](references/hook_pitfalls.md#83-llm-backed-stop-judges-suffer-rationalization-capture-hot-path-redos-secret-leaks-and-silent-copy-or-route-drift).
 - **If the guard needs a release valve, make it a *human* gate, not an env var.**
   A static `GUARD_OK=1` escape hatch is no gate — the model can set the env var
   itself. Use a native macOS dialog (`osascript` — the model can't click);
