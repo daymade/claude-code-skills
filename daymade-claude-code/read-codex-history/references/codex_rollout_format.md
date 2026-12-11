@@ -98,6 +98,34 @@ The parent file may contain later records; the reader excludes all bytes after t
 
 Verified format authority: Codex [`rust-v0.160.0` rollout lineage](https://github.com/openai/codex/blob/rust-v0.160.0/codex-rs/thread-store/src/local/rollout_lineage.rs), [current rollout selection](https://github.com/openai/codex/blob/rust-v0.160.0/codex-rs/thread-store/src/local/thread_rollout_resolver.rs), and [stored ordinal state](https://github.com/openai/codex/blob/rust-v0.160.0/codex-rs/rollout/src/ordinal.rs).
 
+### Paginated-lineage resume refusal (`code -32600`)
+
+When `codex resume <id>` exits back to the shell within a couple of seconds on a
+forked `history_mode: "paginated"` session, Codex CLI can fail TUI bootstrap
+with:
+
+```text
+thread/resume failed during TUI bootstrap: thread/resume failed: invalid paginated history lineage for <parent-id>: missing source rollout (code -32600)
+```
+
+Key diagnostic traps when investigating this failure:
+
+- **`missing source rollout` does not prove the parent file is missing on disk.**
+  Both child and parent JSONL rollouts can exist on disk with valid JSON and
+  resolve as `identity_verified: true` via `find_codex_session.py`, yet Codex
+  still refuses `thread/resume` when an `account_scoped: true` paginated child
+  points via `history_base.thread_id` to a parent whose `creator_account_id` or
+  `account_scoped` metadata differs from the child/current account scope.
+- **`logs_*.sqlite` can record zero rows for the failed process.** Do not infer
+  launch health from empty `logs_*.sqlite` queries or healthy `state_*.sqlite`
+  rows alone; inspect `session_meta` (`history_mode`, `history_base`,
+  `account_scoped`, `creator_account_id`) and capture the actual bootstrap
+  stderr.
+- **Keep the session store untouched and hand off via reader.** Because the
+  on-disk JSONL files remain intact, read the verified logical history with
+  `read_codex_session.py` and hand continuation to `continue-codex-work` in a
+  fresh session rather than retrying `codex resume` or mutating `~/.codex/sessions`.
+
 This recovery is compaction-aware. It reads raw pre-compaction records still present inside each exact snapshot and ingests every surviving `message` / `replacement_history`; it cannot recreate content absent from both sources or turn an image-only marker back into the original attachment. The briefing renders only the latest compacted context for the selected session and the latest one from each ancestor; when the selected child contains only a continuation cue, inherited latest context auto-expands because otherwise the hidden task can still sit beyond the default character cutoff. Selected and inherited raw history render every retained user and assistant text turn in record order. Neither role is count-capped because the original objective, a correction, or the only proven successful asset can occur in the middle; default mode clips each long turn and `--full` removes character clipping without changing turn selection. Inherited tool/file caps remain deliberate.
 
 ### Legacy embedded fork snapshot (no `history_base`)

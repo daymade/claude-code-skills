@@ -85,9 +85,85 @@ time and inspect the coverage of the intended pre-interruption archive. On macOS
 `sysctl -n kern.boottime` gives the current boot time for a reboot comparison.
 The observer can advance `latest.json` as soon as it saves a changed inventory
 after startup. Use the selected timestamped archive as an explicit `--snapshot`
-through preview, restore and verification. When the archive is missing or
+through preview, restore and verification. When the latest archive predates a
+crash or forced reboot by hours, inspect `watcher/cycles.jsonl` before assuming
+coverage stopped at the archive timestamp: consecutive `state: "unchanged"`
+rounds with `error: null` and `window_capture: "unavailable"` indicate that
+AppleScript/window capture timed out during a GUI freeze while CLI process
+inventory kept confirming the saved session set stayed unchanged through
+`last_successful_observation_at`. When the archive is missing or
 incomplete, follow [candidate selection](session_liveness.md#select-recovery-candidates-by-a-time-window)
 before filling gaps with verified IDs.
+
+### Backtrack exited tabs across snapshots
+
+When a user exits an interactive CLI (such as `agy` or `claude`) to free memory
+while keeping its named Ghostty tab open as an empty shell, the latest snapshot
+still preserves the tab's `index`, `title_override`, `cwd`, `terminal_id`, and
+`tty` under `windows` with `session: null` (`unmapped_tab_ttys`).
+
+Because Ghostty preserves a terminal surface's `terminal_id` (and `tty`) across
+a foreground TUI exit back to the shell within the same boot cycle, trace each
+empty tab backwards through earlier `snapshots/snapshot-*.json` archives by
+exact `terminal_id` (corroborated by matching `tty`, never by `tty` or title
+alone across reboots) to recover its pre-exit `tool`, `sid`, `cwd`, and
+`restore_command`. Enrich unnamed tabs through the owning read-only history
+reader (`read-claude-code-history` for `agy`/`claude`, `read-codex-history` for
+`codex`).
+
+When the user chooses to reopen those exited sessions alongside the live set in
+the original tab order and custom titles, build a **new** recovery manifest
+(never modifying `latest.json` or historical archives) by merging the traced
+session records into `sessions`, populating `term["session"]` on the matching
+tabs, and retaining `window_tab_mapping: "known"`, `windows.captured: true`,
+and each tab's `title_override`. Verify every `cwd` exists and every `sid` is
+unique, then preview with `restore --snapshot <new-manifest.json> --all --new-window --dry-run`
+before opening.
+
+### Identify an accidentally closed tab
+
+When the user asks which tab was just closed in a live window and what Session
+ID it held, do **not** diff live Ghostty state only against `latest.json`. If a
+scheduled watcher round fired between the accidental close and the user's
+question, `latest.json` already reflects the post-close state and `latest.json -> live`
+reports zero removals.
+
+1. Inspect recent `watcher/cycles.jsonl` timestamps alongside the last several
+   chronological `snapshots/snapshot-auto-*.json` archives.
+2. Diff `terminal_id` sets scoped by `window.id` across **both**
+   `latest.json -> live` (`capture_window_structure` + `join_windows_to_sessions`)
+   **and** consecutive recent snapshot transitions (`prev_snapshot -> next_snapshot`).
+3. Report the closed tab's `window.id`, prior `index` and neighboring tabs,
+   `title_override`/`title`, `tool`, `sid`, `cwd`, and verbatim resume command
+   (resolving conversation title from the owning read-only history reader when
+   the tab had no custom title). Keep the lookup read-only until the user asks
+   to reopen it.
+
+### Diagnose empty-shell tabs after new-window restore
+
+When `restore --new-window` confirms tab creation (`tab_id`, `tty`) but
+`auto-check` or `check --strict` reports `NOT OBSERVED` for one or more IDs,
+inspect `ps -t <tty>` and re-read `capture_window_structure(running_only=True)`
+before retrying:
+
+1. **Tab absent from the recovery window** (especially if observed present in
+   an earlier check): treat as a possible user closure under
+   [wanted-set reconciliation](#reconcile-the-current-wanted-set) and do not
+   reopen automatically.
+2. **Tab still open at an idle shell** (e.g., bare `-/bin/zsh`) with no live
+   copy of that `sid` elsewhere: for an authorized in-place retry without
+   stealing focus, switching tabs, or touching the clipboard, bind the exact
+   live `(terminal_id, tty, pid)` and send the recorded resume command with
+   `ghostty_windows.send_terminal_command(..., submit_presses=1, expected_tty=..., expected_pid=...)`,
+   then reconcile against `expected_ttys`.
+3. **Deterministic immediate exit back to the shell**: if the relaunched CLI
+   starts and exits again within seconds, stop retrying and capture its actual
+   bootstrap stderr in a short bounded PTY probe rather than relying only on
+   provider log databases. For Codex, a `paginated` fork lineage refusal
+   (`invalid paginated history lineage ... missing source rollout (code -32600)`)
+   aborts TUI bootstrap while writing zero rows to `logs_*.sqlite`; keep
+   `~/.codex/sessions` untouched and route continuation through
+   `read-codex-history` / `continue-codex-work`.
 
 ### Restore into one new window
 
