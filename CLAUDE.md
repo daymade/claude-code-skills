@@ -229,7 +229,7 @@ For content-encoding-dependent HTTP failures, use its
 [same-byte compression comparison](debugging-network-issues/references/compressed-request-comparison.md).
 For macOS system proxy exceptions, start with the
 [read-only settings comparison](tunnel-doctor/references/proxy_conflict_reference.md#check-a-macos-proxy-exception-without-changing-settings).
-Shadowrocket module activation and saved rule order follow the
+Shadowrocket module activation, saved rule order, upstream UDP/53 look-alike bisection, native bare-IP DoH (`dns-direct-system = false`), and `rule.db` `general` bplist UID-aliasing caveats follow the
 [proxy-conflict procedure](tunnel-doctor/references/proxy_conflict_reference.md).
 Before a disruptive VPN change, read [network-change recovery](tunnel-doctor/references/network_change_recovery.md).
 For Shadowrocket rapid toggle loops or Network Extension startup assertions, read its
