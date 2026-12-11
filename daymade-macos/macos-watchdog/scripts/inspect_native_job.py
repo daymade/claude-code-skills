@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Read back one current GUI launchd job without exposing configuration values."""
 
+from __future__ import annotations
+
 import argparse
 import json
 import math

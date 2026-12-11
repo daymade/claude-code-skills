@@ -100,3 +100,11 @@ boot-session mismatch control and an unreadable-directory control. Each must
 fail before the guarded interface operation. Later runs continue to fail for as
 long as the new report remains outside the baseline; only an explicit review
 and re-baseline admits it.
+
+## Pattern 11: Read-only CLI checks must never mutate shared privileged daemon state
+
+**Pattern.** When a script serves both a privileged `launchd` daemon and an interactive CLI inspection subcommand (`status`, `check`, `doctor`), running the inspection path from an unprivileged or non-TCC shell must **never** write or advance persistent circuit-breaker, failure-counter, or TCC-cooldown state files owned by the daemon. Pass an explicit read-only guard (such as `*_READONLY=1` or `--readonly`) from inspection subcommands into every shared helper so permission-denied reads report failure cleanly without mutating daemon state.
+
+**War story.** A network watchdog shared a helper that read a TCC-protected app container and recorded a 6-hour TCC-denied cooldown file whenever reads failed, preventing the LaunchAgent from hammering a denied permission. An operator ran `<watchdog> status` from an interactive agent shell that lacked TCC; the shared helper tripped on `Operation not permitted` and wrote the daemon's cooldown file, threatening to blind the TCC-authorized LaunchAgent for 6 hours even though the daemon itself had intact access. Fix: pass `*_READONLY=1` on `status` and inspection paths so non-daemon callers report the probe error without creating or refreshing shared cooldown/backoff state.
+
+**Acceptance.** Run the read-only CLI subcommand against an unreadable protected path while pointing at a scratch state directory and assert that exit output reports the failure while no cooldown, failure-counter, or circuit-breaker state file is created or modified; then run the normal daemon path against the same unreadable fixture and assert the cooldown state file IS written as expected.

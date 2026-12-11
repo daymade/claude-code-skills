@@ -235,7 +235,9 @@ When Shadowrocket uses system DNS (inheriting DHCP router DNS such as `192.168.0
 - **Before tunnel restart**: cached DIRECT domains still answer while newly queried DIRECT domains (such as a custom API gateway) fail with `SSL_ERROR_SYSCALL`, `ECONNRESET`, or proxy-port `HTTP 503`.
 - **After tunnel restart**: restarting `MacPacketTunnel` clears its DNS cache and immediately breaks **every** DIRECT domain on a brand-new tunnel PID, while `--resolve <host>:443:<real-ip>` via TUN still returns `200` and proxied overseas domains continue working (resolved at the remote exit node).
 
-**Why `dig @<ns>` and `dig -b <lan-ip>` can mislead under TUN**: default `dig` routes UDP/53 into `utun*`, and `dig -b <lan-ip>` only binds the source IP without setting macOS `IP_BOUND_IF`, so off-subnet packets still enter the TUN. In addition, a venue/ISP can drop UDP/53 selectively (for example, router DNS + `223.5.5.5` + `114.114.114.114` time out while `119.29.29.29` UDP/53 and TCP/53 or DoH to `223.5.5.5` still answer).
+**Why `dig @<ns>` and `dig -b <lan-ip>` can mislead in BOTH directions under TUN**: default `dig` routes UDP/53 into `utun*`, and `dig -b <lan-ip>` only binds the source IP without setting macOS `IP_BOUND_IF`, so off-subnet packets still enter the TUN. That breaks diagnostics in both directions: a domestic resolver can **falsely time out** when pushed into a broken TUN even though physical `en0` UDP/53 works, while an overseas resolver such as `1.1.1.1` can **falsely succeed** (at high RTT, ~1 s) over the overseas proxy tunnel even when `en0` drops 100% of UDP/53 to that IP. In addition, a venue/ISP can drop UDP/53 selectively (for example, router DNS + `223.5.5.5` + `114.114.114.114` time out while `119.29.29.29` UDP/53 and DoH to `223.5.5.5` still answer) and physical-interface TCP/53 can diverge from UDP/53, so TCP/53 success does not establish UDP/53 health.
+
+> **Diagnostic hygiene during DNS outages**: avoid bare `arp -a`, which attempts reverse PTR DNS lookups for every neighbor and can stall for ~20 minutes when UDP/53 is dead; always pass `-n` (`arp -an`).
 
 **Interface-bound physical DNS bisection (macOS)**:
 
