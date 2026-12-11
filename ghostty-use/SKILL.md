@@ -64,6 +64,8 @@ Record the original terminal owner separately from the destination layout.
 | "Which UU terminal sessions are open?" / "在 Ghostty 看 UU 会话" | [Read the live roster and attach](references/restore_mechanics.md#attach-live-terminal-sessions) when opening tabs is requested |
 | "Save the UU sessions before it quits" / "把 UU 会话搬到当前窗口的普通标签" | `snapshot-uu`, then [plan and verify the move](references/restore_mechanics.md#move-uu-sessions-to-ordinary-ghostty-tabs) |
 | "I can't find the restored sessions" / "我看不到这些会话" | [Locate the existing Ghostty tabs](references/restore_mechanics.md#locate-already-open-recovered-tabs) and identify their windows before considering another restore |
+| Empty shell tabs kept open after exiting a TUI ("退出后留下的空 Tab 找回原 Session ID") | [Backtrack exited tabs across snapshots](references/restore_mechanics.md#backtrack-exited-tabs-across-snapshots) via `terminal_id` + `tty` |
+| Accidentally closed a tab in a live window ("刚才误关了一个 Tab 是什么") | [Diff adjacent snapshots and live tabs](references/restore_mechanics.md#identify-an-accidentally-closed-tab) by `terminal_id`, not only `latest.json` |
 | "Was anything lost?" / suspicion after restore | `check`; when coverage is partial, follow [candidate selection](references/session_liveness.md#select-recovery-candidates-by-a-time-window) before claiming the set is complete |
 | Snapshot looks too large, or "which sessions were active after <time>?" | Follow [time-window selection](references/session_liveness.md#select-recovery-candidates-by-a-time-window) before choosing a restore set |
 | One specific session to bring back | `restore --only <id-prefix>` |
@@ -291,6 +293,7 @@ user-local data outside the skill bundle; no default mapping ships.
 | Symptom | Cause / fix |
 |---|---|
 | `restore` reports `NOT OBSERVED` | reconcile the current wanted set first; retry only still-wanted IDs, excluding intentional closures |
+| `restore --new-window` leaves a created tab at an empty shell (`NOT OBSERVED`) | [Diagnose empty-shell tabs](references/restore_mechanics.md#diagnose-empty-shell-tabs-after-new-window-restore): inspect `ps -t <tty>`, use bound native in-place retry when the shell is idle, and capture bootstrap stderr instead of looping on deterministic resume errors |
 | Recovered sessions are hard to find in Ghostty | [Locate their current windows and tabs](references/restore_mechanics.md#locate-already-open-recovered-tabs) |
 | `no-artifact` on a Codex session | the verified indexed session has no usable rollout; resume remains best-effort |
 | `unknown` Codex liveness | reader/index unavailable or identity ambiguous; resolve the dependency/store instead of choosing the first filename match |
