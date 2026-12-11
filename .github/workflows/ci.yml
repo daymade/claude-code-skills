@@ -61,6 +61,13 @@ jobs:
       - name: Shell scripts parse
         run: scripts/ci/check_shell_syntax.sh
 
+      # Pure-stdlib skill scripts are often invoked directly via macOS system
+      # /usr/bin/python3 (3.9), so block new unguarded Python 3.10+ syntax.
+      - name: Python 3.9 stdlib compatibility for skill scripts
+        run: |
+          python3 -m unittest discover -s scripts/ci -p test_check_python39_stdlib_compat.py -v
+          python3 scripts/ci/check_python39_stdlib_compat.py
+
       - name: Repository PII dispatch preserves publication budget
         run: python3 -m unittest discover -s scripts/ci -p test_pii_hook_dispatch.py -v
 
