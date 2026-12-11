@@ -26,7 +26,7 @@ Design patterns for the contract clauses in SKILL.md, each with the sanitized wa
 
 **War story.** A proxy-repair watchdog's ladder ended with `notify "all failed, needs human"` and **did not reset its dead counter**. Next cycle the counter still exceeded the patient threshold → full ladder again → notify again. On an unfixable network (real-IP reachable, domain path hijacked — a captive portal the watchdog cannot fix), this re-ran the entire ladder plus a chat notification every 5 minutes forever, each round re-launching the proxy app to the foreground. The user's report: "it keeps opening the app; I quit it and it comes back." `ThrottleInterval` cannot fix this — the job exits 0 every time; the spam is application-level, so the silence must be too.
 
-**Implementation.** `scripts/watchdog-cooldown.sh` — source and wire three call sites: gate at entry (`paused_any`), record on ladder exhaustion (`record_exhausted`), clear on real heal (`clear_exhausted`). Manual `pause`/`resume` subcommands included as the human override.
+**Implementation.** `scripts/watchdog-cooldown.sh` — source and wire these call sites: gate at entry (`paused_any`), record on ladder exhaustion (`record_exhausted`), clear on real heal (`clear_exhausted`). Manual `pause`/`resume` subcommands included as the human override.
 
 ## Pattern 4: Never resurrect a user-quit app
 
@@ -93,7 +93,7 @@ means "no reports existed at this reviewed start," not "ignore future panic
 reports." Keep boot/session identity and other guards independent; establishing
 a cold-start baseline never bypasses them.
 
-**Acceptance.** Use four inputs: an empty current inventory with an empty
+**Acceptance.** Use these inputs: an empty current inventory with an empty
 baseline passes; the first newly appearing matching report fails; a changed
 known report fails; and a known unchanged report passes. Add a separate
 boot-session mismatch control and an unreadable-directory control. Each must
