@@ -100,6 +100,7 @@ Determine which scenario applies:
 - **Tailscale IPv4 SSH times out, or an alternate peer address triggers host-key verification** → Read [same-peer IPv4/IPv6 SSH recovery](references/tailscale_address_family_ssh.md) before declaring the host offline or changing trust/network state.
 - **Remote dev server auth redirects to `localhost` → browser can't follow** → SSH tunnel needed (Step 2D)
 - **A `launchd` `KeepAlive` SSH local-forward agent exits 0 immediately and respawns in a tight throttle loop while manual SSH works** → `ControlMaster` handoff conflict (Step 2D-1)
+- **Multiple `tailscale ssh` / `ssh` commands (even `echo ALIVE`) stall together for 4–5 min during Tailscale path flapping while `-o ControlMaster=no` succeeds immediately** → Shared `ControlMaster` head-of-line freeze & graceful `ssh -O stop` rotation ([references/controlmaster_path_flap_freeze.md](references/controlmaster_path_flap_freeze.md))
 - **`make status` / scripts curl to localhost fail with proxy** → localhost proxy interception (Step 2E)
 - **`git push/pull` fails with `FATAL: failed to begin relaying via HTTP`** → SSH double tunnel (Step 2F)
 - **`docker build` `RUN apk/apt` fails with `Connection refused` instantly** → OrbStack transparent proxy + TUN conflict (Step 2G-1, fix: `--network host`)
@@ -1548,3 +1549,4 @@ Before starting remote development, verify:
 - [references/node-liveness-verification.md](references/node-liveness-verification.md) — data-plane url-test as the only liveness verdict; verifying any node's recovery without touching the user's active channel (mihomo delay API, control-group calibration, measured pitfalls)
 - [references/proxy_conflict_reference.md](references/proxy_conflict_reference.md) — Per-tool configuration (Shadowrocket, Clash, Surge), NO_PROXY syntax, SSH ProxyCommand, and conflict architecture
 - [references/windows_host_tun_wsl_cascade.md](references/windows_host_tun_wsl_cascade.md) — Windows host TUN outage cascading into WSL and its Tailscale: event-log timeline forensics, WSL→Windows interop pitfalls, dual-tailscaled disambiguation, prevention
+- [references/controlmaster_path_flap_freeze.md](references/controlmaster_path_flap_freeze.md) — shared OpenSSH `ControlMaster` head-of-line freeze under Tailscale path flapping, resolved-IP `ssh -G` matching, bounded keepalives, and non-disruptive `ssh -O stop` master rotation
