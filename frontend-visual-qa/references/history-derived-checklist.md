@@ -237,7 +237,16 @@ same failure class have been examined; do not expand into unrelated workflows.
    identifiers and self-defense about what the page is or is not doing. Inspect
    all groups, including ones the script did not flag. These are review
    candidates, not a forbidden-word list: assess their function in the actor's
-   task.
+   task. Also inspect two high-frequency failure classes that mechanical layout
+   checks (`0 console errors`, `0 broken images`, `scrollWidth <= clientWidth`)
+   silently pass: (a) **badge/pill confetti and cross-pane verbatim echo** —
+   dozens of non-actionable status pills crowding the canvas or the same quote/
+   paragraph duplicated verbatim across list, main canvas, and inspector panes;
+   and (b) **multi-page deliverable suite drift** — sibling HTML pages shipped
+   as one pack diverging in background surface, typography scale, border/card
+   weight, header rhythm, or `390×844` mobile overflow when audited only in
+   isolation. Treat both as information-hierarchy and visual-consistency defects,
+   not taste.
 4. For each ancillary group, ask the falsifiable counterfactual: **what specific
    mistake would this actor make if it were absent here?** Check whether another
    visible encoding already supplies that information. “It explains the section”,
