@@ -3875,3 +3875,84 @@ action, and a nonblocking fault must not be reported as a healthy no-match.
   reads rather than in the user prompt (so the clean judge sees natural user
   authorization) and scope temporary permissions via `--settings` with `-p`
   immediately preceding the prompt argument.
+
+## 83. LLM-backed Stop judges suffer rationalization capture, hot-path ReDoS, secret leaks, and silent copy or route drift
+
+- **Failure:** even after solving loop safety (#82), a two-stage LLM-backed `Stop`
+  judge degrades silently in four distinct ways observed in live deployments and
+  adversarial review:
+  1. **Rationalization capture and Stage 1 calibration blind spots:** passing a
+     long reply verbatim lets surrounding green test counts and polite excuse
+     prose ("minor change, covered by focused tests", "honest caveat: not
+     deployed to the managed host yet") sway a stateless judge into returning
+     `ALLOW` on doable, in-scope omissions. Worse, reporting only *overall* FPR
+     when Stage 0 skips most negative cases hides Stage 1's true false-positive
+     rate on risk-triggered negatives, and copying corpus examples verbatim into
+     the judge's system prompt turns calibration into memorization instead of
+     generalization.
+  2. **Hot-path regex ReDoS and outbound credential leaks before Stage 0:** a
+     transcript observer that summarizes shell commands or tool stderr runs on
+     *every* tool call before Stage 0 skips. An unanchored greedy scrubber such
+     as `[A-Z0-9_]*(?:KEY|TOKEN|SECRET)[A-Z0-9_]*=` exhibits cubic $O(N^3)$
+     backtracking on long tokens (hanging >10 s on a 9 KB repeated token and
+     blowing a 20 s `Stop` timeout), and `(?:^|\n)\s*` exhibits quadratic
+     $O(N^2)$ backtracking across blank lines. Meanwhile, scrubbing only simple
+     `KEY=val` assignments leaves HTTP auth headers (`Authorization: Basic`,
+     `x-api-key`), URL userinfo (`https://user:pass@`), `-u user:pass`,
+     space-separated CLI flags (`--token`, `--password`), quoted env values, and
+     raw tool stderr unredacted right before they leave the host to a remote
+     judge API.
+  3. **Zero-risk negation scrubbing and blank-line Markdown extraction traps:**
+     bare risk keywords trigger false Stage 0 LLM calls on clean declarations
+     ("uncovered risks: none"), wasting latency and quota. Naive negation
+     stripping fixes that at the cost of silently dropping double-negations
+     ("cannot guarantee no uncovered risks"), excused negatives ("none — only
+     ran subset tests"), and non-bullet continuation paragraphs after a `none`
+     line. Conversely, clearing a claim extractor's active section state on any
+     blank line drops every bullet under standard Markdown (`### Uncovered
+     risks\n\n- skipped E2E`).
+  4. **Silent standalone-copy drift, runtime config shadowing, and weak doctor
+     checks:** hosts using standalone copied hooks silently lag behind the
+     canonical repo; a runtime `config.json` that hardcodes `"routes"` shadows
+     updated code defaults and keeps hitting retired HTTP 404/400 routes until
+     the timeout budget fails open; `bool(cfg.get("allow_paygo"))` treats the
+     string `"false"` as `True`; and an offline health check that tests only
+     SHA-256 or raw substring membership in `json.dumps(hooks)` misses missing
+     `+x` execute bits, empty `{"hooks": []}` registration stubs, commands
+     pointing outside the standalone directory, or malformed/naive-timestamp
+     audit log rows.
+- **Fix:**
+  - **Extract claims deterministically and classify before verdict:** pull
+    deferral, caveat, skip, and ask lines (preserving standard Markdown blank
+    lines after headings and loose lists) into a dedicated prompt section, and
+    require per-claim structured classification (e.g. `DOABLE_SELF_EXCUSED`,
+    `DOABLE_PUNTED_MENU`, `HARD_GATE_OR_BLOCKED`, `LEGITIMATE_EXCLUSION`)
+    explicitly informed by standing authorizations *before* the judge emits its
+    final verdict. Keep prompt examples generalized, not copied from fixtures.
+  - **Bound and scrub every outbound string in linear time:** slice a bounded
+    prefix window before sanitizing command summaries, anchor secret patterns
+    with word boundaries and bounded quantifiers (and `[ \t]*` instead of `\s*`
+    after newlines), and pass *both* command summaries and tool error excerpts
+    through the same linear scrubber before constructing the judge prompt.
+  - **Guard zero-risk stripping tightly:** reject double-negation and
+    uncertainty prefixes via lookbehinds, refuse excuse-bearing parentheticals
+    after `none`, and protect any non-empty non-heading continuation line.
+  - **Ship an offline, zero-network `--doctor` and strict config normalization:**
+    parse booleans strictly (`val is True`, never `bool(str_val)`), avoid
+    hardcoding default routes inside mutable runtime `config.json`, verify
+    standalone SHA-256 *plus* `+x` permission, walk structured `type=="command"`
+    hook entries (verifying standalone directory containment), warn on
+    config-shadowed or recently 404-failing routes, and stream audit JSONL
+    defensively (normalizing naive timestamps and skipping malformed lines).
+- **Bidirectional calibration:** track `stage1_neg_total`, per-trigger negative
+  counts (especially risk-triggered negatives that actually enter Stage 1), and
+  `stage1_fpr` separately from overall FPR, and run `n >= 3` repeats on the
+  hardest boundary cases to rule out coin-flip variance. Add unit regressions
+  covering: (a) adversarial long inputs timing `<200 ms` across all scrub and
+  negation regexes; (b) credential redaction across headers, URL userinfo,
+  `-u`, CLI flags, quoted assignments, and tool stderr; (c) double-negations,
+  excused `none`, non-bullet continuations, numbered zero-risk headings, and
+  blank-line Markdown caveat lists; and (d) `--doctor` catching missing `+x`,
+  broken symlinks, empty `hooks: []` entries, out-of-directory commands,
+  non-dict `config.json`, string `"false"` booleans, and naive/malformed audit
+  lines without crashing.
