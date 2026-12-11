@@ -371,6 +371,14 @@ fits the topic.
 
 ### Batch pending adjudication — queue-level clip cross-check
 
+When the batch unit's source audio channel is blocked — for example the minute's
+audio-download permission is not granted and both `user` and `bot` identities return
+permission-denied (Feishu code 2091005) — the batch check cannot run: every pending row
+keeps its recorded text-evidence status, do not require the user to change download
+permissions, record the channel blockage in the run's `asr_note`, and replay the batch
+through this section when the channel restores. Channel state is per-minute permission;
+one granted minute does not predict the next.
+
 When the original stays on an already authorized remote machine, use the
 [source clip adapter](source_clips.md) with the same two-window command below.
 It binds the full source hash, source-host identity and clock, avoiding a whole
