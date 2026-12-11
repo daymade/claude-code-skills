@@ -20,14 +20,14 @@ description: >-
 
 | 动词 | 典型命令（`$P = "$PEER_SKILL_ROOT/scripts/peer.py"`） | 核心语义 |
 |---|---|---|
-| `list` | `python3 "$P" list [--provider all\|claude\|codex\|antigravity\|dsh] [--cwd <dir>] [--json]` | 列出候选地址（默认仅预览 Codex 标题，全文导出用 `--full-titles --output`）；`--cwd` 会排除跨目录写者，归属调查须记录过滤条件 |
-| `send` | `python3 "$P" send <target> [file\|-\|--message TEXT] [--kind notice\|request\|state] [--topic <t>] [--expires-in <sec>] [--wait-reply <sec>] [--json]` | 自动去重并按目标状态选路；多行/含引号正文优先写 UTF-8 文件或传 `-` 走 stdin，绝不把任意文本插值进 shell |
-| `reply` | `python3 "$P" reply <msg-id-or-8hex> [file\|-\|--message TEXT] [--wait-reply <sec>] [--json]` | 自动反查原发送方、`topic` 与 `thread_id`，发 `kind=reply` 并在 `accepted` 时自动结清原入站协调行。原 request 已过期或关闭时仍退出 `0`，用 `--json` 检查 `status=suppressed_closed_reply` 和 `transport_status=not_sent`。仍需告知对方会改变其下一步的状态或交接结果时，另发 `--kind notice --topic <topic> --event <event>` |
+| `list` | `python3 "$P" list [--provider all\|claude\|codex\|antigravity\|dsh] [--cwd <dir>] [--json]` | 列出候选地址（默认仅预览 Codex 标题，全文导出用 `--full-titles --output`；`--json` 返回顶层 JSON 数组 `[...]` 而非包装对象）；`--cwd` 会排除跨目录写者，归属调查须记录过滤条件 |
+| `send` | `python3 "$P" send <target> [file\|-\|--message TEXT] [--from <addr>] [--kind notice\|request\|state] [--topic <t>] [--expires-in <sec>] [--wait-reply <sec>] [--json]` | 自动去重并按目标状态选路；多行/含引号正文优先写 UTF-8 文件或传 `-` 走 stdin，绝不把任意文本插值进 shell |
+| `reply` | `python3 "$P" reply <msg-id-or-8hex> [file\|-\|--message TEXT] [--from <addr>] [--wait-reply <sec>] [--json]` | 自动反查原发送方、`topic` 与 `thread_id`，发 `kind=reply` 并在 `accepted` 时自动结清原入站协调行。原 request 已过期或关闭时仍退出 `0`，用 `--json` 检查 `status=suppressed_closed_reply` 和 `transport_status=not_sent`。仍需告知对方会改变其下一步的状态或交接结果时，另发 `--kind notice --topic <topic> --event <event>` |
 | `wait` | `python3 "$P" wait (--message-id <id> \| --inbox) [target] [--timeout 60] [--json]` | 基于 `kqueue`（或有界回退）零轮询等待回复/新入站；超时退出 11 并给 `next_command`。**活 TUI 唤醒**：放进宿主后台任务运行，有新消息立即自动唤醒当前会话 |
 | `inbox` | `python3 "$P" inbox [target] [--all] [--ack] [--json]` | 统一读取 Claude/Codex/Antigravity 未读入站并合并未关闭 `coord` 待办；`--ack` 仅推进本地游标，不改写宿主 transcript/SQLite |
 | `coord` | `python3 "$P" coord start --repo <dir> --path <file\|dir\|glob> --task <key> --actor <addr> [--ttl 3600]` | 独立会话开工/Fork 前在同一事务内查冲突并登记；`coord renew` 续约软租约（过期标 `expired_unreleased`，不自动抢占）；完成后本人 `coord release` |
 
-> 次级只读/专项动词：`whoami`、`verify`、`replies`、`broadcast`、`inspect-inbound`（均支持 `--help` 与 `--json`）。`coord` 子命令中只有 `prepare`、`native-call` 和 `commit-native` 接受 `--json`。`coord receive` 默认输出 JSON，传入 `--json` 时退出 `2`。回执与错误中的 `next_command` 给出可直接执行的下一步；标有 `operator_only=true` 时需由用户/操作者介入（如 Held 策略或安装 Hook），Agent 不得绕过。
+> 次级只读/专项动词：`whoami`、`verify`、`replies`、`broadcast`、`inspect-inbound`（均支持 `--help` 与 `--json`）。显式覆盖发送方身份时，`send` / `reply` / `broadcast` 统一用 `--from <addr>`（仅 `coord` 子命令使用 `--actor <addr>`）。`coord` 子命令中只有 `prepare`、`native-call` 和 `commit-native` 接受 `--json`。`coord receive` 默认输出 JSON，传入 `--json` 时退出 `2`。回执与错误中的 `next_command` 给出可直接执行的下一步；标有 `operator_only=true` 时需由用户/操作者介入（如 Held 策略或安装 Hook），Agent 不得绕过。
 
 ## 路由表
 

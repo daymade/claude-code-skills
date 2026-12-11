@@ -54,6 +54,29 @@ supported job or broaden implementation authority to make the layout convenient.
 Verify the affected path through the existing acceptance owner after implementing
 it; a coherent concept is a proposal until its actual use has been checked.
 
+### Migrate a working prototype into an existing app
+
+When lifting an approved standalone HTML page, spreadsheet, or demo into a
+multi-tenant or multi-entity production application, audit its working
+mechanisms alongside its visual structure before choosing the target schema or
+layout:
+
+1. **Preserve prototype data-aggregation and interaction mechanisms.** Inventory
+   every grouping, deduplication, cross-channel merge, inline preview,
+   filtering, and drill-down behavior in the prototype and record a disposition
+   (`Keep`, `Upgrade`, or `Intentionally drop` with reason). Do not rebuild the
+   surface straight on raw database rows and silently drop a working aggregation
+   rule (such as collapsing cross-platform records of the same work into one
+   card); a regression against an already-working prototype breaks user trust
+   even when the new backend schema is cleaner.
+2. **Reframe multi-entity perspective for the operational role.** A static
+   report or meeting deck often stacks multiple entities (stores, accounts, or
+   projects) vertically for linear walk-through. Inside an operational
+   workbench, default to a scoped single-entity switcher (one active entity on
+   screen at a time) unless side-by-side multi-entity comparison is the declared
+   primary task, and retire unrelated legacy landing-page widgets rather than
+   stacking the migrated surface beneath them.
+
 ### Example: carry a review slip through the whole task
 
 Use this synthetic example when a source-review app already supports saved
