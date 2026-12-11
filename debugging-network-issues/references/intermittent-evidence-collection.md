@@ -72,7 +72,11 @@ a safely failing path before trusting the probe.
   `system_profiler SPAirPortDataType` or active-scan CLIs inside a periodic
   collector; active off-channel scans can inject 10×+ gateway latency spikes
   (observed ~5 ms → ~80 ms) and disrupt real-time audio/video calls. Read passive
-  kernel PHY state via CoreWLAN (`CWInterface`) instead.
+  kernel PHY state via CoreWLAN (`CWInterface`) instead; when calling CoreWLAN
+  through Python `ctypes` / `objc_msgSend` in a long-lived thread, wrap each
+  poll in `objc_autoreleasePoolPush()` / `objc_autoreleasePoolPop()` and
+  NULL-check class/interface pointers (without an autorelease pool, repeated
+  Objective-C calls leak ~5–6 KB per poll).
 - **Check NIC Energy-Efficient Ethernet (EEE) on wired LAN observers**: when a
   wired macOS observer shows 10–20% gateway packet loss while Wi-Fi or sibling
   wired hosts remain clean, inspect `ifconfig <if>` for `energy-efficient-ethernet`

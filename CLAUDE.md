@@ -1164,6 +1164,11 @@ repository **from the canonical primary main checkout** with
 stale feature worktree select its own stale dispatcher. CI and the GitHub main
 ruleset independently enforce version progression on PRs; private review
 evidence is checked locally by pre-push, as defined in the linked release SOP.
+When initializing a sparse linked worktree (`git_prepare_sparse_worktree.py init`)
+in this repository, include the hook-closure paths (`scripts`, `.githooks`, and
+`daymade-skill/skill-creator`, plus `CHANGELOG.md` and `.claude-plugin/marketplace.json`
+when bumping plugins) so native `pre-commit` and `pre-push` hooks execute without
+missing-module errors.
 
 Push through the remote name so the repository guard can refresh current main.
 For per-invocation HTTPS transport without changing shared remote configuration,

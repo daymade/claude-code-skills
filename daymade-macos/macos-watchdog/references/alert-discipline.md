@@ -16,6 +16,12 @@ Choose the failure notification deadline separately from any disruptive repair d
 
 The failure message identifies the affected task, what could not be checked, the last successful observation and a known reason or an explicit unknown. Deduplicate the incident and reconcile uncertain sends through the delivery rules below. Test a failed check followed by recovery, as well as an ordinary successful check with no watched event; the latter must not send an outage alert. A separate scheduler or reader is required to detect a job that never starts; an alert inside the job's own exception handler does not establish that coverage.
 
+When the observer exports time-series gauges (Prometheus textfile / remote-write), enforce these anti-self-deception invariants:
+
+- **Suppress stale cached value gauges on probe failure and throttle retries.** When a periodic or expensive probe fails, never re-emit the previous cached healthy value alongside `probe_ok=0` (otherwise dashboards stay green indefinitely instead of showing unknown), and persist `last_attempt_at` on failure so retries respect the probe interval rather than hammering bandwidth or latency budgets every tick.
+- **Gate passive-observer counters on upstream freshness.** When an exporter derives windowed failure counts from an upstream observer's database or `last-run.json`, a stale or missing upstream file must mark `probe_ok=0` and omit the windowed counters rather than emitting `0` failures with `probe_ok=1` (a dead observer otherwise looks like zero incidents).
+- **Do not let an unconditional exporter heartbeat mask failing probes — and exclude roaming endpoints from always-on P1 rules.** If `exporter_last_success_timestamp` advances whenever the scrape wrapper completes even though individual probes emit `probe_ok=0`, alert rules must explicitly evaluate `probe_ok == 0` and upstream source age rather than watching only the exporter timestamp. Keep always-on P1 LAN-availability rules scoped to stationary infrastructure targets; pinging a sleeping or roaming laptop from sibling hosts manufactures predictable false pages.
+
 ## The two-tier rule
 
 | Tier | Meaning | Watchdog equivalent |
