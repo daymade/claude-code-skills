@@ -105,6 +105,21 @@ served a plain CDN-hosted 100 MB object (Hetzner's speed-test file) fine. Switch
 to a neutral object that serves the exit's class, and keep one target for the
 whole ranking.
 
+## Local tunnel-process resource leaks (204 green, throughput collapsed)
+
+Small reachability probes (such as a 200-byte `generate_204`) can keep returning
+green while the local Network Extension tunnel process is leaking memory and
+saturating CPU (observed growing ~250 MB/hr above 1.5 GB RSS at ~99% CPU,
+collapsing sustained download throughput to single-digit Mbps). Before blaming
+or switching upstream nodes:
+
+1. Check the local tunnel process directly (`ps -o pid,rss,%cpu,etime,comm -p <tunnel-pid>`).
+2. Pair a bounded payload transfer (e.g., 1 MB) with a concurrent gateway/WAN
+   ICMP check to separate tunnel bufferbloat Δ from upstream capacity.
+3. If the local tunnel process has runaway RSS or pegged CPU, reload the tunnel
+   cleanly during an idle window (never while an active call or transfer holds
+   state) and re-measure throughput before changing upstream nodes.
+
 ## Mutation boundary
 
 Node selection and subscription refresh are implementation-specific. Read the
