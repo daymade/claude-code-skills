@@ -384,8 +384,24 @@ window; they do not prove host health. Verify the original authenticated command
 example, `hostname; id -un`) and then the original workload. `tailscale nc` carries a TCP
 stream only; it does not establish UDP or arbitrary application connectivity.
 
-If the management path still fails, try an existing authorized jump host with
-a per-command SSH route and strict host-key checks for both hops. Confirm the
+If the management path still fails — including roaming behind a high-latency TUN/DERP
+(`tailscale netcheck` nearest DERP >800ms) where `tailscale ping` to some peers still
+works yet IPv4 SSH, IPv6 SSH, and `Tailscale nc` all time out at TCP/banner exchange —
+try an existing authorized public-IP jump host that is also a member of the same tailnet,
+using a per-command SSH route with strict host-key checks on both hops:
+
+```bash
+ssh -J <jump-user>@<public-jump-host> \
+  -o BatchMode=yes -o StrictHostKeyChecking=yes \
+  -o ControlMaster=no -o ControlPath=none -o ConnectTimeout=25 \
+  <target-user>@<target-tailnet-ip> 'hostname; id -un; uname -a'
+```
+
+This bypasses the local client's degraded Tailscale egress and uses the jump host's own
+DERP leg. Keep `-o ControlMaster=no` on the tailnet leg (avoiding head-of-line mux stalls
+during DERP flapping) while reusing any existing `ControlMaster` configured for the
+public jump host, and avoid launching concurrent parallel `ssh -J` connections over the
+same DERP leg (which can trigger transient banner-exchange timeouts). Confirm the
 original target's identity and read-only command. Verify the guest's proxy
 separately if the workload also failed.
 
