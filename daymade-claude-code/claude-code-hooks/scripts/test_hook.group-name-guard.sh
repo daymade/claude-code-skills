@@ -11,9 +11,9 @@
 # USAGE:
 #   1. Copy this file next to your hook.
 #   2. Set HOOK to your hook's path.
-#   3. Fill the `run` table: trigger cases (want exit 2) + healthy-lookalike
-#      cases (want exit 0). The healthy-lookalike rows are the important ones —
-#      they prove you don't false-block (误杀健康输入比漏报更糟).
+#   3. Fill the `run` table: trigger cases (want block) + healthy-lookalike
+#      cases (want exit 0, silent). The healthy-lookalike rows are the important
+#      ones — they prove you don't false-block (误杀健康输入比漏报更糟).
 #   4. bash test_hook.sh   # NOT ./test_hook.sh through a live hook's shell
 #
 # It runs `bash -n` (syntax — a corrupted PreToolUse hook poisons the whole
@@ -28,16 +28,24 @@ if bash -n "$HOOK"; then echo "OK syntax"; else echo "SYNTAX ERROR — do not re
 echo ""
 
 pass=0; fail=0
-# run <label> <json-event> <expected-exit>
+# run <label> <json-event> <expected-block>
+# expected-block 语义: 2 = hook 必须拦截, 0 = 必须放行。
+# 拦截判定走双协议(2026-09-21 起 Claude Code hook 的官方 JSON 输出契约):
+# exit 2 + stderr(legacy), 或 exit 0 + stdout JSON {"decision":"block",...}(现行)。
+# 只断言 exit code 会让 JSON 协议的 hook 整表假红——症状恰似「hook 没看到文本」,
+# 先查这里再动 hook 逻辑。
 run() {
-  printf '%s' "$2" | "$HOOK" >/dev/null 2>&1
+  out=$(printf '%s' "$2" | "$HOOK" 2>&1)
   local e=$?
-  if [ "$e" = "$3" ]; then printf 'PASS exit=%s [%s]\n' "$e" "$1"; pass=$((pass+1))
-  else printf 'FAIL exit=%s want=%s [%s]\n' "$e" "$3" "$1"; fail=$((fail+1)); fi
+  local got=0
+  if [ "$e" = "2" ] || printf '%s' "$out" | grep -qF '"decision": "block"'; then got=2; fi
+  if [ "$got" = "$3" ]; then printf 'PASS block=%s [%s]\n' "$got" "$1"; pass=$((pass+1))
+  else printf 'FAIL block=%s want=%s [%s]\n  out=%s\n' "$got" "$3" "$1" "$out"; fail=$((fail+1)); fi
 }
 
 # ── group-name-guard (Stop event) ────────────────────────────────────────────
-# Trigger rows = BASELINE. If these return 0 the harness is wrong, not the hook.
+# Trigger rows = BASELINE. If these come back silent the harness is wrong, not
+# the hook.
 run "self-coined shorthand" '{"last_assistant_message":"这条消息是 Zeta 群发出来的"}' 2
 # Healthy-lookalike rows (want 0):
 run "fix: 单群"        '{"last_assistant_message":"可以只同步单群，不必 --groups all"}' 0
