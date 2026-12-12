@@ -63,19 +63,43 @@ When Shadowrocket flaps faster than the watchdog cadence, inspect a bounded syst
 
 `Failed to start extension … could not acquire startup assertion` or `Specified target process … does not exist` identifies a Network Extension/PlugInKit startup retry path. It is not evidence that a watchdog issued a connect/disconnect action. Read the suspected watchdog's own cooldown and action records before assigning blame or restarting neighboring daemons.
 
+A successful PlugInKit re-registration clears, at most, the startup-assertion blocker observed at that time. It does not prove that an exiting extension was reaped or that its listeners were released. Re-read the extension PID, exact listener and original consumer request instead of treating registration success as network recovery.
+
+### Dynamic launchd ownership and partial-success recovery
+
+Do not infer the Network Extension owner from the static `gui/<uid>/com.apple.neagent` job alone. A running `neagent` can own a dynamic per-PID domain while that static job reads `not running`. Once process/service evidence identifies the owning `neagent` PID, inspect both the domain and the exact extension service:
+
+```bash
+launchctl print pid/<neagent-pid>
+launchctl print pid/<neagent-pid>/<extension-service>
+launchctl print pid/<old-extension-pid>
+```
+
+Use the service's `runs`, current PID and lifecycle timestamps together with bounded logs. A residual per-PID domain, death port or endpoint is not proof of a live Mach task. Likewise, an assertion printed in a RunningBoard state dump is not necessarily still active: find the same assertion ID's timestamped invalidation event and later acquisition errors before blaming it. Do not restart `neagent` from a stale state dump alone.
+
+Treat `launchctl kickstart -k pid/<neagent-pid>/<extension-service>` as disruptive and potentially partial, not as a generic extension-restart recipe. The command can terminate the old extension and then return an error or leave launchd logging `denying spawn, invalid reason (9) for PID domain service`. A nonzero exit therefore does not prove that nothing was signaled. Before any separately authorized attempt, arm the application's existing native restoration path; afterward read back old/new PIDs, connection state, exact listener and original request even when the command reports failure. On `Bad request` or `denying spawn`, stop same-shape kickstart attempts and use only the already-authorized native recovery path.
+
+If an old per-PID `bootout` returns `EPERM` in both the appropriate privileged and user contexts, preserve the launchd denial and stop retrying that mechanism with different callers or flags. Neither a failed `bootout` nor a successful signal proves socket cleanup.
+
 ### Control state, listener and business path are separate
 
 For an HTTP proxy, preserve these as independent observations:
 
 ```bash
 scutil --nc list
+scutil --proxy
+networksetup -getwebproxy "<network-service>"
+networksetup -getsecurewebproxy "<network-service>"
 lsof -nP -iTCP:<port> -sTCP:LISTEN
 curl -x http://127.0.0.1:<port> --connect-timeout 5 --max-time 12 \
   -sS -o /dev/null -w 'loopback proxy: %{http_code}\n' https://www.google.com/generate_204
 ```
 
 - A URL-scheme exit 0 or `scutil` Connected proves only that a request/configuration transition was accepted.
+- `networksetup` reads persistent per-service settings; `scutil --proxy` reads effective dynamic proxy state. Record both instead of rewriting the persistent value to match a transient VPN-provided address.
 - The listener must exist at the **exact address the consumer uses**. A LAN listener or a successful LAN proxy request does not satisfy `127.0.0.1`.
+- If runtime discovery finds an active proxy address different from the configured consumer baseline, probe both and report both outcomes. A TUN/fake-IP path or alternate explicit proxy returning 204 does not repair the configured loopback path, and must not mask its failure or silently authorize an address change, relay, port change or reconnect ladder.
+- A standalone bind failing with `EADDRINUSE` corroborates real port occupancy; a socket row alone does not. Do not probe ownership by rebinding with `SO_REUSEPORT` or disturbing the existing listener.
 - Test the DIRECT plane and the user's original application separately; one proxy success does not certify every forwarded plane.
 - Do not generalize one Proxy Share observation into a permanent rule such as “on means LAN-only” or “off means no listener”. Record the current app version, setting, listener and request result without claiming causation from the setting alone.
 
@@ -84,6 +108,26 @@ Tailscale has two independent acceptance surfaces: `scutil --nc` describes the n
 ### Exiting process and stale-socket boundary
 
 If `ps` reports the process as exiting (for example `E`/`?Es`) and independent probes find no inspectable threads or Mach/launchd ownership, a successful `kill` return only reports signal delivery. XNU drops signals after `P_LEXIT`; `proc_prepareexit()` places the process on `zombproc` before `proc_exit()` completes reference draining and file-table invalidation. Repeating SIGKILL cannot force that cleanup to finish. `netstat -anv`'s PID field is backed by `so_last_pid`; treat it as the last-accessor clue, not proof of a live FD owner.
+
+Compare the old and current extension with a read-only `PROC_PIDLISTFDS` size probe (`1` is the flavor in the macOS SDK):
+
+```bash
+python3 -I - <old-extension-pid> <current-extension-pid> <<'PY'
+import ctypes
+import ctypes.util
+import os
+import sys
+
+libc = ctypes.CDLL(ctypes.util.find_library("c"), use_errno=True)
+for value in sys.argv[1:]:
+    ctypes.set_errno(0)
+    size = libc.proc_pidinfo(int(value), 1, 0, None, 0)
+    error = ctypes.get_errno()
+    print(f"pid={value} need={size} errno={error} ({os.strerror(error)})")
+PY
+```
+
+A positive buffer size for the current process and `need=0` / `ESRCH` for the old PID corroborate that only the current extension still has an inspectable FD table. This does not mean the old socket references have been reaped, and it does not make the port available. Inspect any residual old per-PID launchd domain separately instead of inferring either a live process or a free listener from `netstat`.
 
 Stop same-shape SIGKILL and generic restarts of `pkd`, `neagent`, `nesessionmanager` or other neighboring daemons when their readback shows no effect. **That is not permission to stop investigating.** Change the evidence plane: inventory every socket/reference rather than only the familiar port, inspect current kernel/source semantics, and use an independent diagnostic when needed. Only after those checks may you report that no verified, supported user-space same-port reclamation method remains for the observed state. A reboot is a separately authorized recovery action, not proof that the preceding kill or daemon restart worked.
 
