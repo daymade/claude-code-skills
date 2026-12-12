@@ -3956,3 +3956,69 @@ action, and a nonblocking fault must not be reported as a healthy no-match.
   broken symlinks, empty `hooks: []` entries, out-of-directory commands,
   non-dict `config.json`, string `"false"` booleans, and naive/malformed audit
   lines without crashing.
+
+---
+
+## 84. SHA-based unpushed predicates false-positive on squash merges, batch-keyed acks churn, and the printed remedy doesn't match the repo
+
+- **Symptom:** a Stop hook that flags "unpushed" security commits degrades in
+  four ways observed in one production incident:
+  1. **Squash-merge false positives.** `git log --branches --not --remotes`
+     judges "unpushed" by commit identity. When the repo merges PRs by squash
+     (the default here), the branch's original commits never reach any remote —
+     the merge landed a single new-SHA commit on main — so a shipped fix's
+     original commit is flagged again at every session close, weeks after the
+     content went live.
+  2. **Ack churn from batch-level keys.** The remediation receipt key was the
+     hash of the whole flagged set. Pushing one member changes the surviving
+     members' key, so the ack written last round is invisible to the commit it
+     explained — same commit, new ack path, re-asked every round.
+  3. **A printed remedy that cannot execute.** The block message said
+     `git -C <repo> push` — which delivers only the checked-out branch. The
+     flagged commits sat on non-checked-out branches (the original 2026-08-04
+     incident shape), so following the manual verbatim pushed nothing, the
+     predicate stayed true, and the block re-fired next round.
+  4. **A manual verification instrument fabricating a bug.** While validating
+     the fix, a standalone patch-id probe against `--remotes` reported the
+     flagged commit itself as "equivalent to the remote side". The tester had
+     pushed that very commit mid-session, so the remote stream contained it;
+     the probe bypassed the pipeline's candidate-selection stage, which by
+     definition only passes commits reachable from no remote. Self-match is
+     structurally impossible inside the real pipeline — a probe that shows it
+     is instrument error, not a defect.
+
+- **Cause:** all four are identity/granularity mismatches. (1) judges delivery
+  by SHA instead of content; (2) keys the receipt on the batch instead of the
+  unit of remediation; (3) addresses the remedy to the repository instead of
+  the (remote, branch) that carries the commit; (4) replays one pipeline stage
+  in isolation instead of the whole predicate — the same discipline as the
+  calibration rule that the harness payload must match the host's exact shape.
+
+- **Fix:**
+  1. Before flagging, compare each candidate's `git patch-id --stable` against
+     a bounded remote stream: `git log --remotes --no-merges --since=<earliest
+     candidate committer date − 1d> -p --no-ext-diff --pretty=format:commit %H
+     | git patch-id --stable`. An equivalent patch on any remote ref means the
+     content shipped — exclude. Bound the `--since` window to control stream
+     size. Failure direction: an uncomputable patch-id (merge commits, timeouts)
+     keeps the flag, and a filter crash returns all candidates — this check may
+     only suppress when it holds evidence. Document the known limit: a squash
+     onto a drifted base shifts context lines and defeats patch-id equivalence
+     (same limit as `git cherry`); the residual is an extra reminder, never a
+     missed one.
+  2. Key each remediation receipt on the unit of remediation — the commit
+     (`security-unpushed-reminder.ack.<full-sha>` shape) — so pushing one
+     commit and deliberately holding another terminate independently; a new
+     commit is a new key, not a re-arm. This is rule 7's mechanism 2 per-key
+     receipt with the key chosen at remediation granularity.
+  3. Generate the printed remedy per (repo, branch): list the branches
+     containing each flagged commit, resolve each branch's remote from its
+     upstream config (fall back to the repo's sole remote, then to explicit
+     "no remote configured" guidance), and print `git push <remote> <branch>`.
+     Calibrate with two-polarity rows: the genuinely-unpushed commit must
+     appear and name its branch, the content-merged equivalent must be absent,
+     and disabling the filter must turn the suite red (measured — the mutant
+     was caught by the absence assertion).
+  4. When hand-verifying a stateful predicate, replay the full pipeline
+     including candidate selection; a stage run in isolation fabricates bugs
+     that the composed predicate structurally cannot have.

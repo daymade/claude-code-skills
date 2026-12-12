@@ -842,7 +842,10 @@ enforcement you actually need, not simply the first one.
    you demanded is usually what moves the operand you compare against.
    This content-SHA key is correct for a one-shot receipt gate. It does **not**
    redefine an agent-review lineage: commits created by that lineage's
-   remediation remain under its original key and original budget.
+   remediation remain under its original key and original budget. Key on the
+   unit of remediation, not the batch: a batch-derived key churns whenever any
+   member resolves, making the surviving member's earlier receipt invisible —
+   see [Pitfall 84](references/hook_pitfalls.md#84-sha-based-unpushed-predicates-false-positive-on-squash-merges-batch-keyed-acks-churn-and-the-printed-remedy-doesnt-match-the-repo).
    ⚠️ If the **model** can create the receipt, this is rule 4's retired
    `GUARD_OK=1` escape hatch wearing a new hat. Have it written by something the
    model doesn't drive (the reviewer subagent's own output file, a git note), or
