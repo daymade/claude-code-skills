@@ -441,6 +441,11 @@ When the host registers a shared dispatcher, follow
   exact-byte `--self-test` verification, full adapter/sibling trust chains, and
   macOS `ACL_TYPE_EXTENDED` checks that allow Apple's `deny delete`), see
   [Pitfall 87](references/hook_pitfalls.md#87-shell-to-python-confirmation-bridges-and-macos-trust-chain-pitfalls).
+  When adding rules over shared parser helpers or introducing cross-file
+  repository gates, test through the real installed shell wrapper so fail-open
+  adapters cannot swallow return-shape mismatches, and make new repo-wide
+  parity gates baseline-aware against inherited drift on `main`; see
+  [Pitfall 88](references/hook_pitfalls.md#88-fail-open-adapters-swallowing-helper-return-shape-drift-and-whole-file-invariant-gates-breaking-on-inherited-drift).
 - **If the guard needs a release valve, make it a *human* gate, not an env var.**
   A static `GUARD_OK=1` escape hatch is no gate — the model can set the env var
   itself. Use a native macOS dialog (`osascript` — the model can't click);
