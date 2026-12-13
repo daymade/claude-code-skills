@@ -113,6 +113,7 @@ Determine which scenario applies:
 - **`git clone` fails with `Connection closed by 198.18.x.x`** → two different mechanisms produce this; Step 2H separates them
 - **`gh api` / GitHub Actions reads fail with EOF or reset, or a proxy-generated 403 while ordinary HTTPS works** → first consult `~/.claude/references/site-access-matrix.md`; `gh` does not inherit the system proxy, so use its recorded explicit proxy and bounded retry. Treat remote Actions `pending/queued` as remote queue state, not proof of a local tunnel failure. A GitHub-origin `403`/`429` is separate: inspect rate-limit headers, error text, authentication and permissions before retrying or changing network path.
 - **Every domestic/DIRECT-rule site fails at once (TLS `unexpected EOF` mid-handshake, proxy-port CONNECT returns 503, Node CLIs report `UNKNOWN_CERTIFICATE_VERIFICATION_ERROR`) while proxied overseas sites keep working** → TUN DIRECT split-brain (Step 2J)
+- **Domestic DIRECT sites and host-proxied overseas sites both work, while overseas domains routed DIRECT by the host TUN fail with router DNS timeout plus `<1 ms` TCP connect and immediate TLS `SSL_ERROR_SYSCALL`/RST even under `--interface <phys-if>`** → upstream LAN router transparent proxy dead node colliding with host TUN DIRECT split (Step 2J look-alike)
 - **One hostname fails after a DNS/delegation move while other sites work** → read [single-host DNS migration](references/single-host-dns-migration.md) before diagnosing a broken forwarding plane or restarting a shared tunnel.
 - **Everything on macOS fails at once — domestic AND overseas, and even Step 2J's real-IP probe fails** → do not declare an outage yet; run the physical-interface discriminator in "TUN full-stall vs genuine outage" (above Step 2A)
 - **Shadowrocket 一打开就高速开关；`neagent`/PlugInKit 反复报 `Failed to start extension` / `could not acquire startup assertion`；或 VPN Connected、TUN 请求成功但原消费地址（如 `127.0.0.1:<port>`）没有精确 listener / 实际请求仍失败** → 先按 [Network Extension state and stale-listener recovery](references/network_change_recovery.md#network-extension-state-and-stale-listener-recovery) 对齐实际 actor、动态 per-PID launchd owner、扩展生命周期、FD 证据与精确 listener；不要先重启所有 watchdog 或相邻 daemon，也不要用替代地址或 TUN 成功替代原消费路径验收
@@ -216,9 +217,10 @@ The discriminator is a probe that **bypasses the TUN entirely** — bind the phy
 
 ```bash
 # 1) Find the physical interface that actually carries the LAN. Do NOT use
-#    `route -n get default` here — under TUN it answers with the utun itself.
-for i in en0 en1 en2 en3; do
-  addr=$(ipconfig getifaddr $i 2>/dev/null) && echo "$i $addr"
+#    `route -n get default` here — under TUN it answers with the utun itself,
+#    and do NOT hardcode en0..en3 (USB-C / dock Ethernet often binds at en4..en15+).
+ifconfig -l | tr ' ' '\n' | grep -E '^en[0-9]+$' | while read -r i; do
+  addr=$(ipconfig getifaddr "$i" 2>/dev/null) && echo "$i $addr"
 done
 ping -c 1 -t 2 <gateway-ip>   # sanity: is the LAN itself alive at all
 
@@ -227,7 +229,7 @@ ping -c 1 -t 2 <gateway-ip>   # sanity: is the LAN itself alive at all
 #    DNSPod 80 → 404). Targets rot: 114.114.114.114 and 180.76.76.76 returned
 #    000 on a healthy wire that same day — re-verify a target before trusting it.
 for u in "https://223.5.5.5/" "http://119.29.29.29/"; do
-  curl -s --noproxy '*' --interface en0 -k --connect-timeout 3 --max-time 6 \
+  curl -s --noproxy '*' --interface <phys-if> -k --connect-timeout 3 --max-time 6 \
     -o /dev/null -w "$u: %{http_code}\n" "$u"
 done
 ```
@@ -1038,6 +1040,8 @@ curl -sS -o /dev/null -w '%{http_code}\n' --resolve <domain>:443:<real-ip> https
 If step 3 also fails, this is not split-brain — but it is not a proven outage either: step 3 still rides the TUN (UDP/53 is intercepted too). Run the interface-bound physical probe in "TUN full-stall vs genuine outage" (above Step 2A); only a double-000 there earns "real local-network outage".
 
 **Look-alike trap — upstream/router UDP/53 DNS failure (reconnecting makes it worse)**: a TUN client configured with system DNS fails with the exact same Step 2J signature when the Wi-Fi router or ISP drops UDP/53 (partially or selectively — for example, DHCP router DNS and one public resolver time out while another operator's UDP/53 or TCP/DoH still answers). Before a reconnect, already-cached DIRECT domains still succeed while uncached ones fail (`SSL_ERROR_SYSCALL` / `ECONNRESET` / proxy-port `503`), impersonating a single-host or gateway outage; **restarting the packet tunnel wipes its DNS cache and turns that partial failure into a total DIRECT outage** on a brand-new tunnel PID while literal-IP `--resolve` via TUN still returns `200`. Before repeating tunnel reconnects, inspect whether the tunnel just restarted cleanly and bisect physical-interface UDP/53 across the DHCP router and multiple independent public resolvers (using `IP_BOUND_IF`, not plain `dig` or `dig -b`), plus DoH over `--interface <phys-if>` — see [Shadowrocket DIRECT Plane vs. Upstream UDP/53 DNS Failure](references/proxy_conflict_reference.md#shadowrocket-direct-plane-vs-upstream-udp53-dns-failure). When upstream UDP/53 is selectively dropped, set the physical service DNS to verified working resolvers (`networksetup -setdnsservers <service> <dns1> <dns2>`), check for concurrent network/GUI actors before touching the tunnel, then perform one bounded reconnect and verify both planes plus the actual consumer runtime (e.g. Node `fetch` / target API endpoint, not only `curl` to `/`). When a venue blocks **all** outbound UDP/53 (or for Layer-0 hardening), configure Shadowrocket native bare-IP DoH with `dns-direct-system = false` and verify live `:443` DoH sockets plus blackhole-DNS resolution per the same reference section (do not treat `:53` UDP NAT sockets forwarded for local `dig`/app traffic as a DoH regression).
+
+**Look-alike trap — upstream LAN router transparent proxy dead node + host TUN DIRECT collision**: when a LAN router (e.g. OpenWrt/GL.iNet running PassWall/OpenClash/HomeProxy with domestic bypass and `chinadns-ng`) points at a dead upstream proxy node while the host runs its own TUN with `DIRECT` rules for overseas domains (such as a self-hosted API gateway or Tailscale control plane), both domestic `DIRECT` sites and host-proxied overseas traffic keep working while overseas `DIRECT` domains fail with router DNS timeout plus immediate TLS `SSL_ERROR_SYSCALL`/RST. The 10-second discriminator on the physical interface (`--interface <phys-if>`) is RTT physics: a domestic literal IP (`223.5.5.5:443`) completes TCP at real WAN RTT (~15–50 ms), whereas an overseas literal IP (`1.1.1.1:443` / `8.8.8.8:443`) finishes `time_connect` in `<1 ms` (local router transparent-proxy accept) and immediately resets TLS, while `dig @<router-ip>` answers domestic domains quickly but times out on overseas domains. Restarting the host TUN will not resolve it; disable the router's transparent proxy plugin (avoid double-layer transparent proxying beneath a host TUN) or repair its upstream node, then re-verify both `dig @<router-ip>` and `--interface <phys-if>` real WAN RTT.
 
 **Fix** — when network maintenance and its interruption are authorized, restart the exact
 tunnel under the [recovery contract](references/network_change_recovery.md), then flush the OS
