@@ -428,6 +428,11 @@ When the host registers a shared dispatcher, follow
   outbound secret leaks, zero-risk negation traps, and silent standalone-copy
   or route drift, follow
   [Pitfall 83](references/hook_pitfalls.md#83-llm-backed-stop-judges-suffer-rationalization-capture-hot-path-redos-secret-leaks-and-silent-copy-or-route-drift).
+  When updating a shared rule module across consolidated and standalone hosts,
+  repin every host's manifest and match each host's exact probe schema
+  (`session_id`/`cwd`/`hook_event_name` for consolidated engines;
+  `toolCall.args` — not `arguments` — for Antigravity); see
+  [Pitfall 85](references/hook_pitfalls.md#85-cross-host-shared-module-repin-omissions-and-synthetic-probe-schema-mismatches).
 - **If the guard needs a release valve, make it a *human* gate, not an env var.**
   A static `GUARD_OK=1` escape hatch is no gate — the model can set the env var
   itself. Use a native macOS dialog (`osascript` — the model can't click);
