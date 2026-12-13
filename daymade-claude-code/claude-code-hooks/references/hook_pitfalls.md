@@ -4022,3 +4022,44 @@ action, and a nonblocking fault must not be reported as a healthy no-match.
   4. When hand-verifying a stateful predicate, replay the full pipeline
      including candidate selection; a stage run in isolation fabricates bugs
      that the composed predicate structurally cannot have.
+
+## 85. Cross-host shared-module repin omissions and synthetic-probe schema mismatches
+
+- **Failure:** when one shared rule module (such as a command-quality classifier)
+  is enforced across multiple agent hosts — for example a consolidated Claude
+  Code dispatcher, a consolidated Codex dispatcher, and a standalone Antigravity
+  adapter — updating and verifying the rule routinely fails in three distinct
+  ways:
+  1. **Partial cross-host repin:** the author updates the standalone adapter's
+     copied sibling module and refreshes Codex's `source_manifest` / rule toggle,
+     but forgets to repin Claude Code's consolidated `source_manifest` snapshot.
+     The shared module executes in-process from disk while the owner's `status`
+     check stays stuck in `source pin drift`, breaking startup health audits.
+  2. **Truncated synthetic probes on consolidated engines:** replaying a bare
+     `{"tool_name":"Bash","tool_input":{"command":"..."}}` fixture — omitting
+     `session_id`, `cwd`, and `hook_event_name` — causes consolidated policy
+     engines that enforce event/session validation to fail closed with exit `2`
+     and **empty stderr** even on healthy commands. That output mimics a
+     false-positive block from the new rule until stderr is inspected.
+  3. **Wrong Antigravity argument key (`arguments` vs `args`):** Antigravity
+     `PreToolUse` delivers tool parameters under `toolCall.args` (not
+     `toolCall.arguments`). A synthetic probe using `arguments` silently returns
+     `{"decision":"allow"}` with exit `0`, masquerading as a dead or bypassed
+     hook even when the deployed adapter works correctly.
+- **Fix:**
+  1. Treat every host consuming the shared module as one release checklist:
+     verify each host's independent activation mechanism (consolidated Claude
+     Code source-pin reconcile, consolidated Codex manifest refresh + rule
+     toggle + `owns` check, and standalone Antigravity SHA-256 parity for both
+     the adapter and every imported sibling module) and confirm zero
+     `source_manifest` drift across all of them.
+  2. Always probe consolidated policy engines with the full native event
+     envelope (`session_id`, `cwd`, `hook_event_name`, `tool_name`,
+     `tool_input`), and assert both exit code **and** the expected rule marker
+     in stderr (so an empty-stderr schema rejection is never confused with a
+     rule hit).
+  3. Always probe Antigravity `PreToolUse` adapters with the canonical camelCase
+     `{"toolCall":{"name":"...","args":{...}},"cwd":"..."}` schema (or run the
+     installed adapter's own `--selftest` / `--selftest-full`), and run
+     bidirectional pairs (both expected-deny and expected-allow controls) on
+     every host before declaring deployment complete.
