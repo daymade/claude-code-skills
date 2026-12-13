@@ -117,6 +117,30 @@ contract; this recipe does not authorize resubmission. Exercise an all-success
 control as well. No generic sweep determines per-item completeness or safe retry;
 retain the exact selection, visible outcome and recovery observations in the audit.
 
+### Long-running upload/AI modals and facet-to-list parity
+
+Opening an upload or AI-assisted search dialog to its idle dropzone proves only
+that the trigger mounts; it misses client-side fetch aborts, backend timeout
+cliffs, and broken result rendering that surface only under a real payload.
+When auditing a changed multimodal or long-running modal workflow:
+
+- Submit a real representative asset through the ordinary file input or drag
+  target and observe the complete `upload -> processing -> settled results`
+  transition against the live backend rather than a mocked stub.
+- Confirm the SPA/client request deadline for that route accommodates the real
+  model plus retrieval latency and that timeout/failure banners render localized
+  actionable copy rather than a raw global HTTP-client timeout string.
+- Visually inspect the settled screenshot and verify rendered thumbnails load
+  (`img.complete && img.naturalWidth > 0`), refinement chips/actions stay inside
+  the dialog bounds, and `scrollWidth <= innerWidth`.
+
+On filterable libraries and dashboards that display both a summary/facet count
+and a filtered list on the same scope, verify numerical parity between the
+summary/facet counter and the rendered list total for the tested filter, and
+visually spot-check real production-shaped filtered results rather than empty
+or synthetic fixtures so severe under-recall or false-positive exclusions are
+caught directly on screen.
+
 ### Collection readiness and retained context
 
 For a collection that opens reports or keeps unfinished work, bind the expected
