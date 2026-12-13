@@ -870,6 +870,9 @@ before following the [restore protocol](ghostty-use/references/restore_mechanics
 Use [Kimi for Ghostty observation](ghostty-use/SKILL.md#ghostty-interaction-channel)
 and verify [history readiness](ghostty-use/references/restore_mechanics.md#verify-history-readiness-after-process-reconciliation)
 before reporting restored conversations as ready to read.
+For delayed startup exits, reused TTYs, or changed tab titles/order, use the restore protocol's
+[empty-shell diagnosis](ghostty-use/references/restore_mechanics.md#diagnose-empty-shell-tabs-after-new-window-restore)
+and [live session identity](ghostty-use/references/session_liveness.md) routes.
 
 For one-shot helper exits or attribution of an exited terminal, enter
 [helper terminals and original sessions](ghostty-use/SKILL.md#one-shot-helper-terminals-and-original-sessions).
