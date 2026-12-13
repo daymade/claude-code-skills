@@ -446,6 +446,10 @@ When the host registers a shared dispatcher, follow
   adapters cannot swallow return-shape mismatches, and make new repo-wide
   parity gates baseline-aware against inherited drift on `main`; see
   [Pitfall 88](references/hook_pitfalls.md#88-fail-open-adapters-swallowing-helper-return-shape-drift-and-whole-file-invariant-gates-breaking-on-inherited-drift).
+  For multi-route LLM hook failover (staggered hedging, per-in-flight deadlines,
+  host `timeout >= total_budget + 3` headroom checks, low-latency per-route
+  reasoning kwargs, and strict non-bool/finite timing parsing), see
+  [Pitfall 89](references/hook_pitfalls.md#89-llm-backed-multi-route-hooks-suffer-failover-starvation-hedged-fast-fail-stalls-and-json-boolnan-timing-coercion).
 - **If the guard needs a release valve, make it a *human* gate, not an env var.**
   A static `GUARD_OK=1` escape hatch is no gate — the model can set the env var
   itself. Use a native macOS dialog (`osascript` — the model can't click);
