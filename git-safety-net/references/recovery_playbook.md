@@ -248,6 +248,32 @@ added, missing, or changed entry aborts, and the removal command must come next.
 surviving copy afterward. The complete gate lives in
 [merge_verification.md](merge_verification.md) § Worktree retirement.
 
+### Accidental `core.bare = true` after a linked-worktree Git hook
+
+- **Symptom:** Normal working-tree commands in the primary checkout suddenly fail with
+  `fatal: this operation must be run in a work tree` even though all tracked working files and
+  `<repo>/.git/` are still intact, and `git config -f <repo>/.git/config --get core.bare` returns
+  `true`.
+- **Root cause:** A Git hook (`pre-commit`, `pre-push`, etc.) running inside a linked worktree
+  invoked `git -C "$tmpdir" init` (or another scratch-repo Git command) without clearing inherited
+  Git environment variables (`GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE`, `GIT_COMMON_DIR`).
+  `git -C` does **not** override an exported `GIT_DIR`, so `git init` re-initializes the parent
+  repository's `.git/config` as bare instead of the temporary directory.
+- **Recovery (non-destructive):** Confirm `<repo>` is a real non-bare working checkout (has a
+  `.git/` directory alongside tracked working-tree files, not a deliberately bare `*.git` mirror),
+  then reset only that flag and independently read back working-tree health:
+
+```bash
+git config -f <repo>/.git/config --get core.bare     # verify it is unexpectedly `true`
+git config -f <repo>/.git/config core.bare false
+git -C <repo> branch --show-current
+git -C <repo> status --short
+```
+
+Follow up by fixing the hook script per
+[prevention_practices.md](prevention_practices.md#sanitize-inherited-git-environment-variables-inside-hook-invoked-scripts)
+so the next linked-worktree commit does not corrupt `core.bare` again.
+
 ## Ladder step 1 — `git reflog` (first move)
 
 Any "I lost a commit / reset too far / bad rebase" starts here:

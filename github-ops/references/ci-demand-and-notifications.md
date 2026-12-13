@@ -191,6 +191,30 @@ coverage:
   `setup-uv`, `setup-node`, or `setup-python`) unconditional whenever an
   unconditional step in the same job invokes that runtime, matching
   **Tool-setup `if:` parity** above.
+- **Audit ghost Dependabot runs without `.github/dependabot.yml` (`automated-security-fixes`):**
+  On multi-repo accounts and organizations, dynamic `dependabot/dependabot-updates`
+  runs can generate hundreds of 24-hour-cancelled jobs across dormant repositories
+  and upstream forks that have **no** `.github/dependabot.yml` file at all, because
+  GitHub's repository-level `automated-security-fixes` setting remains enabled
+  independently of version-update configs. Before sweeping, separate active
+  first-party repositories from dormant (`0` authored runs) or upstream-fork
+  repositories. For authorized noise reduction on dormant/fork targets, inspect
+  `GET /repos/OWNER/REPO/automated-security-fixes`, disable via
+  `DELETE /repos/OWNER/REPO/automated-security-fixes` (reversible via `PUT`,
+  preserving passive vulnerability alerts and all code), and independently `GET`
+  read back `enabled: false`. Check separately for `.github/dependabot.yml`,
+  since disabling automated security fixes does not stop scheduled version updates.
+- **Pair shift-left workflow gates with runtime telemetry to prevent recurrence:**
+  Prose CI checklists alone do not stop waste from returning across active multi-repo
+  fleets. Enforce high-confidence mechanical invariants at commit time with a
+  zero-overhead fast-path, ratchet-mode pre-commit guard (blocking newly introduced
+  `push`+`pull_request` double triggers, missing `concurrency`/`timeout-minutes`,
+  bare `fetch-depth: 0` without `filter: blob:none`/`tree:0`, unjustified `lfs: true`,
+  paid hosted macOS/Windows runners on private repos, and sub-hourly crons while
+  keeping unchanged legacy debt advisory and allowing `# <guard>: allow=<rule> (<reason>)`
+  opt-outs), and pair it with a lightweight periodic fleet watchdog tracking org
+  billing burn pace, chronic 100%-fail workflows, duplicate-SHA storms, and PR P90
+  regressions.
 
 Map duplicate workflows by actual commands, fixtures and assertions. Preserve
 distinct suites while reusing a build only when its SHA, dependencies, environment

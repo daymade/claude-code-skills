@@ -4288,3 +4288,43 @@ action, and a nonblocking fault must not be reported as a healthy no-match.
      `-k` patterns) instead of `"test_a or test_b"`, and verify that the run
      actually executed the expected tests (`Ran N tests` with `N >= expected`)
      rather than treating exit `0` alone as proof (#46).
+
+## 91. Git hooks inheriting `GIT_DIR` into temp `git init` corrupt parent repos into `core.bare = true`, and mocked CLI stubs hide format-template bugs
+
+- **Failure:** two high-blast-radius defects show up when writing repository
+  hooks, shift-left pre-commit guards, and their test harnesses:
+  1. **Inherited `GIT_DIR` inside hook-invoked scratch repos:** Git exports
+     `GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE`, and `GIT_COMMON_DIR` into
+     `pre-commit`/`pre-push` hook processes. If a hook or hook-called check
+     script initializes a temporary repo with `git -C "$tmpdir" init`, `-C`
+     does **not** override `GIT_DIR`; when triggered from a linked worktree,
+     `git init` mutates the **parent repository's** `.git/config` to
+     `bare = true`, breaking working-tree operations on the primary checkout
+     (`fatal: this operation must be run in a work tree`).
+  2. **Mocked CLI stubs hiding external format-template grammars (and legacy
+     fleet alert fatigue):** unit tests that replace an external CLI (for
+     example, `docker inspect --format '{{json .A}}\t{{json .B}}'`) with a
+     hand-written stub test the author's *assumption* of the CLI's escaping
+     rules instead of the real binary — Go `text/template` prints raw `\t`
+     literally outside quoted `{{"\t"}}`, breaking 100% of live runs even while
+     mocked unit tests stay green. Similarly, shift-left pre-commit workflow
+     guards that block on legacy files without ratchet mode (or flag valid
+     partial-clone idioms such as `fetch-depth: 0` paired with
+     `filter: blob:none`) generate advisory fatigue on real multi-repo fleets.
+- **Fix:**
+  1. **Always strip Git local env vars around scratch-repo calls in hooks:**
+     invoke temporary-repo commands through
+     `env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_COMMON_DIR git -C "$tmpdir" ...`
+     (or `unset $(git rev-parse --local-env-vars)`), and test the hook from
+     inside a **linked worktree** to verify the parent `.git/config` stays
+     `bare = false`.
+  2. **Parse raw structured JSON and calibrate shift-left guards with ratchet
+     mode:** prefer piping raw JSON (`docker inspect <container>`) into
+     `python3`/`jq` over delimiter-concatenated format strings, and exercise at
+     least one real CLI binary before fleet rollout. For fleet-wide pre-commit
+     guards, combine a zero-fork fast path (exit `0` when staged paths do not
+     match target globs), ratchet mode on modified legacy files (block only
+     newly introduced violations vs. `HEAD` plus always-block critical defects,
+     surface unchanged debt as advisory), reason-bearing inline opt-outs, and
+     real-fleet calibration against legitimate idioms (`fetch-depth: 0` +
+     `filter: blob:none`/`tree:0`).
