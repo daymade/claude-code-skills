@@ -47,9 +47,9 @@ global prompt. The sync scripts exist for topology repair, not day-to-day editin
 | Launch Kimi/GLM/DeepSeek/Step profile | `claude-profile` runs source sync, then mirrors enabled plugins |
 | Watcher missing or non-macOS machine | Run `sync-local-skill-sources.py --apply` as a repair command |
 
-Both Python sync scripts take the same cross-process lock — a lock directory kept in the Claude config dir, deliberately OUTSIDE the plugins directory so the sync never mirrors the lock itself into profiles — before changing marketplace JSON, installed plugin metadata, or cache symlinks. This matters because power users may open several tmux panes or terminal windows at once; without one shared lock, simultaneous `claude-profile ...` launches can race on cache symlink creation or `known_marketplaces.json` temp-file replacement.
+The Python sync scripts share a cross-process lock — a lock directory kept in the Claude config dir, deliberately OUTSIDE the plugins directory so the sync never mirrors the lock itself into profiles — before changing marketplace JSON, installed plugin metadata, or cache symlinks. This matters because power users may open several tmux panes or terminal windows at once; without one shared lock, simultaneous `claude-profile ...` launches can race on cache symlink creation or `known_marketplaces.json` temp-file replacement.
 
-The updated helpers serialize lock recovery with a persistent private `.daymade-skill-sync.lock.guard` kernel lock. They reclaim a directory marker only when its recorded PID is confirmed dead; live, missing, malformed or unreadable ownership times out without deleting the marker. Deploy both helpers together; an older helper does not participate in the kernel guard.
+The updated helpers serialize lock recovery with a persistent private `.daymade-skill-sync.lock.guard` kernel lock. They reclaim a directory marker only when its recorded PID is confirmed dead; live, missing, malformed or unreadable ownership times out without deleting the marker. Deploy the helpers together; an older helper does not participate in the kernel guard.
 
 Malformed required marketplace/settings/installed-plugins JSON is preserved and makes plugin sync return nonzero. Profile initialization and launch propagate required synchronization failure before invoking the native CLI, independently of the caller's shell `errexit` setting. An absent marketplace registry remains a successful no-op for a host without marketplaces.
 
@@ -291,20 +291,25 @@ adopted files and then claim an exact publication match.
 8. **Sync through one frozen deployed owner.** Run the source-sync owner from its
    recorded deployment, never from a temporary review worktree. Freeze the
    resolved owner path, script hash and complete `--print-source-inventory` result.
-   Use the same explicit repeated `--repo` set for every managed marketplace
-   required by the activation policy, and the same environment, for dry-run and
-   apply. Inspect every proposed change. Immediately before apply, re-resolve the
-   owner and every repository path, recompute the owner hash and regenerate the
-   complete inventory with the same arguments and environment. Require the hash
-   and inventory bytes to equal the dry-run snapshot; any drift stops before
-   writing and requires a new preview. The recheck and apply must run under a
-   task-held coordination lock or explicit handoff from every managed-repo
+   Invoke that resolved owner path for inventory, dry-run and apply. Use the same
+   explicit repeated `--repo` set for every managed marketplace required by the
+   activation policy, and the same environment, for dry-run and apply. Resolve the
+   personal Skill root before the preview. If `<claude-dir>/skills` is a symlink,
+   preserve that alias and pass its resolved real directory explicitly through
+   `--claude-skills <resolved-root>` for inventory, dry-run and apply; apply rejects
+   a symlink root by design. A missing or non-directory resolved root stops the run.
+   Inspect every proposed change. Immediately before apply, re-resolve the owner,
+   every repository path and the personal root, recompute the owner hash and
+   regenerate the complete inventory with the same arguments and environment.
+   Require the hash and inventory bytes to equal the dry-run snapshot; any drift
+   stops before writing and requires a new preview. The recheck and apply must run
+   under a task-held coordination lock or explicit handoff from every managed-repo
    writer; the source-sync host-state lock is not a repository-content lock.
    Without that handoff, stop rather than claim the preview still applies. Apply
    only the target-authorized adoption through the verified resolved paths. Bind
    the catalog audit to that same verified owner hash and inventory, or use an
-   immutable owner copy under the same lock; a mutable symlink retarget between
-   preview and apply invalidates the preview.
+   immutable owner copy under the same lock; a mutable owner or personal-root
+   symlink retarget between preview and apply invalidates the preview.
 
 Finally read back publication, installed-content, fresh-host discovery and task
 behavior separately. A temporary review worktree is evidence, not an installation
