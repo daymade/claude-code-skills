@@ -456,6 +456,11 @@ When the host registers a shared dispatcher, follow
   wrappers (repeatable `-k` flags instead of pytest's `"a or b"` 0-test false
   green), see
   [Pitfall 90](references/hook_pitfalls.md#90-line-scanning-code-edit-guards-miss-helper-indirected-sdk-calls-and-unittest--k-a-or-b-reports-a-0-test-false-green).
+  For Git hook scripts running scratch-repo commands inside linked worktrees
+  (`env -u GIT_DIR ...` to avoid flipping parent `core.bare = true`), raw-JSON
+  CLI readbacks vs. mocked format-template stubs, and ratchet-mode fleet
+  pre-commit guard calibration, see
+  [Pitfall 91](references/hook_pitfalls.md#91-git-hooks-inheriting-git_dir-into-temp-git-init-corrupt-parent-repos-into-corebare--true-and-mocked-cli-stubs-hide-format-template-bugs).
 - **If the guard needs a release valve, make it a *human* gate, not an env var.**
   A static `GUARD_OK=1` escape hatch is no gate — the model can set the env var
   itself. Use a native macOS dialog (`osascript` — the model can't click);

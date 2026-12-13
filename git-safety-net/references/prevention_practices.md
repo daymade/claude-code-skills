@@ -1129,6 +1129,25 @@ it. Wait for the WIP owner, or use a verified guarded synchronizer that preserve
 unstaged, untracked and ignored content and reconciles HEAD, index and working tree as one
 transaction. A stash-free manual recipe is not a sanctioned substitute.
 
+## Sanitize inherited Git environment variables inside hook-invoked scripts
+
+**Failure mode:** Git exports `GIT_DIR` (and related local repo env vars) into hook subprocesses
+(`pre-commit`, `pre-push`, `post-checkout`). When a hook script runs `git -C "$tmpdir" init` or
+queries a secondary verification repo, `-C "$tmpdir"` does **not** override an already-set
+`GIT_DIR`. Inside a linked worktree, `git init` then rewrites the parent repository's `.git/config`
+with `bare = true`, breaking subsequent Git commands across the primary checkout.
+
+**Prevention:** Clear Git's local repository environment variables before calling `git` against any
+temporary or secondary repository from a hook or hook-called helper:
+
+```bash
+git_isolated() {
+  env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_COMMON_DIR git -C "$tmpdir" "$@"
+}
+# Or in shell scripts targeting any Git version:
+# unset $(git rev-parse --local-env-vars)
+```
+
 ## Set a wider reflog safety window once
 
 The reflog is your recovery window; widen it once, globally, so a busy repo doesn't age work out:
