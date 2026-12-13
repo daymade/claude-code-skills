@@ -268,11 +268,14 @@ For owned, unpushed work, use the authorized local integration workflow. Resolve
 additive registry/changelog conflicts by retaining both authors' intended changes;
 never discard the other contribution with `--ours` or `--theirs`.
 
-The step people skip is the one that catches a bad resolution — **after resolving, prove the only difference from the base is yours:**
+The step people skip is the one that catches a bad resolution — **after resolving, prove the version delta against `origin/main` is exact (neither extra plugins nor missing your own bump):**
+
+> **Silent same-version auto-merge trap:** if a concurrent PR bumped the *same* plugin to the *same* next patch number (e.g., both branches changed `1.18.0` → `1.18.1`), `git merge origin/main` auto-merges `.claude-plugin/marketplace.json` with **zero conflict** and leaves your plugin at `1.18.1 == origin/main` (only `CHANGELOG.md` conflicts). Always run the diff check below after merging base — an empty `{}` output means your bump disappeared and you must advance to the next version (`1.18.1` → `1.18.2`) in both the manifest and changelog.
 
 ```bash
 # Every version the base has vs. what your branch has; the diff must contain
-# ONLY the entry you bumped. Anything else means the resolution ate someone's work.
+# EXACTLY the entries you bumped — extra entries mean you ate someone's work,
+# and a missing entry means a concurrent same-version bump auto-merged to no-op.
 uv run --project <skill-creator-path> --frozen python -c "
 import json,subprocess
 mine=json.load(open('<manifest>'))

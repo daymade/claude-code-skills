@@ -4179,3 +4179,70 @@ action, and a nonblocking fault must not be reported as a healthy no-match.
      unchanged pre-existing drift separately as structured `inherited_*`
      metadata so unrelated PRs stay unblocked while regressions fail
      immediately.
+
+## 89. LLM-backed multi-route hooks suffer failover starvation, hedged fast-fail stalls, and JSON bool/NaN timing coercion
+
+- **Failure:** adding backup LLM routes to a `Stop` judge or reviewer hook still
+  delivers **0% live failover recovery** under real upstream hangs while unit
+  tests with fast mocked exceptions pass 100%, due to five compounding bugs:
+  1. **Serial timeout math starvation and host timeout truncation:** if a hook
+     chains 3 routes sequentially with per-route `timeout=12 s`,
+     `total_budget=17 s`, and host hook `timeout=20 s`, a single hung primary
+     consumes `12 s`, leaving Route 2 with only `5 s` (guaranteed timeout) and
+     Route 3 with `0 s` (`budget_exhausted`). Even if internal `total_budget` is
+     raised, an unchanged host `settings.json` / `hooks.json` `timeout` kills
+     the hook process before Route 2 or Route 3 can reply.
+  2. **Hedged backup fast-failure stalls behind a hung primary:** speculative
+     staggered hedging (launching Route 1 after `hedge_after_seconds` while
+     Route 0 is still in-flight) breaks if the loop only launches Route 2 when
+     `in_flight == 0`. When Route 1 fails immediately (HTTP 4xx/5xx or invalid
+     JSON) while Route 0 remains hung, `in_flight` drops from `2` to `1` and
+     Route 2 stalls until the next hedge timer or Route 0's full timeout,
+     wasting precious failover window.
+  3. **Corrupted failover telemetry and reasoning-token latency blowups:**
+     recording `"hedged": launched > 1` mislabels pure sequential failovers
+     (including `hedge_after_seconds=0`) as hedged; inferring failover from
+     `route != current_primary` overrides explicit `"failover_used": false`
+     records whenever `routes[0]` later rotates; and calling thinking-capable
+     models as binary classifiers without disabling or minimizing reasoning
+     (`reasoning_effort="low"` + JSON mode on OpenAI-compatible routes;
+     `thinking={"type": "disabled"}` on Anthropic-compatible routes) turns a
+     5 s verdict into an >18 s timeout.
+  4. **Silent `bool` and non-finite `NaN`/`Inf` coercion in JSON timing
+     configs:** in Python, `float(True) == 1.0` and `float(False) == 0.0`, so
+     `float(cfg["hedge_after_seconds"])` without `not isinstance(raw, bool)` and
+     `math.isfinite(val)` silently collapses `true`/`false` overrides into
+     `1.0 s`/`2.0 s` (firing Route 2 speculatively on almost every call) or
+     propagates `NaN`/`Inf` into timeout math.
+  5. **Budget-deadline race drops ready replies and in-flight attribution:**
+     exiting the wait loop on `remaining <= 0` without draining
+     `results_q.get_nowait()` discards a valid reply that arrived milliseconds
+     before wake-up and drops the names of still-in-flight routes from the
+     error summary.
+- **Fix:**
+  1. **Use staggered hedged failover with per-in-flight deadlines and daemon
+     workers:** run each route attempt in a daemon thread (so losing hung
+     sockets never block hook exit), track `active_hedge_deadlines[idx] = now +
+     eff_hedge`, and launch the next route whenever `in_flight == 0` **or**
+     `now >= max(active_hedge_deadlines.values())` — so a fast-failing hedged
+     Route 1 triggers Route 2 immediately while a failing Route 0 still lets a
+     healthy in-flight Route 1 finish. Drain `results_q.get_nowait()` before
+     declaring total-budget exhaustion and attribute still-in-flight routes.
+  2. **Tune judge routes for low-latency structured verdicts and honest
+     telemetry:** disable/minimize reasoning per route protocol, set `hedged =
+     True` only when launching while `in_flight > 0`, and check
+     `rec.get("failover_used") is True` before falling back to
+     `route != primary` only when `failover_used is None`.
+  3. **Enforce timing math and strict numeric parsing in `--doctor` and
+     `load_config()`:** reject `isinstance(raw, bool)` and non-finite floats in
+     every timing parser; make `--doctor` assert **every** registered host
+     config has explicit `timeout >= total_budget_seconds + 3`, assert Route 2
+     and Route 3 worst-case windows (`total_budget - hedge_after`,
+     `total_budget - 2 * hedge_after`) leave real completion headroom, and
+     surface the 7-day failover rescue rate from `audit.jsonl`.
+  4. **Calibrate failover against hung-socket injection, not only fast
+     exceptions:** add unit tests covering hung-primary + fast-failing-Route-1
+     → immediate Route-2 launch, `hedged is False` on sequential failover and
+     `hedge=0`, rotated-primary `failover_used: false`, `bool`/`NaN` config
+     rejection, and live forced-hang probes verifying actual Route 2 and Route 3
+     wall-clock rescue.
