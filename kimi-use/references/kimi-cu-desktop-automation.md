@@ -48,6 +48,15 @@
 - `get_app_state` 只剩 menubar 时，先核窗口目录与当前状态，不直接判 app 失效。重开目标窗口曾恢复 AX；重启 app 会断开 MCP、模拟器或其它 session，不能作为默认恢复。
 - System Events 的枚举与尺寸调整属于不同能力；旧实测中调整尺寸可用而窗口枚举不稳定。只在当前接口和任务授权覆盖时使用，调整后重新绑定观察。
 
+### 锁屏态 AX 失效（`-25201`）与无前台接管边界
+
+系统防休眠（如 `Amphetamine`、`caffeinate -i`）阻止的是系统睡眠，不阻止显示屏息屏锁屏。控制台锁屏后，即使 KimiCU 服务与 TCC 权限全部正常，macOS Accessibility 也会返回 `ax_error: -25201` 或 0 个 AX 节点。
+
+- **先判锁屏再决定恢复**：遇到大面积 `-25201` 或 AX 树归零时，先运行只读检查：
+  `ioreg -n Root -d1 -a | plutil -extract IOConsoleUsers.0.CGSSessionScreenIsLocked raw -`
+  （返回 `true` 即已锁屏；`false` 或键缺失为未锁屏），不要盲目循环重试 AX 或重启目标应用/MCP。
+- **锁屏下的无 GUI 替代路径**：若剩余任务只需向**已登录且运行中的浏览器**触发 URL 跳转或文件下载、无需点击 DOM 或填表，可通过 LaunchServices 后台交付（如 `open -g -a "Google Chrome" "<url>"`）——该通道不依赖 Accessibility、不抢前台，锁屏状态下仍可触发已登录浏览器拉取；交付是否完成一律按目标落盘目录与文件格式/解码校验独立读回，不把 `open` 返回 0 当成下载成功。真正依赖 GUI/DOM 交互的步骤在锁屏态下必须暂停，待会话解锁后重新观察再继续。
+
 ## 表单/表格填写配方
 
 以下是旧 Electron/webview 的可验证候选；当前页面或合同不匹配时停止套用：

@@ -14,7 +14,7 @@
 2. **写 mihomo 配置**（敏感凭据只进 0600 临时文件，不进上下文/日志）：
 
 ```yaml
-interface-name: en0          # 绑物理网卡绕开本机 TUN（按当时实际物理口替换；先 `ipconfig getifaddr en0/en1...` 枚举确认）
+interface-name: en0          # 绑物理网卡绕开本机 TUN（按当时实际物理口替换；遍历 `ifconfig -l` 所有 `en*` 并用 `ipconfig getifaddr` 确认，勿只查 en0..en3，外接网卡常落 en4+）
 mode: global
 log-level: warning
 external-controller: 127.0.0.1:19090
