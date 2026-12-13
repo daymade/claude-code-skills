@@ -111,7 +111,7 @@
       "name": "kimi-use",
       "source": "./kimi-use",
       "strict": false,
-      "version": "1.8.12",
+      "version": "1.8.13",
       "category": "developer-tools",
       "keywords": [
         "kimi",
@@ -278,7 +278,7 @@
       "description": "OpenAI Codex operations and design exploration suite bundling model-aware long-context workstation setup, local Codex delegation, generated-image review, static visual-direction selection, and runnable HTML interaction Design Boards under one shared namespace.",
       "source": "./daymade-codex",
       "strict": false,
-      "version": "2.4.30",
+      "version": "2.4.31",
       "category": "suite",
       "keywords": [
         "suite",
@@ -1433,7 +1433,7 @@
       "description": "Backs up Codex/Claude/agy sessions across terminals, restores IDs in Ghostty and locates open tabs (保存会话/重启前备份/恢复窗口/会话找不到). Lists, attaches, saves and moves UU Remote sessions to ordinary Ghostty tabs (网易 UU). Audits survivors and takes automatic change-only snapshots (定期增量快照). Switches unmanaged Codex accounts (额度耗尽换号). Minions native_runtime uses Account Manager. Targets Ghostty input and background /compact (批量压缩). Use dedicated workflows for --resume help, standalone screenshots and general tmux administration.",
       "source": "./ghostty-use",
       "strict": false,
-      "version": "1.20.6",
+      "version": "1.20.7",
       "category": "developer-tools",
       "keywords": [
         "ghostty",
