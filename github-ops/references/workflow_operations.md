@@ -915,6 +915,17 @@ long-lived process.
    is a quoting minefield (`-replace '"',''''` is a parse error) — construct records with
    `ConvertTo-Json`.
 
+4. **Docker Compose `up -d` can silently skip recreating a drifted runner container.** When
+   updating security hardening (`cap_drop: [ALL]`) or proxy environment variables on a
+   Docker-hosted runner, Docker Compose can print `Container ... Running` and exit `0` without
+   recreating an existing container whose `com.docker.compose.config-hash` label already matches
+   despite stale runtime `HostConfig.CapDrop` or `Config.Env`. After confirming the runner is
+   isolated and idle, pass `docker compose up -d --force-recreate --no-deps` and independently
+   read back the live container via `docker inspect --format '{{json .HostConfig.CapDrop}} {{json .Config.Env}}' <container>`.
+   When upgrading a legacy runner to `cap_drop: [ALL]`, also clear any root-owned directories
+   left inside `_work/` before running isolated validation so the job-completed hygiene hook does
+   not fail with `PermissionError`.
+
 ## Purging Public Run History
 
 Deleting workflow runs does NOT remove every publicly visible trace. The anonymous-visible surfaces of a repository are: releases, tags, `actions/runs`, `deployments`, `actions/artifacts`, pull requests (closed PRs and their commit history are permanent), branches, and attestations.
