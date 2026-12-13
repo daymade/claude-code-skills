@@ -439,6 +439,15 @@ the named result is decided; do not add a reviewer merely because a small fix la
      mode. Missing/duplicate anchors or stale output are failures.
    - Search for stale facts, shorthand, unsupported claims, broken file paths, and
      duplicated version/status values.
+   - Audit cross-metric and interactive-model consistency before sign-off (0 JS errors and
+     clean layout do not catch logic contradictions): (a) verify same-sentence arithmetic
+     so adjacent yield/budget figures never contradict under their stated assumptions;
+     (b) when pairing an unfiltered raw inventory count with a smaller audited-usable
+     count, state the funnel boundary explicitly; (c) reconcile top hero KPIs against
+     the default active scenario and reverse-deduced targets whenever they represent
+     different capacity tiers; (d) ensure every comparison delta badge (`+X%` / `×N`)
+     labels its exact baseline vs. target path, and ensure hypothetical preset buttons
+     visibly mark the view as a scenario assumption rather than live measured stock.
 9. **Independent reader review — and leave a file saying it happened.** The reviewer
    must start with no inherited conversation or author reasoning: in Codex use
    `fork_turns: "none"`; in Claude Code start a separate non-fork `general-purpose`
