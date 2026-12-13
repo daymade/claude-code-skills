@@ -79,6 +79,18 @@ installed entry when local use is in scope. Keep source, distribution-form, inst
 identity and business-result evidence distinct. Reuse unchanged evidence; this recipe
 does not require a new test suite, browser or live login for an instruction-only Skill.
 
+**Post-merge verification when the shared local source checkout is occupied:** If the
+PR has already merged to `origin/main` but the primary local source checkout (which
+host skill symlinks target) is actively held by another branch or live uncommitted
+work, do not switch branches, pull over live work, or redirect shared host symlinks.
+Instead, materialize a temporary isolated checkout at the exact merged commit SHA,
+create a temporary consumer symlink directory pointing at the merged skill directory,
+run readback plus applicable validation and tests through that symlinked consumer path,
+and remove the temporary checkout and symlinks afterward. Report two separate facts:
+(1) the isolated consumer-symlink verification result at the exact merged commit, and
+(2) the untouched live host installation state (current branch, `HEAD`, and whether it
+already includes the merged commit).
+
 **Multi-root symlink safety:** On hosts that mirror or auto-sync multiple local skill
 roots (such as `~/.agents/skills/<name>` and `~/.claude/skills/<name>`), check whether a
 target symlink already exists (`test -L`) or replace in place with `ln -sfn` instead of
