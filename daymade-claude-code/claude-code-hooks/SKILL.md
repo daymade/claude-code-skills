@@ -450,6 +450,12 @@ When the host registers a shared dispatcher, follow
   host `timeout >= total_budget + 3` headroom checks, low-latency per-route
   reasoning kwargs, and strict non-bool/finite timing parsing), see
   [Pitfall 89](references/hook_pitfalls.md#89-llm-backed-multi-route-hooks-suffer-failover-starvation-hedged-fast-fail-stalls-and-json-boolnan-timing-coercion).
+  For code-edit `PreToolUse` guards checking paired SDK calls across helpers
+  and partial `Edit` hunks (bounded AST call-graph reachability + on-disk AST
+  lookup + broad 0-fork fast-path keywords) and stdlib `unittest -k` `--selftest`
+  wrappers (repeatable `-k` flags instead of pytest's `"a or b"` 0-test false
+  green), see
+  [Pitfall 90](references/hook_pitfalls.md#90-line-scanning-code-edit-guards-miss-helper-indirected-sdk-calls-and-unittest--k-a-or-b-reports-a-0-test-false-green).
 - **If the guard needs a release valve, make it a *human* gate, not an env var.**
   A static `GUARD_OK=1` escape hatch is no gate — the model can set the env var
   itself. Use a native macOS dialog (`osascript` — the model can't click);

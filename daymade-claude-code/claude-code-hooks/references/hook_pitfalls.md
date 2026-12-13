@@ -4246,3 +4246,45 @@ action, and a nonblocking fault must not be reported as a healthy no-match.
      `hedge=0`, rotated-primary `failover_used: false`, `bool`/`NaN` config
      rejection, and live forced-hang probes verifying actual Route 2 and Route 3
      wall-clock rescue.
+
+## 90. Line-scanning code-edit guards miss helper-indirected SDK calls, and `unittest -k "a or b"` reports a 0-test false green
+
+- **Failure:** two silent false-negative defects frequently ship together in
+  code-editing `PreToolUse` guards (`Write`/`Edit`/`apply_patch`) and their
+  `--selftest` wrappers:
+  1. **Helper indirection and partial-hunk blindness:** a guard intended to
+     block an unsafe API pair inside one workflow (for example, calling a
+     paid-egress `bucket.get_object()` readback inside an upload/publish
+     verification path while keeping a separate `download()` / restore function
+     allowed in the same file) checks only lines or direct function bodies. Real
+     production code routes through helpers (`publish()` → `verify_object()` →
+     `get_version()` → `bucket.get_object()`), so a direct-body matcher misses
+     the violation completely. Worse, when an agent edits only a helper in a
+     partial `Edit` hunk, neither the outer `publish()` root nor the leaf SDK
+     call may appear inside the hunk text — and an overly narrow 0-fork Bash
+     fast-path keyword list (`*get_object*`) exits `0` before the Python
+     classifier ever runs.
+  2. **`unittest -k "a or b"` silent 0-test pass:** in a stdlib `unittest`
+     `--selftest` wrapper, borrowing pytest's boolean filter expression
+     (`python3 -m unittest module -k "test_a or test_b"`) matches zero tests:
+     on Python ≤ 3.11 (including macOS `/usr/bin/python3`) it prints
+     `Ran 0 tests in 0.000s` / `OK` and exits `0`; on Python 3.12+ it exits
+     `5` (`NO TESTS RAN`), which still turns into a silent pass whenever a
+     wrapper's fail-open `EXIT` trap masks non-`2` statuses. The health check
+     records a green selftest while executing nothing.
+- **Fix:**
+  1. **Use bounded AST call-graph reachability plus on-disk context for partial
+     edits:** parse Python targets with `ast`, build function-to-callee edges,
+     propagate risky leaf calls transitively (bounded depth) from upload/verify
+     entry functions, and exempt standalone `download`/`restore` functions not
+     reachable from those roots. For partial `Edit` hunks, merge or consult the
+     target file's existing AST on disk when available so helper-only edits
+     still resolve their callers/callees. Keep the 0-fork Bash fast-path filter
+     broad enough to match edit/helper keywords (`*put_object*`, `*verify_*`,
+     etc.), not only the leaf SDK symbol, and calibrate against both full-file
+     writes and real partial edit hunks from production code.
+  2. **Use repeatable `-k` flags and assert executed count in `unittest`
+     selftests:** pass `-k test_a -k test_b` (stdlib `unittest` ORs repeated
+     `-k` patterns) instead of `"test_a or test_b"`, and verify that the run
+     actually executed the expected tests (`Ran N tests` with `N >= expected`)
+     rather than treating exit `0` alone as proof (#46).
