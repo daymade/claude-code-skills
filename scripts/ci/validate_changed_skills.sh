@@ -13,23 +13,34 @@
 #   stale — and it still blocks any newly introduced breakage.
 #
 # Run locally: scripts/ci/validate_changed_skills.sh [base-ref]     # base defaults to origin/main
+# CI supplies --exact-base <commit> or --all if the event diff is unavailable.
 
 set -uo pipefail
 
 cd "$(dirname "$0")/../.." || exit 1
 
-BASE_REF="${1:-origin/main}"
 VALIDATOR="daymade-skill/skill-creator/scripts/quick_validate.py"
 
 [ -f "$VALIDATOR" ] || { echo "FAIL: validator missing at $VALIDATOR"; exit 1; }
 
-if ! git rev-parse --verify "$BASE_REF" >/dev/null 2>&1; then
-  echo "FAIL: base ref '$BASE_REF' is unknown here — fetch it first (a stale or missing base"
-  echo "      makes every verdict below meaningless)"
-  exit 1
-fi
-
-MERGE_BASE="$(git merge-base "$BASE_REF" HEAD)" || { echo "FAIL: no merge base with $BASE_REF"; exit 1; }
+case "${1:-}" in
+  --all)
+    BASE=""
+    BASE_REF=""
+    ;;
+  --exact-base)
+    BASE_REF="${2:-}"
+    if [[ ! "$BASE_REF" =~ ^[0-9a-f]{40}$ ]] || ! git cat-file -e "${BASE_REF}^{commit}"; then
+      echo "FAIL: exact comparison requires an available base commit" >&2
+      exit 1
+    fi
+    BASE="$BASE_REF"
+    ;;
+  *)
+    BASE_REF="${1:-origin/main}"
+    BASE="$(git merge-base "$BASE_REF" HEAD)" || { echo "FAIL: no merge base with $BASE_REF"; exit 1; }
+    ;;
+esac
 
 # PREFLIGHT — prove the validator can actually run before trusting a single verdict.
 #
@@ -46,20 +57,33 @@ if ! python3 -c 'import yaml' >/dev/null 2>&1; then
   exit 1
 fi
 
-# Walk up from each changed file to the directory that owns a SKILL.md.
-skills="$(
-  git diff --name-only "$MERGE_BASE"...HEAD | while IFS= read -r path; do
-    dir="$(dirname "$path")"
-    while [ "$dir" != "." ] && [ "$dir" != "/" ]; do
-      [ -f "$dir/SKILL.md" ] && { echo "$dir"; break; }
-      dir="$(dirname "$dir")"
+# Walk up from each tracked entry or changed file to its nearest skill.
+skill_dirs() {
+  while IFS= read -r -d '' path; do
+    while [[ "$path" == */* ]]; do
+      path="${path%/*}"
+      if [ -f "$path/SKILL.md" ]; then
+        printf '%s\n' "$path"
+        break
+      fi
     done
   done | sort -u
-)"
+}
+
+if [ -n "$BASE" ]; then
+  skills="$(git diff --no-renames --name-only -z "$BASE" HEAD -- | skill_dirs)" || exit 1
+else
+  echo "Validating all skill directories because no event baseline was verified."
+  skills="$(git ls-files -z -- ':(glob)**/SKILL.md' | skill_dirs)" || exit 1
+  if [ -z "$skills" ]; then
+    echo "FAIL: full validation found no tracked skills" >&2
+    exit 1
+  fi
+fi
 
 if [ -z "$skills" ]; then
   # This OK must say WHAT IT LOOKED AT, for the same reason as the PREFLIGHT above: the
-  # walk reads the COMMITTED diff ($MERGE_BASE...HEAD), so staged-but-uncommitted edits are
+  # walk reads the COMMITTED diff ($BASE..HEAD), so staged-but-uncommitted edits are
   # invisible to it. "you genuinely touched no skill" and "you touched three skills and have
   # not committed them yet" then print the identical green line.
   #
@@ -83,7 +107,7 @@ if [ -z "$skills" ]; then
   # than matching path fragments: a first attempt used a grep for `scripts/`, which
   # matched this very checker (it lives in scripts/ci/) and failed on a clean tree —
   # the same "my instrument matched my own text" defect twice in one session.
-  examined="$(git diff --name-only "$MERGE_BASE"...HEAD | wc -l | tr -d ' ')"
+  examined="$(git diff --no-renames --name-only "$BASE" HEAD -- | wc -l | tr -d ' ')" || exit 1
   uncommitted_skills="$(
     git status --porcelain | awk '{print $NF}' | while IFS= read -r path; do
       dir="$(dirname "$path")"
@@ -102,7 +126,7 @@ if [ -z "$skills" ]; then
     exit 1
   fi
   echo "OK: this change touches no skill directory"
-  echo "    scope: the committed diff $MERGE_BASE...HEAD ($examined file(s) examined)"
+  echo "    scope: the committed diff $BASE..HEAD ($examined file(s) examined)"
   uncommitted="$(git status --porcelain | wc -l | tr -d ' ')"
   if [ "$uncommitted" != "0" ]; then
     echo "    NOTE: $uncommitted uncommitted path(s) were NOT examined. If your skill edits are"
@@ -145,7 +169,8 @@ while IFS= read -r skill; do
   # It fails now. Did it also fail at the base? Then it is not this change's doing.
   base_copy="$workdir/$(echo "$skill" | tr '/' '_')"
   mkdir -p "$base_copy"
-  if git archive "$MERGE_BASE" "$skill" 2>/dev/null | tar -x -C "$base_copy" 2>/dev/null \
+  if [ -n "$BASE" ] \
+     && git archive "$BASE" "$skill" 2>/dev/null | tar -x -C "$base_copy" 2>/dev/null \
      && [ -f "$base_copy/$skill/SKILL.md" ] \
      && ! validate "$base_copy/$skill"; then
     echo "  known     $skill (already failing on $BASE_REF — not caused by this change)"
@@ -162,8 +187,8 @@ EOF
 
 echo
 if [ "$regressions" -gt 0 ]; then
-  echo "FAIL: $regressions of $checked touched skill(s) newly fail validation"
+  echo "FAIL: $regressions of $checked skill(s) failed validation"
   exit 1
 fi
 
-echo "OK: $checked touched skill(s) validated ($preexisting pre-existing issue(s) carried, not introduced here)"
+echo "OK: $checked skill(s) validated ($preexisting pre-existing issue(s) carried, not introduced here)"
