@@ -4063,3 +4063,86 @@ action, and a nonblocking fault must not be reported as a healthy no-match.
      installed adapter's own `--selftest` / `--selftest-full`), and run
      bidirectional pairs (both expected-deny and expected-allow controls) on
      every host before declaring deployment complete.
+
+## 86. `PermissionRequest` hooks: over-broad `updatedPermissions`, terminal focus steal, and replacing tracked independent handlers
+
+- **Failure:** wiring a custom confirmation surface into Claude Code's
+  `PermissionRequest` hook routinely breaks in three distinct ways:
+  1. **Unverified session grants (`updatedPermissions`):** echoing Claude's
+     `permission_suggestions` back into `hookSpecificOutput.decision.updatedPermissions`
+     after checking only `toolName` and `destination == "session"` silently
+     approves whole-tool rules (empty `ruleContent`), wildcard prefixes
+     (`Bash(cmd:*)`), or unrelated rules that match a free-text input field
+     (for example, a `WebFetch` rule matching `tool_input.prompt` rather than
+     the requested `url` host) without ever displaying that scope to the human.
+  2. **Interrupting an active terminal user:** popping an immediate desktop
+     modal whenever `PermissionRequest` fires collides with the terminal prompt
+     the user is already looking at, and using `osascript` to inspect the
+     frontmost app triggers Automation TCC prompts or host fallback gates.
+  3. **Replacing an existing independent handler:** overwriting an existing
+     `PermissionRequest` entry (such as a companion hardware/status hook) in
+     `settings.json` causes a consolidated policy manager's independent-group
+     ledger check to fail with `existing independent hook group removed/changed`.
+- **Fix:**
+  1. Validate session-grant suggestions strictly by **per-tool permission
+     semantics** — never fall back to matching arbitrary scalar values in
+     `tool_input`: accept only exact `Bash` commands, literal `//`-anchored
+     file paths for file tools (`Read`/`Edit`/`Write`/`MultiEdit`/`NotebookEdit`),
+     and `domain:<host>` parsed from a valid HTTP(S) `url` for `WebFetch`
+     (reject wildcards, whole-tool rules, persistent destinations, and unknown
+     tools). Render the exact verified rule scope visibly on the approval card
+     whenever a session-allow button is offered, and prohibit session grants
+     entirely in shared policy for outbound-messaging guards.
+  2. Detect the foreground app on macOS via root-owned, zero-TCC
+     `/usr/bin/lsappinfo info -only name -only bundleid $(/usr/bin/lsappinfo front)`
+     (under a sub-second timeout). Escalate immediately (`0s`) when the user is
+     away/locked or focused on a non-terminal app, apply a short quiet grace
+     window (e.g. `6s`) when a terminal is frontmost, and wire `SIGTERM`/`SIGINT`
+     to cancel cleanly before displaying — or settle any already-sent remote
+     card — when the user answers directly in the terminal.
+  3. When an independent `PermissionRequest` handler is already tracked by a
+     policy-consolidation ledger, append the new handler in the same matcher
+     group (using a `--skip-*` opt-out flag if the hook otherwise forwards to
+     that sibling) instead of replacing the original handler slot, then run
+     the host health check to confirm zero new ledger violations.
+
+## 87. Shell-to-Python confirmation bridges and macOS trust-chain pitfalls
+
+- **Failure:** wrapping a Python confirmation coordinator or native macOS UI
+  binary behind a Bash hook introduces four subtle fail-open / false-block bugs:
+  1. **Discarded producer exit status:** reading fields from
+     `{ read ...; } < <(python3 bridge.py ...)` in Bash silently drops the
+     producer's non-zero exit code. A failing bridge that printed a verdict
+     before exiting `42` is accepted with consumer exit `0`.
+  2. **NUL-stripped `--self-test` verification:** verifying a native binary's
+     self-test output via `out="$(binary --self-test)"` in Bash silently strips
+     embedded NUL bytes and trailing newlines, accepting malformed receipts or
+     older protocol versions.
+  3. **Partial trust chain (leaf-only checks):** validating only
+     `coordinator.py` before `exec_module` leaves both the Bash-invoked Python
+     adapter script and sibling `.py` modules imported from `coordinator.py`'s
+     directory unchecked.
+  4. **POSIX-only vs. blanket-ACL trust checks on macOS:** checking only
+     owner UID and POSIX mode `0o022` misses extended write ACLs
+     (`chmod +a "... allow write"`), while rejecting *any* path that carries an
+     ACL (`+` in `ls -ld`) false-positives on Apple's standard
+     `0: group:everyone deny delete` ACL present on `~`, `~/Library`, and
+     `~/Library/Application Support`.
+- **Fix:**
+  1. Write the producer's structured output to an unlinked `0600` temp file (or
+     capture its stdout and exit code explicitly) and require producer exit `0`
+     **before** reading or accepting the verdict.
+  2. Verify native `--self-test` stdout as exact raw bytes (via Python or `cmp`)
+     including a versioned protocol marker (e.g. `"protocol":2`) and trailing LF.
+  3. Validate the full trust chain before execution: verify the adapter script's
+     ancestry before launching Python on it, verify `coordinator.py` and every
+     present sibling `.py` module in its directory before `exec_module`, and
+     preserve explicit test-stub override env vars
+     independently of whether production callers spell `osascript` or
+     `/usr/bin/osascript`.
+  4. On macOS, inspect extended ACL entries via `ACL_TYPE_EXTENDED`
+     (`acl_get_file`/`acl_get_fd` + `acl_to_text`): permit `deny` entries such
+     as Apple's default `group:everyone deny delete`, and reject any `allow`
+     entry granting write/delete/append/add_file/add_subdirectory/delete_child/
+     writeattr/writeextattr/writesecurity/chown permissions across both the
+     raw and resolved ancestor chains.
