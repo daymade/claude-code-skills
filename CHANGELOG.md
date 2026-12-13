@@ -8,6 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 - **claude-code-hooks** (`daymade-claude-code` v5.3.56 → v5.3.57). Add Pitfall #90 in `references/hook_pitfalls.md` (linked from `SKILL.md` Rule 4) covering AST transitive call-graph + on-disk file lookup for helper-indirected SDK violations in `Write`/`Edit`/`apply_patch` `PreToolUse` guards (with broadened 0-fork fast-path keywords for partial hunks) and replacing pytest's `"a or b"` filter syntax with repeatable `unittest -k` flags plus non-zero executed-test assertions in `--selftest` wrappers.
+- **macos-watchdog** (`daymade-macos` v1.36.11 → v1.36.12). Document `AbandonProcessGroup` and detached `PPID=1` child-worker protection before `launchctl bootout` in `references/event-driven-observers.md` and `references/launchd-plist-reference.md`; decouple fresh `health.json` persistence from alert-delivery `state.json` retries and fail closed on upstream top-level `error` / `status="unknown"` receipts in `references/alert-discipline.md`; add idempotent quarantine-recovery digest/schema checks in `references/interrupted-batches.md`; route both pitfalls from `SKILL.md`.
+
 - **data-visualization-discipline** (`data-visualization-discipline` v1.1.11 → v1.1.12). Add shared-scale funnel comparisons and check that executive charts use plain business language.
 - **data-analysis-discipline** (`data-analysis-discipline` v1.0.0 → v1.0.1). Verify the destination audience and preserve traceable raw records within authorized private or partner workspaces.
 - **report-with-html** (`report-with-html` v1.7.13 → v1.7.14). Add multi-round batch approval guidance with keyboard triage, approved-content digests, and structured verdict exports.

@@ -38,7 +38,11 @@ Seal interrupted evidence as incomplete, retain historical gap accounting, and
 resume a fresh batch once ownership and storage/archive guards permit it. Recheck
 transient reconciliation failures in the same supervisor; a cleared blocker must
 not remain latched in memory. Preserve the original failure until later evidence
-actually proves recovery; do not manually clear its health state.
+actually proves recovery; do not manually clear its health state. When running
+quarantine recovery, never treat a stale `quarantine.json` alone as proof that a
+job is still failed: if execution state is already `completed`, verify the
+completed `result.json` digest and schema integrity before skipping as already
+resolved so recovery cannot clobber verified output.
 
 ## Accept the installed recovery path
 

@@ -4266,8 +4266,11 @@ action, and a nonblocking fault must not be reported as a healthy no-match.
      classifier ever runs.
   2. **`unittest -k "a or b"` silent 0-test pass:** in a stdlib `unittest`
      `--selftest` wrapper, borrowing pytest's boolean filter expression
-     (`python3 -m unittest module -k "test_a or test_b"`) matches zero tests,
-     prints `Ran 0 tests in 0.000s` / `OK`, and exits `0`. The health check
+     (`python3 -m unittest module -k "test_a or test_b"`) matches zero tests:
+     on Python ≤ 3.11 (including macOS `/usr/bin/python3`) it prints
+     `Ran 0 tests in 0.000s` / `OK` and exits `0`; on Python 3.12+ it exits
+     `5` (`NO TESTS RAN`), which still turns into a silent pass whenever a
+     wrapper's fail-open `EXIT` trap masks non-`2` statuses. The health check
      records a green selftest while executing nothing.
 - **Fix:**
   1. **Use bounded AST call-graph reachability plus on-disk context for partial

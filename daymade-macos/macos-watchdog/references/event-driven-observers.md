@@ -179,8 +179,14 @@ Implement in the observer and convergence worker:
    the worker's own task/queue state. When batch-upgrading or reloading a group
    of LaunchAgents, also check `launchctl print-disabled gui/$(id -u)` so
    intentionally disabled legacy or superseded jobs stay disabled rather than
-   being silently re-enabled. A missing PID alone does not prove there
-   is no pending work. Coordinate or defer replacement if ownership, active
+   being silently re-enabled. A missing PID or `active count = 0` alone does
+   not prove there is no in-flight work: unless `AbandonProcessGroup` is
+   explicitly `true` in the plist, `launchctl bootout` tears down the job's
+   entire process group — including detached `PPID=1` worker children spawned
+   by a launcher that already exited `0`. Check both `launchctl print` and `ps`
+   for detached worker children alongside the worker's own queue/active-job
+   state, and wait for natural idle instead of reloading mid-work. Coordinate
+   or defer replacement if ownership, active
    work or pending intent is unknown; preserve pending intent for recovery.
    A shared daemon's PPID identifies a launcher, not a session. Low CPU, GUI exit
    or process age does not prove an MCP kernel has no retained state or work.
