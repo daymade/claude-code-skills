@@ -26,7 +26,7 @@ Design patterns for the contract clauses in SKILL.md, each with the sanitized wa
 
 **War story.** A proxy-repair watchdog's ladder ended with `notify "all failed, needs human"` and **did not reset its dead counter**. Next cycle the counter still exceeded the patient threshold → full ladder again → notify again. On an unfixable network (real-IP reachable, domain path hijacked — a captive portal the watchdog cannot fix), this re-ran the entire ladder plus a chat notification every 5 minutes forever, each round re-launching the proxy app to the foreground. The user's report: "it keeps opening the app; I quit it and it comes back." `ThrottleInterval` cannot fix this — the job exits 0 every time; the spam is application-level, so the silence must be too.
 
-**Implementation.** `scripts/watchdog-cooldown.sh` — source and wire three call sites: gate at entry (`paused_any`), record on ladder exhaustion (`record_exhausted`), clear on real heal (`clear_exhausted`). Manual `pause`/`resume` subcommands included as the human override.
+**Implementation.** `scripts/watchdog-cooldown.sh` — source and wire these call sites: gate at entry (`paused_any`), record on ladder exhaustion (`record_exhausted`), clear on real heal (`clear_exhausted`). Manual `pause`/`resume` subcommands included as the human override.
 
 ## Pattern 4: Never resurrect a user-quit app
 
@@ -93,10 +93,42 @@ means "no reports existed at this reviewed start," not "ignore future panic
 reports." Keep boot/session identity and other guards independent; establishing
 a cold-start baseline never bypasses them.
 
-**Acceptance.** Use four inputs: an empty current inventory with an empty
+**Acceptance.** Use these inputs: an empty current inventory with an empty
 baseline passes; the first newly appearing matching report fails; a changed
 known report fails; and a known unchanged report passes. Add a separate
 boot-session mismatch control and an unreadable-directory control. Each must
 fail before the guarded interface operation. Later runs continue to fail for as
 long as the new report remains outside the baseline; only an explicit review
 and re-baseline admits it.
+
+## Pattern 11: Read-only CLI checks must never mutate shared privileged daemon state
+
+**Pattern.** When a script serves both a privileged `launchd` daemon and an interactive CLI inspection subcommand (`status`, `check`, `doctor`), running the inspection path from an unprivileged or non-TCC shell must **never** write or advance persistent circuit-breaker, failure-counter, or TCC-cooldown state files owned by the daemon. Pass an explicit read-only guard (such as `*_READONLY=1` or `--readonly`) from inspection subcommands into every shared helper so permission-denied reads report failure cleanly without mutating daemon state.
+
+**War story.** A network watchdog shared a helper that read a TCC-protected app container and recorded a 6-hour TCC-denied cooldown file whenever reads failed, preventing the LaunchAgent from hammering a denied permission. An operator ran `<watchdog> status` from an interactive agent shell that lacked TCC; the shared helper tripped on `Operation not permitted` and wrote the daemon's cooldown file, threatening to blind the TCC-authorized LaunchAgent for 6 hours even though the daemon itself had intact access. Fix: pass `*_READONLY=1` on `status` and inspection paths so non-daemon callers report the probe error without creating or refreshing shared cooldown/backoff state.
+
+**Acceptance.** Run the read-only CLI subcommand against an unreadable protected path while pointing at a scratch state directory and assert that exit output reports the failure while no cooldown, failure-counter, or circuit-breaker state file is created or modified; then run the normal daemon path against the same unreadable fixture and assert the cooldown state file IS written as expected.
+
+## Pattern 12: Bound every child invoked from a persistent `KeepAlive` loop (do not assume GNU `timeout`)
+
+**Pattern.** When a persistent `KeepAlive: true` shell daemon invokes a child script synchronously inside its loop (for example, running a metrics exporter or probe after each tick), always wrap the child with a wall-clock timeout that works under launchd's minimal `PATH` (`/usr/bin:/bin:/usr/sbin:/sbin`). macOS does not ship `/usr/bin/timeout`, and `/opt/homebrew/bin/timeout` is absent from default launchd `PATH`; use `/usr/bin/perl -e 'alarm shift; exec @ARGV' <seconds> <cmd> ...` (exits `142` on `SIGALRM`) or an equivalent built-in watchdog.
+
+**Why.** If a synchronous child hangs (an XPC stall across sleep/wake, a wedged subprocess, or disk/SQLite stall), the parent shell blocks forever while remaining alive, so `launchd` `KeepAlive` never restarts it and every downstream sample stops silently.
+
+**Acceptance.** Point the child hook at a stub that sleeps longer than the configured timeout under `PATH=/usr/bin:/bin:/usr/sbin:/sbin`, run one loop iteration, and assert the child is terminated within the bound (`rc=142`), a warning is logged, and the loop advances cleanly to the next tick.
+
+## Pattern 13: Fail-closed shell gates must use a distinct non-error exit sentinel
+
+**Pattern.** In a shell guard written as `if is_busy; then defer`, returning a child interpreter's raw exit status (`0` = busy, `1` = safe) fails **open** whenever the child fails to execute (`126`/`127`), is killed by a signal (`>128`), or raises an unhandled exception before `try:` (e.g., an import or stale-interpreter error exiting `1`, which collides with "safe"). Wrap all imports inside `try:`, exit with a distinct non-error sentinel (such as `sys.exit(10)`) **only** when the scan explicitly confirms no active work, and map exit codes explicitly in shell (`[ "$rc" -eq 10 ] && return 1; return 0`).
+
+**War story.** A transfer-avoidance guard ran an embedded Python SQLite check before reloading a network tunnel. Because `if check_active; then` treated only exit `0` as busy, a stale `uv`-managed interpreter path or pre-`try` import failure returned non-zero and silently fell through as "safe to reload" while the app was running. Moving imports inside `try:` and requiring an explicit sentinel exit code (`10`) closed the gap.
+
+**Acceptance.** Exercise the guard with an unreadable/corrupt database fixture and with a broken/non-executable interpreter override (`PYTHON_BIN=/nonexistent`); assert both return `0` (defer/busy) while the clean idle fixture returns `1` (safe).
+
+## Pattern 14: Reserve finalize budget and cap child timeouts inside hard-timed workers
+
+**Pattern.** When a periodic worker runs under an outer hard wall-clock timeout (such as `timeout` or `gtimeout` sending `SIGTERM` and exiting `124`), reserve a bounded finalize window at cycle start (for example, `min(120s, max(30s, remaining * 0.15))`) and cap every child tool or shell command's timeout to at most `max(1s, deadline - now - finalize_reserve)`. Stop spawning new discovery commands once `remaining <= finalize_reserve` so the worker always has wall time left to synthesize its final summary, persist state files, and exit cleanly.
+
+**War story.** A scheduled multi-step worker ran inside a 900-second outer timeout with only a 10-second wrap-up window while individual child commands could run up to 240 seconds. Whenever a slow external fetch started late in the cycle, it crossed the 900-second wall and the outer supervisor killed the worker with `rc=124` before any final summary or state file could be written — turning a mostly complete cycle into a total round failure. Widening the finalize reserve to `min(120s, max(30s, remaining * 0.15))` and clamping child-command timeouts below the remaining finalize reserve eliminated `rc=124` terminations while preserving partial findings.
+
+**Acceptance.** Run the worker under a short simulated deadline with a child command whose requested timeout exceeds `deadline - now - finalize_reserve`; assert the effective child timeout is clamped below the reserve, no new child tool calls launch once `remaining <= finalize_reserve`, and the worker exits `0` with a valid terminal state file rather than being killed with `rc=124`.

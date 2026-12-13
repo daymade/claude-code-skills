@@ -26,9 +26,10 @@
   <key>StartInterval</key>
   <integer>300</integer>
 
-  <!-- Fire once at bootstrap/login too. Omit if the first run should wait for the interval. -->
+  <!-- Avoid login/reboot thundering herds: periodic jobs wait for StartInterval by default.
+       Set true only for KeepAlive daemons or bounded boot-recovery watchdogs. -->
   <key>RunAtLoad</key>
-  <true/>
+  <false/>
 
   <!-- Without these two, a failing job leaves no trace anywhere. Files only grow —
        rotate inside the script (cap ~1 MB). -->
@@ -42,9 +43,16 @@
   <key>ThrottleInterval</key>
   <integer>10</integer>
 
-  <!-- Yield to interactive work. -->
+  <!-- Deferrable periodic work yields CPU and disk I/O to interactive startup and foreground apps.
+       Use Standard (and omit LowPriorityIO/Nice) for central monitors, alert watchers, or
+       deadline-bound jobs; use Interactive for local UI/workbench servers
+       (see references/launchd-plist-reference.md). -->
+  <key>ProcessType</key>
+  <string>Background</string>
   <key>Nice</key>
   <integer>10</integer>
+  <key>LowPriorityIO</key>
+  <true/>
 
   <!-- launchd jobs do NOT inherit the user's shell env — set explicitly what the
        script needs. Never put secrets here; the plist is world-readable. -->

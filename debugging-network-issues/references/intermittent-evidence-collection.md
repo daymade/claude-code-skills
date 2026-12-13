@@ -64,6 +64,25 @@ mean fresh valid data. Check decoder/member status as well as raw-download age.
 An unknown observation is not network health. Validate a known-working path and
 a safely failing path before trusting the probe.
 
+- **Never emit fake zeros on probe failure**: a timed-out or 100%-loss probe must
+  record `probe_ok=0` and omit (or emit missing/`NaN` for) its latency and
+  throughput gauges; emitting `0` on failure renders outages as `0 ms` optimal
+  latency on dashboards.
+- **Avoid observer-induced Wi-Fi scan jitter on macOS**: never poll
+  `system_profiler SPAirPortDataType` or active-scan CLIs inside a periodic
+  collector; active off-channel scans can inject 10×+ gateway latency spikes
+  (observed ~5 ms → ~80 ms) and disrupt real-time audio/video calls. Read passive
+  kernel PHY state via CoreWLAN (`CWInterface`) instead; when calling CoreWLAN
+  through Python `ctypes` / `objc_msgSend` in a long-lived thread, wrap each
+  poll in `objc_autoreleasePoolPush()` / `objc_autoreleasePoolPop()` and
+  NULL-check class/interface pointers (without an autorelease pool, repeated
+  Objective-C calls leak ~5–6 KB per poll).
+- **Check NIC Energy-Efficient Ethernet (EEE) on wired LAN observers**: when a
+  wired macOS observer shows 10–20% gateway packet loss while Wi-Fi or sibling
+  wired hosts remain clean, inspect `ifconfig <if>` for `energy-efficient-ethernet`
+  and re-test with EEE disabled before attributing the loss to the router or
+  cabling.
+
 Prefer one native export executor plus independently checked replicas when the
 device stages exports in shared files. Before enabling multiple exporters, inspect
 the server implementation and verify concurrent archive/member consistency;

@@ -84,6 +84,46 @@ fingerprint decides the fix before any System Settings click (2026-12-06, Ghostt
   files in tool tmp dirs (e.g. git-lfs `tmp/`); safe to delete after confirming no git-lfs
   process is in flight.
 
+### Unlinked running CLI executable (`Code=5` Attribution Chain failure)
+
+A self-updating CLI binary can trigger simultaneous `Operation not permitted` failures across
+long-lived sessions on `/Volumes/<ExternalVolume>` (or other TCC-protected paths) while a
+brand-new tab in the exact same terminal works normally. This is often misdiagnosed as an
+external-volume remount or an application sandbox.
+
+- **Root mechanism**: When an in-place auto-updater renames the running executable to
+  `<bin>.<timestamp>.old` and subsequently calls `unlink()`/`os.Remove()` (either immediately or on
+  the next update check) while existing sessions are still running that inode, `lsof -p <pid>`
+  shows the process's `txt` path pointing to a deleted `.old` file. Whenever macOS flushes the
+  kernel TCC cache (`[com.apple.TCC:cache] CLEAR: kTCCServiceSystemPolicyAllFiles` — triggered by
+  any `TCC.db` edit or cache expiry), `tccd` cannot resolve the accessing binary on disk and fails
+  with `Code=2 "missing 'auth_value' in reply message"` / `Code=5 "server error: Failed to create
+  Attribution Chain from message."` — **even when the hosting terminal app already holds Full Disk
+  Access (`auth_value = 2`)**. A fresh terminal tab or an intact on-disk child process (`zsh`,
+  `python3`) still succeeds because both the accessing binary and the responsible terminal exist on
+  disk.
+- **Discrimination probes (rule out false causes first)**:
+  - Use `/usr/bin/log show` (in `zsh`, bare `log` is a shell builtin that fails with `too many arguments`).
+  - Rule out a disk remount via `diskarbitrationd` logs and `lsof /Volumes/<ExternalVolume>` (long-lived open FDs prove the volume never unmounted).
+  - Rule out an app sandbox via `sandbox_check(pid, None, 0)` (returns `0` when unsandboxed).
+  - Confirm unlinked binaries via `lsof -c <cli> | awk '$4=="txt"'` and check whether the mapped path still exists on disk.
+- **Immediate hemostasis without killing live sessions**:
+  - Grant Team-ID-pinned Full Disk Access (`kTCCServiceSystemPolicyAllFiles`) to every active
+    terminal host. When macOS prompts `"<App> will not have full disk access until it is quit."`,
+    click **`Later`** (never `Quit & Reopen`) so running sessions survive.
+  - Because `TCC.db` edits broadcast `[com.apple.TCC:cache] CLEAR`, run an intact on-disk child
+    subprocess (e.g. `ls` / `python3`) touching `/Volumes/<ExternalVolume>` under that terminal so
+    the intact child satisfies TCC; legacy unlinked CLI sessions become fully immune once they
+    naturally finish and reopen onto an on-disk binary.
+- **Permanent prevention without disabling auto-updates**:
+  - If the CLI resolves its update target via `os.Executable()` and skips self-update when
+    `filepath.Dir(os.Executable())` is read-only, place a lightweight versioned launcher ahead of
+    the canonical binary in `PATH`: APFS zero-copy clone (`cp -c`, preserving code signature and
+    using zero extra blocks) the canonical binary into an immutable `0555` version directory
+    (`<store>/versions/<ver>/<cli>`) and `exec` it, while keeping the canonical binary writable and
+    forwarding background update checks / explicit `update` commands to the canonical binary. Every
+    running session stays backed by an intact on-disk signed executable across future upgrades.
+
 ### Non-interactive launchd removable-volume hang
 
 Unlike an interactive terminal (which returns `EPERM` immediately when its hosting app lacks

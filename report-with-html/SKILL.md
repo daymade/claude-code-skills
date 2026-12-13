@@ -327,6 +327,18 @@ the named result is decided; do not add a reviewer merely because a small fix la
    Use actual shelf components for new or changed interactions; retain the approved
    embedded implementation during a data-only update. If the page embeds mutable source documents, follow the long-lived-report
    reference and keep generated and authored regions separate.
+
+   **Multi-page or delegated suites:** when producing multiple sibling HTML pages
+   together (especially via parallel subagents or worker teams), freeze ONE shared
+   surface-token contract (background, typography, border/shadow discipline, accent
+   roles, header rhythm) and explicit per-page density budgets (visible word count,
+   pill/badge ceiling, zero cross-pane verbatim duplication, progressive disclosure
+   for secondary detail, and zero raw filesystem paths, audit row counts, or draft
+   `[TBD]` placeholders) *before* dispatching writers. When a deliverable in the
+   suite is a standalone interactive product demo rather than a narrative report,
+   keep it in a genuine app-workspace shell (compact chrome, primary canvas visible
+   above the fold at `1440×900`, clean `390×844` mobile reflow) instead of stacking
+   report summary cards and status-pill walls on top of the workspace.
 5. **Run the delivery gate — it produces the artifacts the judgment steps otherwise skip.**
 
    ```bash

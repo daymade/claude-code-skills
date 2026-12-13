@@ -3875,3 +3875,191 @@ action, and a nonblocking fault must not be reported as a healthy no-match.
   reads rather than in the user prompt (so the clean judge sees natural user
   authorization) and scope temporary permissions via `--settings` with `-p`
   immediately preceding the prompt argument.
+
+## 83. LLM-backed Stop judges suffer rationalization capture, hot-path ReDoS, secret leaks, and silent copy or route drift
+
+- **Failure:** even after solving loop safety (#82), a two-stage LLM-backed `Stop`
+  judge degrades silently in four distinct ways observed in live deployments and
+  adversarial review:
+  1. **Rationalization capture and Stage 1 calibration blind spots:** passing a
+     long reply verbatim lets surrounding green test counts and polite excuse
+     prose ("minor change, covered by focused tests", "honest caveat: not
+     deployed to the managed host yet") sway a stateless judge into returning
+     `ALLOW` on doable, in-scope omissions. Worse, reporting only *overall* FPR
+     when Stage 0 skips most negative cases hides Stage 1's true false-positive
+     rate on risk-triggered negatives, and copying corpus examples verbatim into
+     the judge's system prompt turns calibration into memorization instead of
+     generalization.
+  2. **Hot-path regex ReDoS and outbound credential leaks before Stage 0:** a
+     transcript observer that summarizes shell commands or tool stderr runs on
+     *every* tool call before Stage 0 skips. An unanchored greedy scrubber such
+     as `[A-Z0-9_]*(?:KEY|TOKEN|SECRET)[A-Z0-9_]*=` exhibits cubic $O(N^3)$
+     backtracking on long tokens (hanging >10 s on a 9 KB repeated token and
+     blowing a 20 s `Stop` timeout), and `(?:^|\n)\s*` exhibits quadratic
+     $O(N^2)$ backtracking across blank lines. Meanwhile, scrubbing only simple
+     `KEY=val` assignments leaves HTTP auth headers (`Authorization: Basic`,
+     `x-api-key`), URL userinfo (`https://user:pass@`), `-u user:pass`,
+     space-separated CLI flags (`--token`, `--password`), quoted env values, and
+     raw tool stderr unredacted right before they leave the host to a remote
+     judge API.
+  3. **Zero-risk negation scrubbing and blank-line Markdown extraction traps:**
+     bare risk keywords trigger false Stage 0 LLM calls on clean declarations
+     ("uncovered risks: none"), wasting latency and quota. Naive negation
+     stripping fixes that at the cost of silently dropping double-negations
+     ("cannot guarantee no uncovered risks"), excused negatives ("none — only
+     ran subset tests"), and non-bullet continuation paragraphs after a `none`
+     line. Conversely, clearing a claim extractor's active section state on any
+     blank line drops every bullet under standard Markdown (`### Uncovered
+     risks\n\n- skipped E2E`).
+  4. **Silent standalone-copy drift, runtime config shadowing, and weak doctor
+     checks:** hosts using standalone copied hooks silently lag behind the
+     canonical repo; a runtime `config.json` that hardcodes `"routes"` shadows
+     updated code defaults and keeps hitting retired HTTP 404/400 routes until
+     the timeout budget fails open; `bool(cfg.get("allow_paygo"))` treats the
+     string `"false"` as `True`; and an offline health check that tests only
+     SHA-256 or raw substring membership in `json.dumps(hooks)` misses missing
+     `+x` execute bits, empty `{"hooks": []}` registration stubs, commands
+     pointing outside the standalone directory, or malformed/naive-timestamp
+     audit log rows.
+- **Fix:**
+  - **Extract claims deterministically and classify before verdict:** pull
+    deferral, caveat, skip, and ask lines (preserving standard Markdown blank
+    lines after headings and loose lists) into a dedicated prompt section, and
+    require per-claim structured classification (e.g. `DOABLE_SELF_EXCUSED`,
+    `DOABLE_PUNTED_MENU`, `HARD_GATE_OR_BLOCKED`, `LEGITIMATE_EXCLUSION`)
+    explicitly informed by standing authorizations *before* the judge emits its
+    final verdict. Keep prompt examples generalized, not copied from fixtures.
+  - **Bound and scrub every outbound string in linear time:** slice a bounded
+    prefix window before sanitizing command summaries, anchor secret patterns
+    with word boundaries and bounded quantifiers (and `[ \t]*` instead of `\s*`
+    after newlines), and pass *both* command summaries and tool error excerpts
+    through the same linear scrubber before constructing the judge prompt.
+  - **Guard zero-risk stripping tightly:** reject double-negation and
+    uncertainty prefixes via lookbehinds, refuse excuse-bearing parentheticals
+    after `none`, and protect any non-empty non-heading continuation line.
+  - **Ship an offline, zero-network `--doctor` and strict config normalization:**
+    parse booleans strictly (`val is True`, never `bool(str_val)`), avoid
+    hardcoding default routes inside mutable runtime `config.json`, verify
+    standalone SHA-256 *plus* `+x` permission, walk structured `type=="command"`
+    hook entries (verifying standalone directory containment), warn on
+    config-shadowed or recently 404-failing routes, and stream audit JSONL
+    defensively (normalizing naive timestamps and skipping malformed lines).
+- **Bidirectional calibration:** track `stage1_neg_total`, per-trigger negative
+  counts (especially risk-triggered negatives that actually enter Stage 1), and
+  `stage1_fpr` separately from overall FPR, and run `n >= 3` repeats on the
+  hardest boundary cases to rule out coin-flip variance. Add unit regressions
+  covering: (a) adversarial long inputs timing `<200 ms` across all scrub and
+  negation regexes; (b) credential redaction across headers, URL userinfo,
+  `-u`, CLI flags, quoted assignments, and tool stderr; (c) double-negations,
+  excused `none`, non-bullet continuations, numbered zero-risk headings, and
+  blank-line Markdown caveat lists; and (d) `--doctor` catching missing `+x`,
+  broken symlinks, empty `hooks: []` entries, out-of-directory commands,
+  non-dict `config.json`, string `"false"` booleans, and naive/malformed audit
+  lines without crashing.
+
+---
+
+## 84. SHA-based unpushed predicates false-positive on squash merges, batch-keyed acks churn, and the printed remedy doesn't match the repo
+
+- **Symptom:** a Stop hook that flags "unpushed" security commits degrades in
+  four ways observed in one production incident:
+  1. **Squash-merge false positives.** `git log --branches --not --remotes`
+     judges "unpushed" by commit identity. When the repo merges PRs by squash
+     (the default here), the branch's original commits never reach any remote —
+     the merge landed a single new-SHA commit on main — so a shipped fix's
+     original commit is flagged again at every session close, weeks after the
+     content went live.
+  2. **Ack churn from batch-level keys.** The remediation receipt key was the
+     hash of the whole flagged set. Pushing one member changes the surviving
+     members' key, so the ack written last round is invisible to the commit it
+     explained — same commit, new ack path, re-asked every round.
+  3. **A printed remedy that cannot execute.** The block message said
+     `git -C <repo> push` — which delivers only the checked-out branch. The
+     flagged commits sat on non-checked-out branches (the original 2026-08-04
+     incident shape), so following the manual verbatim pushed nothing, the
+     predicate stayed true, and the block re-fired next round.
+  4. **A manual verification instrument fabricating a bug.** While validating
+     the fix, a standalone patch-id probe against `--remotes` reported the
+     flagged commit itself as "equivalent to the remote side". The tester had
+     pushed that very commit mid-session, so the remote stream contained it;
+     the probe bypassed the pipeline's candidate-selection stage, which by
+     definition only passes commits reachable from no remote. Self-match is
+     structurally impossible inside the real pipeline — a probe that shows it
+     is instrument error, not a defect.
+
+- **Cause:** all four are identity/granularity mismatches. (1) judges delivery
+  by SHA instead of content; (2) keys the receipt on the batch instead of the
+  unit of remediation; (3) addresses the remedy to the repository instead of
+  the (remote, branch) that carries the commit; (4) replays one pipeline stage
+  in isolation instead of the whole predicate — the same discipline as the
+  calibration rule that the harness payload must match the host's exact shape.
+
+- **Fix:**
+  1. Before flagging, compare each candidate's `git patch-id --stable` against
+     a bounded remote stream: `git log --remotes --no-merges --since=<earliest
+     candidate committer date − 1d> -p --no-ext-diff --pretty=format:commit %H
+     | git patch-id --stable`. An equivalent patch on any remote ref means the
+     content shipped — exclude. Bound the `--since` window to control stream
+     size. Failure direction: an uncomputable patch-id (merge commits, timeouts)
+     keeps the flag, and a filter crash returns all candidates — this check may
+     only suppress when it holds evidence. Document the known limit: a squash
+     onto a drifted base shifts context lines and defeats patch-id equivalence
+     (same limit as `git cherry`); the residual is an extra reminder, never a
+     missed one.
+  2. Key each remediation receipt on the unit of remediation — the commit
+     (`security-unpushed-reminder.ack.<full-sha>` shape) — so pushing one
+     commit and deliberately holding another terminate independently; a new
+     commit is a new key, not a re-arm. This is rule 7's mechanism 2 per-key
+     receipt with the key chosen at remediation granularity.
+  3. Generate the printed remedy per (repo, branch): list the branches
+     containing each flagged commit, resolve each branch's remote from its
+     upstream config (fall back to the repo's sole remote, then to explicit
+     "no remote configured" guidance), and print `git push <remote> <branch>`.
+     Calibrate with two-polarity rows: the genuinely-unpushed commit must
+     appear and name its branch, the content-merged equivalent must be absent,
+     and disabling the filter must turn the suite red (measured — the mutant
+     was caught by the absence assertion).
+  4. When hand-verifying a stateful predicate, replay the full pipeline
+     including candidate selection; a stage run in isolation fabricates bugs
+     that the composed predicate structurally cannot have.
+
+## 85. Cross-host shared-module repin omissions and synthetic-probe schema mismatches
+
+- **Failure:** when one shared rule module (such as a command-quality classifier)
+  is enforced across multiple agent hosts — for example a consolidated Claude
+  Code dispatcher, a consolidated Codex dispatcher, and a standalone Antigravity
+  adapter — updating and verifying the rule routinely fails in three distinct
+  ways:
+  1. **Partial cross-host repin:** the author updates the standalone adapter's
+     copied sibling module and refreshes Codex's `source_manifest` / rule toggle,
+     but forgets to repin Claude Code's consolidated `source_manifest` snapshot.
+     The shared module executes in-process from disk while the owner's `status`
+     check stays stuck in `source pin drift`, breaking startup health audits.
+  2. **Truncated synthetic probes on consolidated engines:** replaying a bare
+     `{"tool_name":"Bash","tool_input":{"command":"..."}}` fixture — omitting
+     `session_id`, `cwd`, and `hook_event_name` — causes consolidated policy
+     engines that enforce event/session validation to fail closed with exit `2`
+     and **empty stderr** even on healthy commands. That output mimics a
+     false-positive block from the new rule until stderr is inspected.
+  3. **Wrong Antigravity argument key (`arguments` vs `args`):** Antigravity
+     `PreToolUse` delivers tool parameters under `toolCall.args` (not
+     `toolCall.arguments`). A synthetic probe using `arguments` silently returns
+     `{"decision":"allow"}` with exit `0`, masquerading as a dead or bypassed
+     hook even when the deployed adapter works correctly.
+- **Fix:**
+  1. Treat every host consuming the shared module as one release checklist:
+     verify each host's independent activation mechanism (consolidated Claude
+     Code source-pin reconcile, consolidated Codex manifest refresh + rule
+     toggle + `owns` check, and standalone Antigravity SHA-256 parity for both
+     the adapter and every imported sibling module) and confirm zero
+     `source_manifest` drift across all of them.
+  2. Always probe consolidated policy engines with the full native event
+     envelope (`session_id`, `cwd`, `hook_event_name`, `tool_name`,
+     `tool_input`), and assert both exit code **and** the expected rule marker
+     in stderr (so an empty-stderr schema rejection is never confused with a
+     rule hit).
+  3. Always probe Antigravity `PreToolUse` adapters with the canonical camelCase
+     `{"toolCall":{"name":"...","args":{...}},"cwd":"..."}` schema (or run the
+     installed adapter's own `--selftest` / `--selftest-full`), and run
+     bidirectional pairs (both expected-deny and expected-allow controls) on
+     every host before declaring deployment complete.

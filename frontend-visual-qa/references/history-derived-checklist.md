@@ -181,6 +181,14 @@ Check:
 - whether dense calendars, timelines, event blocks, labels, tags, or annotation
   lanes overlap one another, obscure adjacent targets, or become inoperable with
   representative worst-case data;
+- whether dense workbench, calendar, or table headers that claim a compact top
+  bar actually stay within their declared row count and vertical chrome budget
+  at desktop viewports (`1440×900`): measure both the distinct rendered
+  `getBoundingClientRect().top` line count across direct toolbar controls and
+  the total header-to-primary-canvas height, because `scrollWidth <=
+  clientWidth` stays green while `flex-wrap` silently expands a claimed compact
+  toolbar into multiple wrapped lines consuming a large fraction of the
+  viewport;
 - whether whitespace is intentional and symmetric rather than a broken grid.
 
 Measure local alignment after the screenshot shows a real mismatch. Compare
@@ -229,7 +237,16 @@ same failure class have been examined; do not expand into unrelated workflows.
    identifiers and self-defense about what the page is or is not doing. Inspect
    all groups, including ones the script did not flag. These are review
    candidates, not a forbidden-word list: assess their function in the actor's
-   task.
+   task. Also inspect two high-frequency failure classes that mechanical layout
+   checks (`0 console errors`, `0 broken images`, `scrollWidth <= clientWidth`)
+   silently pass: (a) **badge/pill confetti and cross-pane verbatim echo** —
+   dozens of non-actionable status pills crowding the canvas or the same quote/
+   paragraph duplicated verbatim across list, main canvas, and inspector panes;
+   and (b) **multi-page deliverable suite drift** — sibling HTML pages shipped
+   as one pack diverging in background surface, typography scale, border/card
+   weight, header rhythm, or `390×844` mobile overflow when audited only in
+   isolation. Treat both as information-hierarchy and visual-consistency defects,
+   not taste.
 4. For each ancillary group, ask the falsifiable counterfactual: **what specific
    mistake would this actor make if it were absent here?** Check whether another
    visible encoding already supplies that information. “It explains the section”,

@@ -144,3 +144,23 @@ pre code {
 strong {
     color: #1f1b17;
 }
+
+/* ===== mobile override: full-flow wrap on narrow 148mm pages =====
+ *
+ * md_to_pdf.py appends _TYPOGRAPHY_CSS_PATCH (table-layout: fixed,
+ * word-break: keep-all, overflow-wrap: normal, th nowrap) AFTER theme load.
+ * On a narrow 148mm phone page, keep-all + overflow-wrap: normal lets
+ * continuous CJK cells burst out of fixed column boxes and overlap adjacent
+ * columns under Chrome headless. Use !important with spec-standard
+ * word-break: normal + overflow-wrap: anywhere so mobile.css preserves its
+ * documented full-flow wrap strategy on both Chrome and WeasyPrint.
+ */
+table {
+    table-layout: auto !important;
+    width: 100% !important;
+}
+table th, table td {
+    white-space: normal !important;
+    word-break: normal !important;
+    overflow-wrap: anywhere !important;
+}

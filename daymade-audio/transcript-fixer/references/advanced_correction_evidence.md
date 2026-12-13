@@ -371,6 +371,17 @@ fits the topic.
 
 ### Batch pending adjudication — queue-level clip cross-check
 
+Before declaring the batch unit's audio channel blocked, verify that the fetch used the profile
+recorded in the artifact's own acquisition channel (the `artifact_key` form
+`feishu:<profile>:<token>`): a cross-tenant profile returns the same Feishu 2091005 permission-
+denied as a genuine grant gap, so retrying under the acquiring profile is the first probe, not a
+permissions change (2026-12-11: both `user` and `bot` identities returned 2091005 under a wrong-
+tenant profile; the same minute downloaded cleanly under its acquiring profile with timeline pairing
+intact). Only when the correct profile still denies the download does the channel-blocked
+disposition apply: every pending row keeps its recorded text-evidence status, do not require the
+user to change download permissions, record the channel blockage in the run's `asr_note`, and replay
+the batch through this section when the channel restores.
+
 When the original stays on an already authorized remote machine, use the
 [source clip adapter](source_clips.md) with the same two-window command below.
 It binds the full source hash, source-host identity and clock, avoiding a whole

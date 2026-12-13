@@ -61,7 +61,7 @@
       "description": "Improves an existing application using its code, product contract, authorized work history and competitor evidence. Use for 取长补短、取其精华去其糟粕、参考竞品优化应用 or evolving an app from successful and failed work. Carries authorized changes through implementation and user-result verification, including REA and reverse Skill composition; use skill-evolver for Skills.",
       "source": "./app-evolver",
       "strict": false,
-      "version": "1.1.16",
+      "version": "1.1.17",
       "category": "developer-tools",
       "keywords": [
         "app-improvement",
@@ -111,7 +111,7 @@
       "name": "kimi-use",
       "source": "./kimi-use",
       "strict": false,
-      "version": "1.8.11",
+      "version": "1.8.13",
       "category": "developer-tools",
       "keywords": [
         "kimi",
@@ -130,7 +130,7 @@
       "description": "Bridges local Claude Code, Codex, and Antigravity (agy) sessions when native tools can't reach the target (replaces peer-message). Supports local DSH durable inboxes. Use for cross-product messaging, one-command reply, kqueue event-driven wait, unified inbox, delivery verification (Held included), shared-work ownership leases, or inbound peer assertions. Not for same-product/subagent messaging (use native tools), spawning agents, full history, or cross-machine messaging (use Agent Use: https://useagent.app). Triggers: agent-message、peer-message、跨产品通信、原生工具未覆盖的会话、脚本回帖、peer 送达排查、共享在制品归属核实、Antigravity/agy 跨会话通信。",
       "source": "./agent-message",
       "strict": false,
-      "version": "2.1.2",
+      "version": "2.1.4",
       "category": "communication",
       "keywords": [
         "agent-message",
@@ -221,7 +221,7 @@
       "description": "Claude Code operations suite that bundles cross-project prior-work retrieval across code, docs, Skills, meetings, WeChat archives, and conversation history; provider-separated Claude Code and Codex history readers; identity- and lineage-gated continuation workflows; plugin/skill troubleshooting; CLAUDE.md progressive disclosure optimization; statusline configuration; exported .txt repair; full claude.ai conversation extraction with tool-call rendering and file download; plugin marketplace development and suite consolidation; writing/testing/debugging Claude Code hooks; permission-prompt triage for subagents, background workers, and Agent Team teammates; multi-provider profile isolation; personal-memory migration into tool-agnostic AGENTS.md reference docs; one-shot local timers that ping Claude right after subscription quota reset to start a fresh 5-hour usage window; working web search installed on an agent whose relayed model backend cannot execute the built-in one; and terminal-output-to-PNG rendering for visual CLI verification under one shared namespace. Install once to get the full Claude Code power-user toolkit.",
       "source": "./daymade-claude-code",
       "strict": false,
-      "version": "5.3.47",
+      "version": "5.3.53",
       "category": "suite",
       "keywords": [
         "suite",
@@ -278,7 +278,7 @@
       "description": "OpenAI Codex operations and design exploration suite bundling model-aware long-context workstation setup, local Codex delegation, generated-image review, static visual-direction selection, and runnable HTML interaction Design Boards under one shared namespace.",
       "source": "./daymade-codex",
       "strict": false,
-      "version": "2.4.30",
+      "version": "2.4.31",
       "category": "suite",
       "keywords": [
         "suite",
@@ -308,7 +308,7 @@
       "description": "Word/PDF/PPTX/HTML→MD;MD/Word→PDF;new Word;PDF HTML/translate;Excel/xlsm/Mac;photo/signed scan;Mermaid;DOCX review;doc cleanup Reads one bundled Daymade specialist. New slide decks use deck-creator when installed; generic PDF reading/editing and spreadsheet analysis stay with their own Skills. Retired ppt-creator stays manual-only.",
       "source": "./daymade-docs",
       "strict": false,
-      "version": "1.29.10",
+      "version": "1.29.11",
       "category": "suite",
       "keywords": [
         "suite",
@@ -383,7 +383,7 @@
       "description": "Apple-platform development and operations suite for macOS window capture, TCC and Keychain dialog diagnosis, Full Disk Access repair, iOS/macOS app development, disk cleanup, launchd watchdogs, symptom-driven macOS troubleshooting, and remote-desktop IME guards.",
       "source": "./daymade-macos",
       "strict": false,
-      "version": "1.36.2",
+      "version": "1.36.10",
       "category": "suite",
       "keywords": [
         "suite",
@@ -415,7 +415,7 @@
       "description": "Audio processing suite covering the full speech pipeline: ASR transcription (Qwen3, StepFun) with batch-mode guards against music-only repetition-loop hallucinations, speaker diarization and CAM++ voiceprint identification for multi-speaker recordings, transcript error correction, structured meeting minutes generation, and TTS voice synthesis (StepFun). Install once for the complete audio workflow.",
       "source": "./daymade-audio",
       "strict": false,
-      "version": "1.65.34",
+      "version": "1.65.38",
       "category": "suite",
       "keywords": [
         "suite",
@@ -607,7 +607,7 @@
       "description": "Audits, preserves and recovers local Git state before cleanup: unpushed or wrong-branch commits, dirty worktrees, duplicate clones, stashes, dangling commits, squash-merge uncertainty. Use when the user fears lost work, wants to recover a commit, asks if a branch is actually merged, asks whether a branch, worktree or clone is safe to delete, or wants one clean main (误删分支 / 还有没有丢的东西). Not for GitHub PR operations.",
       "source": "./git-safety-net",
       "strict": false,
-      "version": "1.33.17",
+      "version": "1.33.18",
       "category": "developer-tools",
       "keywords": [
         "git",
@@ -888,7 +888,7 @@
       "description": "MUST be used first for tunnel / proxy-path connectivity failures or slow throughput (网络故障 / 连不上 / 代理或隧道下超时). Diagnoses Tailscale, proxy, TUN, DNS and SSH-tunnel problems on macOS and Windows/WSL, e.g. Tailscale ping works but SSH fails, curl works but browser gets 503, Git/Docker fails behind the proxy, or downloads crawl despite a reachable proxy. Not for application-layer bugs (use debugging-network-issues).",
       "source": "./tunnel-doctor",
       "strict": false,
-      "version": "1.18.16",
+      "version": "1.18.31",
       "category": "developer-tools",
       "keywords": [
         "tailscale",
@@ -1017,7 +1017,7 @@
       "description": "Investigates network, streaming and protocol failures with falsification-first layered experiments, the general fallback for unknown root causes. Use for ECONNRESET / RST_STREAM / SSE stalls, CDN/CGNAT timeouts or certificate errors, throughput collapse where everything returns 200 but transfers crawl, or LAN identity/topology mysteries. Not for known Tailscale/TUN/DNS/proxy-path conflicts (use tunnel-doctor).",
       "source": "./debugging-network-issues",
       "strict": false,
-      "version": "1.12.6",
+      "version": "1.12.8",
       "category": "developer-tools",
       "keywords": [
         "debugging",
@@ -1161,7 +1161,7 @@
       "description": "Audits rendered UI, whole-site route censuses and task/object-link handoffs in web apps, decks, dashboards, design systems, Markdown/Obsidian and Electron. Uses real-browser journeys and Playwright for typography, overflow, responsive, routing, data-viz, browser-output or native-shell defects and reference comparisons. Excludes source-only citation checks, greenfield design (ui-designer) and QA setup (qa-expert).",
       "source": "./frontend-visual-qa",
       "strict": false,
-      "version": "1.22.27",
+      "version": "1.22.29",
       "category": "design",
       "keywords": [
         "frontend",
@@ -1404,7 +1404,7 @@
       "description": "Produces standalone reader-facing HTML reports/dashboards and review workbenches — evidence-backed, browser-verified. Use for a visual HTML report or requests for “可视化报告”“图表报告” or a standalone HTML dashboard; load data-visualization-discipline before charts. Not for product UI, chat or Markdown unless asked to become a report, or PowerPoint.",
       "source": "./report-with-html",
       "strict": false,
-      "version": "1.7.11",
+      "version": "1.7.12",
       "category": "documentation",
       "keywords": [
         "HTML报告",
@@ -1433,7 +1433,7 @@
       "description": "Backs up Codex/Claude/agy sessions across terminals, restores IDs in Ghostty and locates open tabs (保存会话/重启前备份/恢复窗口/会话找不到). Lists, attaches, saves and moves UU Remote sessions to ordinary Ghostty tabs (网易 UU). Audits survivors and takes automatic change-only snapshots (定期增量快照). Switches unmanaged Codex accounts (额度耗尽换号). Minions native_runtime uses Account Manager. Targets Ghostty input and background /compact (批量压缩). Use dedicated workflows for --resume help, standalone screenshots and general tmux administration.",
       "source": "./ghostty-use",
       "strict": false,
-      "version": "1.20.5",
+      "version": "1.20.7",
       "category": "developer-tools",
       "keywords": [
         "ghostty",

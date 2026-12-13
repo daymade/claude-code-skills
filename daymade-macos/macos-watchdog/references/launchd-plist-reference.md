@@ -16,7 +16,7 @@ Label convention: reverse-DNS (`com.example.thermal-watch`). The label is the jo
 ```xml
 <key>Label</key>                <string>com.example.my-watch</string>
 <key>ProgramArguments</key>     <array><string>/bin/bash</string><string>/ABS/path/to/script.sh</string><string>heal</string></array>
-<key>RunAtLoad</key>            <true/>                  <!-- also fire once at bootstrap/login -->
+<key>RunAtLoad</key>            <false/>                 <!-- default: wait for trigger; set true only for KeepAlive daemons or bounded boot-recovery checks -->
 ```
 
 Select a trigger through [the event workflow](event-driven-observers.md).
@@ -109,6 +109,10 @@ log show --predicate 'process == "launchd"' --last 15m | grep <label>
 | `EnvironmentVariables` | Explicit env; launchd jobs do NOT inherit the user's shell env (a watchdog that reads proxy vars from ~/.zprofile works interactively and fails under launchd) |
 | `WorkingDirectory` | Pin cwd if the script uses relative paths |
 | `UserName`/`GroupName` | (LaunchDaemon only) run as a non-root user |
+
+### External-volume preflight under Background QoS
+
+When a LaunchAgent uses `ProcessType: Background`, `LowPriorityIO: true`, and a positive `Nice` value alongside an external-volume metadata check (such as `diskutil info -plist <mount>`), even a mounted warm drive responds several times slower than in an interactive shell, and HDD spin-up or disk contention routinely exceeds short 5–10s timeouts. Keep every fail-closed volume identity check unchanged (UUID, mount point, internal-disk rejection, writability, device ID), raise the metadata probe timeout (for example, 25s) with at most one bounded retry strictly on timeout (non-timeout failures remain fail-fast), and verify timing under equivalent throttling (`nice -n 10 taskpolicy -b`) or a real `launchctl kickstart` rather than interactive shell latency.
 
 ### Headless Mac domains (`Bootstrap failed: 125`)
 

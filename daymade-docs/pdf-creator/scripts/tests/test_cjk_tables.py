@@ -119,6 +119,19 @@ def test_loaded_theme_appends_patch_after_theme() -> None:
     assert patch_idx > theme_idx, "Patch must be appended after theme to win cascade"
 
 
+def test_mobile_theme_overrides_layer1_for_narrow_wrap() -> None:
+    """mobile.css must override Layer 1's keep-all/overflow-wrap: normal patch
+    with !important so continuous CJK cells wrap inside narrow 148mm columns
+    instead of colliding across column borders.
+    """
+    from md_to_pdf import _load_theme
+    css = _load_theme("mobile")
+    assert "table-layout: auto !important" in css, "mobile.css missing auto table layout override"
+    assert "white-space: normal !important" in css, "mobile.css missing normal white-space override"
+    assert "word-break: normal !important" in css, "mobile.css missing normal word-break override"
+    assert "overflow-wrap: anywhere !important" in css, "mobile.css missing overflow-wrap override"
+
+
 # ---------------- End-to-end smoke tests (require weasyprint) ----------------
 
 SHORT_CJK_TABLE_MD = """# 短表头四列测试
@@ -218,6 +231,7 @@ def run_all() -> int:
         ("Layer 1 patch: th nowrap",               test_layer1_patch_has_th_nowrap),
         ("Default theme: colgroup neutralizer",    test_default_theme_neutralizes_pandoc_colgroup_hint),
         ("Loaded theme: patch appended after CSS", test_loaded_theme_appends_patch_after_theme),
+        ("Mobile theme: narrow wrap override",     test_mobile_theme_overrides_layer1_for_narrow_wrap),
         ("Smoke: short CJK table renders cleanly", test_smoke_short_cjk_table_renders_cleanly),
         ("Smoke: Layer 2 lint pipeline executes",  test_smoke_layer2_lint_pipeline_works),
     ]

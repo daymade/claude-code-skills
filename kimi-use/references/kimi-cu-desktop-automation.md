@@ -48,6 +48,15 @@
 - `get_app_state` 只剩 menubar 时，先核窗口目录与当前状态，不直接判 app 失效。重开目标窗口曾恢复 AX；重启 app 会断开 MCP、模拟器或其它 session，不能作为默认恢复。
 - System Events 的枚举与尺寸调整属于不同能力；旧实测中调整尺寸可用而窗口枚举不稳定。只在当前接口和任务授权覆盖时使用，调整后重新绑定观察。
 
+### 锁屏态 AX 失效（`-25201`）与无前台接管边界
+
+系统防休眠（如 `Amphetamine`、`caffeinate -i`）阻止的是系统睡眠，不阻止显示屏息屏锁屏。控制台锁屏后，即使 KimiCU 服务与 TCC 权限全部正常，macOS Accessibility 也会返回 `ax_error: -25201` 或 0 个 AX 节点。
+
+- **先判锁屏再决定恢复**：遇到大面积 `-25201` 或 AX 树归零时，先运行只读检查：
+  `ioreg -n Root -d1 -a | plutil -extract IOConsoleUsers.0.CGSSessionScreenIsLocked raw -`
+  （返回 `true` 即已锁屏；`false` 或键缺失为未锁屏），不要盲目循环重试 AX 或重启目标应用/MCP。
+- **锁屏下的无 GUI 替代路径**：若剩余任务只需向**已登录且运行中的浏览器**触发 URL 跳转或文件下载、无需点击 DOM 或填表，可通过 LaunchServices 后台交付（如 `open -g -a "Google Chrome" "<url>"`）——该通道不依赖 Accessibility、不抢前台，锁屏状态下仍可触发已登录浏览器拉取；交付是否完成一律按目标落盘目录与文件格式/解码校验独立读回，不把 `open` 返回 0 当成下载成功。真正依赖 GUI/DOM 交互的步骤在锁屏态下必须暂停，待会话解锁后重新观察再继续。
+
 ## 表单/表格填写配方
 
 以下是旧 Electron/webview 的可验证候选；当前页面或合同不匹配时停止套用：
@@ -87,6 +96,27 @@
 每个关键动作后，用绑定同一目标的 AX 或真实渲染读回检查状态；有持久业务结果时再查对应文件、事件或接收端。`verify_after` 若只做 AX 后置检查，就不能证明像素变化或最终业务结果。`ok:true`、`verified:true`、焦点、截图和按钮启用分别只支持其实际检查范围；`verified:false`、`effect:unverifiable`、缺失或空验证字段保留效果未知，不能直接当“确定没写入”。
 
 重试或换通道前，先指出新增的成功前提及其证据，例如新快照、已确认修复的连接、明确未投递后的目标修正，或当前合同接受的新许可。用户催继续、重复次数或换工具名称本身不是条件变化。已投递但效果未知时先查原动作，不重复可能已发生的发送、提交或删除；安全 unknown 不因想推进就放松。已明确拒绝的路线停止原样循环申请，按其具体恢复条件处理；可继续不依赖该路线的获准工作。
+
+### Ghostty 终端的 AX 与滚动读回
+
+以下配方来自已授权的 Ghostty 实测。先读取当前工具合同，并先排除[锁屏态 AX 失效](#锁屏态-ax-失效-25201与无前台接管边界)；它们不把某个版本的返回形状提升为永久接口保证。
+
+1. **普通 AX 观察为空**：窗口实际可见且未锁屏时，可按当前合同改用 `view:'interactive'` 获取完整交互节点；当前合同禁止与分页参数组合时，不要同时传 `offset`、`limit` 或 `snapshot_id`。仍为空则保留 unknown，不据此前进或推断标签已关闭。
+
+   ```javascript
+   const state = await app.getState({
+     mode: 'ax',
+     view: 'interactive',
+     emit: false
+   });
+   const selected = (state.nodes || [])
+     .filter(n => n.role === 'AXRadioButton')
+     .find(n => n.value === 'true');
+   ```
+
+2. **标签选中值类型**：本例 Ghostty 的 `AXRadioButton.value` 是字符串 `'true'`，因此用 `value === 'true'` 比较，不用布尔真值判断；先检查当前返回类型，避免把字符串 `'false'` 也当成真值。
+3. **滚动错误回执**：`no scroll movement / already at end` 只作为该后端调用的结果，不能直接当成“已确认没有移动”。每次只执行一次滚动，随后用新的 `app.getState` 或截图独立比较滚动前后正文、选中标签与输入区，再决定是否重试。动作调用附带的截图可能先于动作，不能替代动作后的新观察。
+4. **窗口句柄失效**：`stale_window` 时通过当前 SDK 的窗口目录接口（本例为 `listWindows()`）重新取得窗口，再做新观察并绑定 `snapshot_id` / `window_id`，不重放旧点击。若选中标签已变化或观察到用户接管，停止输入并让出。
 
 ### 批量清理邮件
 

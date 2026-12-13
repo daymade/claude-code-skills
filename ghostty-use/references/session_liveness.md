@@ -24,12 +24,25 @@ A parent selector is not proof of the child's identity; use the
 resolver's verified assignment. Preserve unresolved rows when no unique identity
 can be established, and do not treat them as replayable commands.
 
+A snapshot TTY is historical evidence, not a standalone live identity key.
+Reboots and tab closures can recycle it for an unrelated process. Resolve the
+current live SID first, then join the current PID, TTY, `terminal_id` and
+`tab_id`. If a recorded TTY now belongs to a different SID or PID, do not retry
+or overwrite that surface on the old binding.
+
 A recovery manifest records each conversation ID once. When triaging live tabs,
 use `list_sessions(preserve_duplicates=True)` from the shared inventory and join
 each row to the window tree by TTY. Match repeated IDs to their separate
 surfaces. A `session: null` in the deduplicated tree can be another live copy,
 an unresolved process, or an ordinary shell. Use the process attached to the
 exact TTY to resolve any unmatched surface before deciding how to handle its tab.
+
+During an AX traversal, discard the old positional map when the tab count or
+order changes, or when an identity-bearing title no longer matches its bound
+session. Rebuild the mapping from a fresh observation instead of continuing with
+old indexes. A status-only title change also requires fresh target binding but
+does not itself prove a new session identity. A selector in a title can
+corroborate the SID; the current process/SID binding remains authoritative.
 
 ## Classification
 

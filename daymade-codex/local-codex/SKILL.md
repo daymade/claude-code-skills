@@ -199,6 +199,12 @@ or package replacement, or fault recovery when Codex hooks or spawns fail with
 affected work, retain an independent operation receipt, and verify continuation
 under the original session IDs; a new daemon is not proof that tasks resumed.
 
+For `account/read failed: workspace routing discovery timed out (code -32603)`
+during client startup, use [workspace routing discovery timeout recovery](references/shared-daemon-maintenance.md#fault-recovery-workspace-routing-discovery-timeout).
+Treat it as potentially transient and do not restart a responsive shared daemon
+solely from that error. Ghostty batch restores continue through `ghostty-use`'s
+bound original-shell retry and delayed full-set reconciliation.
+
 For client/backend version differences or a proposed local patch, use that
 guide's [target-package assessment](references/shared-daemon-maintenance.md#assess-the-target-package-before-requiring-patches)
 before treating a custom build as necessary.

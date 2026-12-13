@@ -46,6 +46,7 @@ Several common traps need different fixes:
 | **Silent denial** | Feature "unavailable", no dialog, grant looks ON | `references/tcc-mechanics.md` § auth_value |
 | **Can't read TCC.db** | `Permission denied` reading the DB; need FDA to diagnose FDA | `references/tcc-mechanics.md` § SIP |
 | **Removable-volume wall** | CLI ops on every external volume fail `Operation not permitted` (path lookup works, readdir/write/xattr denied) | [Removable-volume denial fingerprint](references/tcc-mechanics.md#removable-volume-denial-fingerprint) |
+| **Unlinked CLI binary after auto-update** | Long-lived CLI sessions fail `Operation not permitted` on `/Volumes/*` while a fresh tab in the same terminal works; `sandboxd` logs `Code=5 "Failed to create Attribution Chain from message"` even with terminal FDA enabled | [Unlinked running CLI executable](references/tcc-mechanics.md#unlinked-running-cli-executable-code5-attribution-chain-failure) |
 
 ## The attribution trap
 
@@ -89,6 +90,7 @@ before choosing a permission repair.
 | Need the full kTCCService catalog, schema, auth_value/auth_reason semantics, `tccutil` | `references/tcc-mechanics.md` |
 | Reading TCC.db gives "Permission denied" | `references/tcc-mechanics.md` § SIP and the FDA bootstrap |
 | All external volumes deny the terminal at once (stat OK, readdir/write/xattr all EPERM) | [Removable-volume denial fingerprint](references/tcc-mechanics.md#removable-volume-denial-fingerprint) — `ps` ancestry names the hosting app; grant it under Files & Folders → Removable Volumes (or FDA) |
+| Long-lived CLI sessions fail `Operation not permitted` after an in-place self-update while a fresh tab in the same terminal succeeds (`Code=5` Attribution Chain failure) | [Unlinked running CLI executable](references/tcc-mechanics.md#unlinked-running-cli-executable-code5-attribution-chain-failure) — verify unlinked `txt` binary via `lsof -p <pid>`, keep active sessions alive with terminal FDA (`Later`), and prevent recurrence via an immutable read-only versioned APFS-clone launcher |
 | Same read succeeds in milliseconds in an interactive terminal, but a non-interactive `launchd` daemon hangs until timeout (`sample <pid>` blocked in `__open`) | [Non-interactive launchd removable-volume hang](references/tcc-mechanics.md#non-interactive-launchd-removable-volume-hang) — check for symlinks resolving into `/Volumes/*`; guard external volumes with `islink`/`readlink` or read boot-volume local logs instead of widening daemon FDA |
 | A granted permission silently stopped working after an update, rebuild or signer change | [Signed-app replacement](references/tcc-mechanics.md#signed-app-replacement-with-an-enabled-but-ineffective-grant); distinguish a stale code requirement from a changed requester before repairing |
 | Grant won't stick for Automation / Apple Events | `references/tcc-mechanics.md` — BOTH controller AND target need the grant |

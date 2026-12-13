@@ -97,7 +97,18 @@ def fetch_signed_url(token: str, profile: str, identity: str = "user") -> str:
         detail = json.dumps(error, ensure_ascii=False) if error else proc.stderr.strip()
         # Preserve the actual refusal/error; never infer missing permissions from
         # an absent URL or echo a signed success payload into a diagnostic.
-        fail(f"lark-cli export failed (exit {proc.returncode}): {detail[:800] or 'invalid success status'}")
+        message = f"lark-cli export failed (exit {proc.returncode}): {detail[:800] or 'invalid success status'}"
+        if "2091005" in detail:
+            # 2091005 is also what a cross-tenant profile returns; name the
+            # acquisition-profile probe instead of letting the operator read a
+            # grant gap into a wrong-tenant mistake (2026-12-11 production).
+            message += (
+                "\nNote: 2091005 also fires for a cross-tenant profile. Before treating "
+                "this as a permission gap, retry with the profile recorded in the "
+                "artifact's acquisition channel (artifact_key `feishu:<profile>:<token>`); "
+                "only a refusal under that profile is a genuine channel blockage."
+            )
+        fail(message)
     data = payload.get("data")
     if not isinstance(data, dict):
         fail("lark-cli result has no data object; export status is unknown")

@@ -62,6 +62,8 @@ pipe multi-line path lists through `xargs` or `--stdin` instead of unquoted
 
 For an LFS-bearing repository, a linked worktree shares the registered repository's common Git directory and LFS object storage; an independent clone has a separate store. Prefer the linked worktree when publication or verification requires existing LFS objects. Do not bulk-copy a large `.git/lfs/objects` tree as a setup shortcut: check `df` first and preserve the existing store identity. Missing LFS objects remain an environment gap, not permission to disable smudge or bypass the owning audit.
 
+For a pointer-only LFS repository whose shared `.git/config` keeps `--skip` filters (`filter.lfs.process`, `filter.lfs.smudge`) and `lfs.fetchexclude = *` to avoid bulk media hydration across concurrent sessions, do not edit shared `.git/config` when a single push or publication hook requires standard LFS filter semantics — editing shared config re-enables smudge downloads for every parallel worktree. Instead scope standard LFS filter values strictly to that single Git invocation via environment config overrides (`GIT_CONFIG_COUNT=3 GIT_CONFIG_KEY_0=filter.lfs.process GIT_CONFIG_VALUE_0='git-lfs filter-process' GIT_CONFIG_KEY_1=filter.lfs.smudge GIT_CONFIG_VALUE_1='git-lfs smudge -- %f' GIT_CONFIG_KEY_2=lfs.fetchexclude GIT_CONFIG_VALUE_2='' git -C <worktree> push ...`), leaving shared `.git/config` untouched.
+
 New files authored inside an owned directory are not automatically added to a
 literal sparse-checkout definition. Ordinary `git add -- <new-file>` can refuse
 them with “matched paths ... outside of your sparse-checkout definition.” For

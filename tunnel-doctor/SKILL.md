@@ -100,6 +100,7 @@ Determine which scenario applies:
 - **Tailscale IPv4 SSH times out, or an alternate peer address triggers host-key verification** → Read [same-peer IPv4/IPv6 SSH recovery](references/tailscale_address_family_ssh.md) before declaring the host offline or changing trust/network state.
 - **Remote dev server auth redirects to `localhost` → browser can't follow** → SSH tunnel needed (Step 2D)
 - **A `launchd` `KeepAlive` SSH local-forward agent exits 0 immediately and respawns in a tight throttle loop while manual SSH works** → `ControlMaster` handoff conflict (Step 2D-1)
+- **Multiple `tailscale ssh` / `ssh` commands (even `echo ALIVE`) stall together for 4–5 min during Tailscale path flapping while `-o ControlMaster=no` succeeds immediately** → Shared `ControlMaster` head-of-line freeze & graceful `ssh -O stop` rotation ([references/controlmaster_path_flap_freeze.md](references/controlmaster_path_flap_freeze.md))
 - **`make status` / scripts curl to localhost fail with proxy** → localhost proxy interception (Step 2E)
 - **`git push/pull` fails with `FATAL: failed to begin relaying via HTTP`** → SSH double tunnel (Step 2F)
 - **`docker build` `RUN apk/apt` fails with `Connection refused` instantly** → OrbStack transparent proxy + TUN conflict (Step 2G-1, fix: `--network host`)
@@ -112,9 +113,10 @@ Determine which scenario applies:
 - **`git clone` fails with `Connection closed by 198.18.x.x`** → two different mechanisms produce this; Step 2H separates them
 - **`gh api` / GitHub Actions reads fail with EOF or reset, or a proxy-generated 403 while ordinary HTTPS works** → first consult `~/.claude/references/site-access-matrix.md`; `gh` does not inherit the system proxy, so use its recorded explicit proxy and bounded retry. Treat remote Actions `pending/queued` as remote queue state, not proof of a local tunnel failure. A GitHub-origin `403`/`429` is separate: inspect rate-limit headers, error text, authentication and permissions before retrying or changing network path.
 - **Every domestic/DIRECT-rule site fails at once (TLS `unexpected EOF` mid-handshake, proxy-port CONNECT returns 503, Node CLIs report `UNKNOWN_CERTIFICATE_VERIFICATION_ERROR`) while proxied overseas sites keep working** → TUN DIRECT split-brain (Step 2J)
+- **Domestic DIRECT sites and host-proxied overseas sites both work, while overseas domains routed DIRECT by the host TUN fail with router DNS timeout plus `<1 ms` TCP connect and immediate TLS `SSL_ERROR_SYSCALL`/RST even under `--interface <phys-if>`** → upstream LAN router transparent proxy dead node colliding with host TUN DIRECT split (Step 2J look-alike)
 - **One hostname fails after a DNS/delegation move while other sites work** → read [single-host DNS migration](references/single-host-dns-migration.md) before diagnosing a broken forwarding plane or restarting a shared tunnel.
 - **Everything on macOS fails at once — domestic AND overseas, and even Step 2J's real-IP probe fails** → do not declare an outage yet; run the physical-interface discriminator in "TUN full-stall vs genuine outage" (above Step 2A)
-- **Shadowrocket 一打开就高速开关，或 `neagent`/PlugInKit 反复报 `Failed to start extension` / `could not acquire startup assertion`** → 先按 [Network Extension state and stale-listener recovery](references/network_change_recovery.md#network-extension-state-and-stale-listener-recovery) 对齐实际 actor、扩展生命周期与精确 listener；不要先重启所有 watchdog 或相邻 daemon
+- **Shadowrocket 一打开就高速开关；`neagent`/PlugInKit 反复报 `Failed to start extension` / `could not acquire startup assertion`；或 VPN Connected、TUN 请求成功但原消费地址（如 `127.0.0.1:<port>`）没有精确 listener / 实际请求仍失败** → 先按 [Network Extension state and stale-listener recovery](references/network_change_recovery.md#network-extension-state-and-stale-listener-recovery) 对齐实际 actor、动态 per-PID launchd owner、扩展生命周期、FD 证据与精确 listener；不要先重启所有 watchdog 或相邻 daemon，也不要用替代地址或 TUN 成功替代原消费路径验收
 - **SSH connects but `operation not permitted`** → Tailscale SSH config issue (Step 4)
 - **SSH connects but `be-child ssh` exits code 1** → WSL snap sandbox issue (Step 5)
 - **TCP port 22 reachable (`nc -z` succeeds) but SSH fails with `kex_exchange_identification: Connection closed`** → Tailscale SSH proxy intercept on WSL (Step 5A)
@@ -125,7 +127,7 @@ Determine which scenario applies:
 - **Any tool using system DNS (`ssh`, `curl`, `git`) hangs ~60s before resolving, but `nslookup` returns instantly** → Stalled resolver in `getaddrinfo` chain (Step 2I)
 - **Windows+WSL host: everything offline at once (domestic AND overseas), WSL dead too, "even Tailscale won't come online" — and/or the user tried several recovery actions (switched NICs, toggled TUN) and can't tell which one fixed it** → Windows host TUN cascade + event-log forensics (Step 5C)
 - **Tailscale, DNS, route ownership, and proxy reachability all pass, but large transfers remain slow and switching the active proxy node changes throughput** → proxy node / exit / chain capacity workflow in [references/proxy_node_chain_throughput.md](references/proxy_node_chain_throughput.md)
-- **You want one app's bulk traffic (BaiduNetdisk downloads, Feishu/Lark uploads) off the metered proxy — or out of the status-bar counter entirely** → not a conflict; a splitting task. Use the existing local traffic-splitting workflow if one is installed and verified; this skill does not bundle a splitter, target list, replay helper or subscription-wipe guard. For mechanism diagnosis, read [references/proxy_conflict_reference.md](references/proxy_conflict_reference.md) § "Per-app traffic splitting on macOS" — which of the three mechanisms (DIRECT rule / `tun-excluded-routes` / `always-real-ip`) can work for the app depends on whether it connects to literal IPs or the system resolver, and the DNS-layer keys are inert on the macOS Catalyst build.
+- **You want one app's bulk traffic (BaiduNetdisk downloads, Feishu/Lark uploads) off the metered proxy — or out of the status-bar counter entirely** → not a conflict; a splitting task. Use the existing local traffic-splitting workflow if one is installed and verified; this skill does not bundle a splitter, target list, replay helper or subscription-wipe guard. For mechanism diagnosis, read [references/proxy_conflict_reference.md](references/proxy_conflict_reference.md) § "Per-app traffic splitting on macOS" — which mechanism (DIRECT rule / `tun-excluded-routes` / `always-real-ip`) can work for the app depends on whether it connects to literal IPs or the system resolver, and the DNS-layer keys are inert on the macOS Catalyst build.
 
 ### GitHub API and Actions under TUN
 
@@ -215,9 +217,10 @@ The discriminator is a probe that **bypasses the TUN entirely** — bind the phy
 
 ```bash
 # 1) Find the physical interface that actually carries the LAN. Do NOT use
-#    `route -n get default` here — under TUN it answers with the utun itself.
-for i in en0 en1 en2 en3; do
-  addr=$(ipconfig getifaddr $i 2>/dev/null) && echo "$i $addr"
+#    `route -n get default` here — under TUN it answers with the utun itself,
+#    and do NOT hardcode en0..en3 (USB-C / dock Ethernet often binds at en4..en15+).
+ifconfig -l | tr ' ' '\n' | grep -E '^en[0-9]+$' | while read -r i; do
+  addr=$(ipconfig getifaddr "$i" 2>/dev/null) && echo "$i $addr"
 done
 ping -c 1 -t 2 <gateway-ip>   # sanity: is the LAN itself alive at all
 
@@ -226,7 +229,7 @@ ping -c 1 -t 2 <gateway-ip>   # sanity: is the LAN itself alive at all
 #    DNSPod 80 → 404). Targets rot: 114.114.114.114 and 180.76.76.76 returned
 #    000 on a healthy wire that same day — re-verify a target before trusting it.
 for u in "https://223.5.5.5/" "http://119.29.29.29/"; do
-  curl -s --noproxy '*' --interface en0 -k --connect-timeout 3 --max-time 6 \
+  curl -s --noproxy '*' --interface <phys-if> -k --connect-timeout 3 --max-time 6 \
     -o /dev/null -w "$u: %{http_code}\n" "$u"
 done
 ```
@@ -383,8 +386,24 @@ window; they do not prove host health. Verify the original authenticated command
 example, `hostname; id -un`) and then the original workload. `tailscale nc` carries a TCP
 stream only; it does not establish UDP or arbitrary application connectivity.
 
-If the management path still fails, try an existing authorized jump host with
-a per-command SSH route and strict host-key checks for both hops. Confirm the
+If the management path still fails — including roaming behind a high-latency TUN/DERP
+(`tailscale netcheck` nearest DERP >800ms) where `tailscale ping` to some peers still
+works yet IPv4 SSH, IPv6 SSH, and `Tailscale nc` all time out at TCP/banner exchange —
+try an existing authorized public-IP jump host that is also a member of the same tailnet,
+using a per-command SSH route with strict host-key checks on both hops:
+
+```bash
+ssh -J <jump-user>@<public-jump-host> \
+  -o BatchMode=yes -o StrictHostKeyChecking=yes \
+  -o ControlMaster=no -o ControlPath=none -o ConnectTimeout=25 \
+  <target-user>@<target-tailnet-ip> 'hostname; id -un; uname -a'
+```
+
+This bypasses the local client's degraded Tailscale egress and uses the jump host's own
+DERP leg. Keep `-o ControlMaster=no` on the tailnet leg (avoiding head-of-line mux stalls
+during DERP flapping) while reusing any existing `ControlMaster` configured for the
+public jump host, and avoid launching concurrent parallel `ssh -J` connections over the
+same DERP leg (which can trigger transient banner-exchange timeouts). Confirm the
 original target's identity and read-only command. Verify the guest's proxy
 separately if the workload also failed.
 
@@ -1020,6 +1039,10 @@ curl -sS -o /dev/null -w '%{http_code}\n' --resolve <domain>:443:<real-ip> https
 
 If step 3 also fails, this is not split-brain — but it is not a proven outage either: step 3 still rides the TUN (UDP/53 is intercepted too). Run the interface-bound physical probe in "TUN full-stall vs genuine outage" (above Step 2A); only a double-000 there earns "real local-network outage".
 
+**Look-alike trap — upstream/router UDP/53 DNS failure (reconnecting makes it worse)**: a TUN client configured with system DNS fails with the exact same Step 2J signature when the Wi-Fi router or ISP drops UDP/53 (partially or selectively — for example, DHCP router DNS and one public resolver time out while another operator's UDP/53 or TCP/DoH still answers). Before a reconnect, already-cached DIRECT domains still succeed while uncached ones fail (`SSL_ERROR_SYSCALL` / `ECONNRESET` / proxy-port `503`), impersonating a single-host or gateway outage; **restarting the packet tunnel wipes its DNS cache and turns that partial failure into a total DIRECT outage** on a brand-new tunnel PID while literal-IP `--resolve` via TUN still returns `200`. Before repeating tunnel reconnects, inspect whether the tunnel just restarted cleanly and bisect physical-interface UDP/53 across the DHCP router and multiple independent public resolvers (using `IP_BOUND_IF`, not plain `dig` or `dig -b`), plus DoH over `--interface <phys-if>` — see [Shadowrocket DIRECT Plane vs. Upstream UDP/53 DNS Failure](references/proxy_conflict_reference.md#shadowrocket-direct-plane-vs-upstream-udp53-dns-failure). When upstream UDP/53 is selectively dropped, set the physical service DNS to verified working resolvers (`networksetup -setdnsservers <service> <dns1> <dns2>`), check for concurrent network/GUI actors before touching the tunnel, then perform one bounded reconnect and verify both planes plus the actual consumer runtime (e.g. Node `fetch` / target API endpoint, not only `curl` to `/`). When a venue blocks **all** outbound UDP/53 (or for Layer-0 hardening), configure Shadowrocket native bare-IP DoH with `dns-direct-system = false` and verify live `:443` DoH sockets plus blackhole-DNS resolution per the same reference section (do not treat `:53` UDP NAT sockets forwarded for local `dig`/app traffic as a DoH regression).
+
+**Look-alike trap — upstream LAN router transparent proxy dead node + host TUN DIRECT collision**: when a LAN router (e.g. OpenWrt/GL.iNet running PassWall/OpenClash/HomeProxy with domestic bypass and `chinadns-ng`) points at a dead upstream proxy node while the host runs its own TUN with `DIRECT` rules for overseas domains (such as a self-hosted API gateway or Tailscale control plane), both domestic `DIRECT` sites and host-proxied overseas traffic keep working while overseas `DIRECT` domains fail with router DNS timeout plus immediate TLS `SSL_ERROR_SYSCALL`/RST. The 10-second discriminator on the physical interface (`--interface <phys-if>`) is RTT physics: a domestic literal IP (`223.5.5.5:443`) completes TCP at real WAN RTT (~15–50 ms), whereas an overseas literal IP (`1.1.1.1:443` / `8.8.8.8:443`) finishes `time_connect` in `<1 ms` (local router transparent-proxy accept) and immediately resets TLS, while `dig @<router-ip>` answers domestic domains quickly but times out on overseas domains. Restarting the host TUN will not resolve it; disable the router's transparent proxy plugin (avoid double-layer transparent proxying beneath a host TUN) or repair its upstream node, then re-verify both `dig @<router-ip>` and `--interface <phys-if>` real WAN RTT.
+
 **Fix** — when network maintenance and its interruption are authorized, restart the exact
 tunnel under the [recovery contract](references/network_change_recovery.md), then flush the OS
 DNS cache if stale fake-IP entries remain. Identify the service from its current configuration;
@@ -1160,7 +1183,7 @@ Two fixes:
 
 **Why this needs its own step**: it impersonates Step 2H/2J (local TUN misbehavior) and Step 2K (one destination's firewall), but the failing component is the provider's data plane — no local repair helps, and the venue test from Step 2K is already answered: a venue problem kills plain TCP connects too, while here they succeed. The only local fix is a node from a *different* provider.
 
-**Confirm in ~10 s with TUN-bypassing probes** (`--interface en0` + `--resolve`, real IPs from `dig @223.5.5.5`):
+**Confirm in ~10 s with TUN-bypassing probes** (`--interface <phys-if>` + `--resolve`, using the active physical `en*` interface from "TUN full-stall vs genuine outage" and real IPs from `dig @223.5.5.5`):
 
 1. **Baseline sanity**: an unrelated TLS host via the same physical path answers (e.g. `api.github.com` returns 200) → your wire and generic TLS are fine.
 2. **Same-provider generality**: two or more nodes of the same subscription show the identical TLS stall → provider-level, not one dead node.
@@ -1341,7 +1364,7 @@ tailscale ssh <user>@<hostname>   # Should work now
 
 **Root cause shape**: WSL2 NAT has no network path of its own; a host TUN owns the default route, so a dead proxy node black-holes the host **and** everything behind it, including the WSL tailscaled's control-plane connection. This differs from the macOS split-brain (Step 2J): both planes die, not one.
 
-This scenario has its own reference covering four things this SKILL.md doesn't repeat: the event-log timeline method for proving **which** of several recovery actions actually fixed the network (`Microsoft-Windows-NetworkProfile/Operational` events 10000/10001 name the TUN adapter, e.g. `singbox_tun`), the three WSL→Windows interop pitfalls that silently produce fake "no output" during diagnosis (PATH, GBK codepage, no-tty pipe death), how to tell apart the Windows vs in-WSL tailscaled when only one is really online (APIPA `169.254.x.x` on the Tailscale adapter = engine never came up), and prevention (per-process proxy from WSL instead of host TUN).
+This scenario has its own reference covering details this SKILL.md doesn't repeat: the event-log timeline method for proving **which** of several recovery actions actually fixed the network (`Microsoft-Windows-NetworkProfile/Operational` events 10000/10001 name the TUN adapter, e.g. `singbox_tun`), the WSL→Windows interop pitfalls that silently produce fake "no output" during diagnosis (PATH, GBK codepage, no-tty pipe death), how to tell apart the Windows vs in-WSL tailscaled when only one is really online (APIPA `169.254.x.x` on the Tailscale adapter = engine never came up), and prevention (per-process proxy from WSL instead of host TUN).
 
 Read [references/windows_host_tun_wsl_cascade.md](references/windows_host_tun_wsl_cascade.md) before diagnosing this shape.
 
@@ -1366,7 +1389,7 @@ Resolve the approved alias against the selected live peer. When changing its add
 
 For a direct-path repair, all three must pass. If step 1 fails, revisit Step 3. If step 1 shows wrong utun (e.g., Shadowrocket's utun with MTU 4064 instead of Tailscale's with MTU 1280), that is also a route conflict. If step 2 passes but step 3 fails with `kex_exchange_identification`, revisit Step 5A (Tailscale SSH proxy intercept). If step 2 fails, check WSL sshd or firewall. If step 3 fails with other errors, revisit Steps 4-5.
 
-**DERP-userspace exception (Step 2B-1):** If ordinary TCP 22 is unavailable and you intentionally used the `tailscale nc` `ProxyCommand`, do not require the direct route or `nc -z` checks to pass and do not claim the ordinary network path was healed. Instead verify that `ssh -G <approved-ssh-alias>` resolves the expected `ProxyCommand`, run the authenticated identity command through that same alias, and run the original workload. Report ordinary TCP 22, UDP and non-SSH application reachability as still unavailable; only the SSH/workload path through Tailscale's userspace stream is verified.
+**DERP-userspace exception (Step 2B-1):** If ordinary TCP 22 is unavailable and you intentionally used either Step 2B-1 recovery path — the `tailscale nc` `ProxyCommand` or an authorized per-command public-IP tailnet jump host (`ssh -J`) when `tailscale nc` also times out — do not require the direct route or `nc -z` checks to pass and do not claim the ordinary network path was healed. For the `tailscale nc` path, verify that `ssh -G <approved-ssh-alias>` resolves the expected `ProxyCommand`, run the authenticated identity command through that same alias, and run the original workload; for the per-command `ssh -J` path, verify the authenticated target identity command and original workload through that exact `-J` route with strict host-key verification on both hops. Report ordinary TCP 22, UDP, and non-SSH application reachability (plus `tailscale nc` when bypassed via `-J`) as still unavailable; only the SSH/workload path through the chosen Step 2B-1 fallback is verified.
 
 **For DNS-related fixes (Step 2I)**, the three steps above are not sufficient — they don't cover system-DNS recovery. Use the four-dimensional verification at the end of Step 2I instead: daemon health, per-resolver `dig`, `dscacheutil`, and the original failing command run **without** any workaround.
 
@@ -1546,3 +1569,4 @@ Before starting remote development, verify:
 - [references/node-liveness-verification.md](references/node-liveness-verification.md) — data-plane url-test as the only liveness verdict; verifying any node's recovery without touching the user's active channel (mihomo delay API, control-group calibration, measured pitfalls)
 - [references/proxy_conflict_reference.md](references/proxy_conflict_reference.md) — Per-tool configuration (Shadowrocket, Clash, Surge), NO_PROXY syntax, SSH ProxyCommand, and conflict architecture
 - [references/windows_host_tun_wsl_cascade.md](references/windows_host_tun_wsl_cascade.md) — Windows host TUN outage cascading into WSL and its Tailscale: event-log timeline forensics, WSL→Windows interop pitfalls, dual-tailscaled disambiguation, prevention
+- [references/controlmaster_path_flap_freeze.md](references/controlmaster_path_flap_freeze.md) — shared OpenSSH `ControlMaster` head-of-line freeze under Tailscale path flapping, resolved-IP `ssh -G` matching, bounded keepalives, and non-disruptive `ssh -O stop` master rotation

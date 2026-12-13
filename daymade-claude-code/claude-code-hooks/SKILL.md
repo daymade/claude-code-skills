@@ -424,6 +424,15 @@ When the host registers a shared dispatcher, follow
   Codex system-wrapper filtering, tool-error context, and strict sibling-only
   standalone adapters), follow
   [Pitfall 82](references/hook_pitfalls.md#82-llm-backed-stop-judges-loop-on-transcriptless-fallback-keys-and-codex-response_item-system-wrappers).
+  For hardening those judges against rationalization capture, hot-path ReDoS or
+  outbound secret leaks, zero-risk negation traps, and silent standalone-copy
+  or route drift, follow
+  [Pitfall 83](references/hook_pitfalls.md#83-llm-backed-stop-judges-suffer-rationalization-capture-hot-path-redos-secret-leaks-and-silent-copy-or-route-drift).
+  When updating a shared rule module across consolidated and standalone hosts,
+  repin every host's manifest and match each host's exact probe schema
+  (`session_id`/`cwd`/`hook_event_name` for consolidated engines;
+  `toolCall.args` — not `arguments` — for Antigravity); see
+  [Pitfall 85](references/hook_pitfalls.md#85-cross-host-shared-module-repin-omissions-and-synthetic-probe-schema-mismatches).
 - **If the guard needs a release valve, make it a *human* gate, not an env var.**
   A static `GUARD_OK=1` escape hatch is no gate — the model can set the env var
   itself. Use a native macOS dialog (`osascript` — the model can't click);
@@ -838,7 +847,10 @@ enforcement you actually need, not simply the first one.
    you demanded is usually what moves the operand you compare against.
    This content-SHA key is correct for a one-shot receipt gate. It does **not**
    redefine an agent-review lineage: commits created by that lineage's
-   remediation remain under its original key and original budget.
+   remediation remain under its original key and original budget. Key on the
+   unit of remediation, not the batch: a batch-derived key churns whenever any
+   member resolves, making the surviving member's earlier receipt invisible —
+   see [Pitfall 84](references/hook_pitfalls.md#84-sha-based-unpushed-predicates-false-positive-on-squash-merges-batch-keyed-acks-churn-and-the-printed-remedy-doesnt-match-the-repo).
    ⚠️ If the **model** can create the receipt, this is rule 4's retired
    `GUARD_OK=1` escape hatch wearing a new hat. Have it written by something the
    model doesn't drive (the reviewer subagent's own output file, a git note), or

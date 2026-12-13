@@ -67,6 +67,10 @@ Read [evidence and fit](references/evidence-and-fit.md) before selecting changes
 For criticism of interface hierarchy or a fragmented whole-product experience,
 use its [structure comparison](references/evidence-and-fit.md#reconsider-interface-structure)
 before selecting local visual fixes.
+When migrating a working standalone prototype or report into an existing
+application, also follow its
+[prototype migration check](references/evidence-and-fit.md#migrate-a-working-prototype-into-an-existing-app)
+before choosing the target schema or multi-entity layout.
 
 Inspect the existing user journey, assets, services, tests and implementation
 owners first. Search available prior work and personal collections when requested

@@ -1,5 +1,6 @@
 """Native launchctl output shape with synthetic values only; no live job access."""
 
+import ast
 import contextlib
 import copy
 import importlib.util
@@ -679,6 +680,47 @@ class UnresolvedNativeScheduleTests(unittest.TestCase):
             result = job.inspect_job_print(expected, with_schedule(trigger), UID)
             self.assertIsNone(result["watch_paths_match"])
             self.assertEqual(result["status"], "unknown")
+
+
+class Python39CompatibilityTests(unittest.TestCase):
+    def test_script_defers_annotations_and_avoids_runtime_pep604_unions(self):
+        tree = ast.parse(SCRIPT.read_text(encoding="utf-8"), filename=str(SCRIPT))
+        has_future_annotations = any(
+            isinstance(node, ast.ImportFrom)
+            and node.module == "__future__"
+            and any(alias.name == "annotations" for alias in node.names)
+            for node in tree.body
+        )
+        self.assertTrue(
+            has_future_annotations,
+            "inspect_native_job.py must enable `from __future__ import annotations` for macOS /usr/bin/python3 (3.9)",
+        )
+        for node in ast.walk(tree):
+            if (
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Name)
+                and node.func.id in ("isinstance", "issubclass")
+                and len(node.args) >= 2
+            ):
+                self.assertFalse(
+                    isinstance(node.args[1], ast.BinOp) and isinstance(node.args[1].op, ast.BitOr),
+                    f"Runtime PEP 604 union in {node.func.id}() breaks Python 3.9",
+                )
+
+    def test_macos_system_python_executes_cli_without_annotation_type_error(self):
+        sys_py = Path("/usr/bin/python3")
+        if sys.platform != "darwin" or not sys_py.is_file():
+            self.skipTest("macOS /usr/bin/python3 not present")
+        proc = subprocess.run(
+            [str(sys_py), str(SCRIPT)],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(proc.returncode, 2, proc.stderr)
+        self.assertEqual(proc.stderr, "")
+        payload = json.loads(proc.stdout)
+        self.assertEqual(payload["status"], "unknown")
 
 
 if __name__ == "__main__":

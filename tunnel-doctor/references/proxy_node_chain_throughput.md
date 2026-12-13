@@ -80,7 +80,7 @@ entry lines. Switching lines preserves the egress identity the user selected;
 switching to another product's node changes the exit IP, which is a topology
 change, not a throughput experiment.
 
-After each switch, confirm two things independently: the tool's active-node
+After each switch, confirm independently: the tool's active-node
 readout (the switch took effect) and the egress IP through the tunnel (identity
 was preserved). An unchanged egress IP alone proves nothing — a failed switch
 reads identically; the changed measurement is the other half of the proof.
@@ -104,6 +104,21 @@ in 1.3 s through a residential exit (observed 2026-10-23) while the same node
 served a plain CDN-hosted 100 MB object (Hetzner's speed-test file) fine. Switch
 to a neutral object that serves the exit's class, and keep one target for the
 whole ranking.
+
+## Local tunnel-process resource leaks (204 green, throughput collapsed)
+
+Small reachability probes (such as a 200-byte `generate_204`) can keep returning
+green while the local Network Extension tunnel process is leaking memory and
+saturating CPU (observed growing ~250 MB/hr above 1.5 GB RSS at ~99% CPU,
+collapsing sustained download throughput to single-digit Mbps). Before blaming
+or switching upstream nodes:
+
+1. Check the local tunnel process directly (`ps -o pid,rss,%cpu,etime,comm -p <tunnel-pid>`).
+2. Pair a bounded payload transfer (e.g., 1 MB) with a concurrent gateway/WAN
+   ICMP check to separate tunnel bufferbloat Δ from upstream capacity.
+3. If the local tunnel process has runaway RSS or pegged CPU, reload the tunnel
+   cleanly during an idle window (never while an active call or transfer holds
+   state) and re-measure throughput before changing upstream nodes.
 
 ## Mutation boundary
 

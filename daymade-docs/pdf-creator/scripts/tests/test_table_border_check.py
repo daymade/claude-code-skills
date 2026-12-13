@@ -136,6 +136,85 @@ def test_cjk_auto_tables_keep_text_on_paper_and_borders_painted(case, tmp_path):
     assert ok, "A promised table boundary has no painted ink"
 
 
+MOBILE_DENSE_CJK_TABLE_MD = """# 移动端窄页四列表格测试
+
+| 编号 | 角度说明 | 适用场景 | 核对要点 |
+|---|---|---|---|
+| 1 | 连续无标点中文长词组测试溢出碰撞边界 | 面向窄屏阅读的移动端对照清单 | 确认每一列字符均落在自身单元格内不串列 |
+| 2 | 第二行较长的合成中文描述文本继续验证换行 | 日常核查与手机转发场景 | 确认右边框与列间分隔线完整绘制 |
+"""
+
+MOBILE_DENSE_CJK_EXPECTED_CELL_LENGTHS = [
+    [2, 4, 4, 4],
+    [1, 18, 14, 19],
+    [1, 20, 11, 15],
+]
+
+
+@pytest.mark.parametrize("backend", ["chrome", "weasyprint"])
+def test_mobile_cjk_table_wraps_inside_column_bounds(backend, tmp_path):
+    """Narrow 148mm mobile tables must wrap continuous CJK runs inside each cell
+    without crossing any column border, escaping the table bbox, colliding on
+    the same line, or losing characters under either backend.
+    """
+    import pdfplumber
+
+    out = tmp_path / f"mobile-cjk-{backend}.pdf"
+    _render(MOBILE_DENSE_CJK_TABLE_MD, out, theme="mobile", backend=backend)
+    with pdfplumber.open(out) as pdf:
+        checked_tables = 0
+        for page in pdf.pages:
+            assert page.chars, "Mobile render must contain text"
+            outside = [c for c in page.chars if c["x0"] < 0 or c["x1"] > page.width]
+            assert not outside, f"Text outside mobile page ({backend}): {outside[:3]}"
+            for table in page.find_tables():
+                checked_tables += 1
+                xs = sorted(ctb.merge_positions([x for row in table.cells for x in (row[0], row[2])]))
+                assert len(xs) == 5, f"Expected 4 columns (5 vertical rules), got {xs} ({backend})"
+                tx0, ty0, tx1, ty1 = table.bbox
+                band_chars = [
+                    c for c in page.chars
+                    if c["top"] >= ty0 - 1.0 and c["bottom"] <= ty1 + 1.0
+                ]
+                assert band_chars, f"Expected glyphs inside table y-band ({backend})"
+                outside_tbl = [
+                    c for c in band_chars
+                    if c["x0"] < tx0 - 0.5 or c["x1"] > tx1 + 0.5
+                ]
+                assert not outside_tbl, (
+                    f"Mobile CJK cell text escaped table bbox ({backend}): "
+                    f"{[(c['text'], round(c['x0'], 1), round(c['x1'], 1)) for c in outside_tbl[:5]]}"
+                )
+                crossers = [
+                    c for c in band_chars
+                    if any(c["x0"] < rule and c["x1"] > rule for rule in xs)
+                ]
+                assert not crossers, (
+                    f"Mobile CJK cell text crosses vertical border ({backend}): "
+                    f"{[(c['text'], round(c['x0'], 1), round(c['x1'], 1)) for c in crossers[:5]]}"
+                )
+                overlaps = []
+                for idx, a in enumerate(band_chars):
+                    for b in band_chars[idx + 1:]:
+                        if min(a["bottom"], b["bottom"]) - max(a["top"], b["top"]) > 2.0:
+                            x_overlap = min(a["x1"], b["x1"]) - max(a["x0"], b["x0"])
+                            if x_overlap > 1.0:
+                                overlaps.append((a["text"], b["text"], round(x_overlap, 2)))
+                assert not overlaps, f"Same-line glyph overlaps inside table ({backend}): {overlaps[:5]}"
+                extracted = table.extract()
+                actual_lengths = [
+                    [len((cell or "").replace("\n", "").replace(" ", "")) for cell in row]
+                    for row in extracted
+                ]
+                assert actual_lengths == MOBILE_DENSE_CJK_EXPECTED_CELL_LENGTHS, (
+                    f"Mobile CJK cell lengths drifted ({backend}): {actual_lengths}"
+                )
+        assert checked_tables == 1, f"Expected 1 detected table in mobile render ({backend})"
+    ok, checked = ctb.check_ink(str(out))
+    assert checked > 0, f"Border check must measure the mobile table ({backend})"
+    assert ok, f"A promised mobile table boundary has no painted ink ({backend})"
+
+
 # --- merge_positions -------------------------------------------------------
 
 

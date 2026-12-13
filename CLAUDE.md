@@ -225,12 +225,14 @@ For a container healthcheck or internal RPC failure while the host probe succeed
 use tunnel-doctor's [container consumer path](tunnel-doctor/SKILL.md#2g-4-deploy-scripts-and-container-healthchecks-probe-localhost-through-proxy).
 For named Peer Relay trials or network speed claims, use
 [business-path acceptance](tunnel-doctor/references/tailscale_peer_relay_acceptance.md).
+For shared OpenSSH `ControlMaster` head-of-line freezes during Tailscale path flapping, resolved-IP `ssh -G` matching, and non-disruptive `ssh -O stop` rotation, use [ControlMaster path-flap freeze](tunnel-doctor/references/controlmaster_path_flap_freeze.md).
 For content-encoding-dependent HTTP failures, use its
 [same-byte compression comparison](debugging-network-issues/references/compressed-request-comparison.md).
 For macOS system proxy exceptions, start with the
 [read-only settings comparison](tunnel-doctor/references/proxy_conflict_reference.md#check-a-macos-proxy-exception-without-changing-settings).
-Shadowrocket module activation and saved rule order follow the
+Shadowrocket module activation, saved rule order, upstream UDP/53 look-alike bisection, native bare-IP DoH (`dns-direct-system = false`), and `rule.db` `general` bplist UID-aliasing caveats follow the
 [proxy-conflict procedure](tunnel-doctor/references/proxy_conflict_reference.md).
+For overseas `DIRECT` domains failing with router DNS timeout plus `<1 ms` TCP connect / TLS reset under `--interface <phys-if>` while domestic `DIRECT` and host-proxied traffic still work, check the upstream LAN router transparent-proxy collision look-alike in [Step 2J](tunnel-doctor/SKILL.md#step-2j-fix-tun-direct-split-brain-domain-connections-die-real-ip-connections-work).
 Before a disruptive VPN change, read [network-change recovery](tunnel-doctor/references/network_change_recovery.md).
 For Shadowrocket rapid toggle loops or Network Extension startup assertions, read its
 [Network Extension recovery section](tunnel-doctor/references/network_change_recovery.md#network-extension-state-and-stale-listener-recovery).
@@ -868,6 +870,9 @@ before following the [restore protocol](ghostty-use/references/restore_mechanics
 Use [Kimi for Ghostty observation](ghostty-use/SKILL.md#ghostty-interaction-channel)
 and verify [history readiness](ghostty-use/references/restore_mechanics.md#verify-history-readiness-after-process-reconciliation)
 before reporting restored conversations as ready to read.
+For delayed startup exits, reused TTYs, or changed tab titles/order, use the restore protocol's
+[empty-shell diagnosis](ghostty-use/references/restore_mechanics.md#diagnose-empty-shell-tabs-after-new-window-restore)
+and [live session identity](ghostty-use/references/session_liveness.md) routes.
 
 For one-shot helper exits or attribution of an exited terminal, enter
 [helper terminals and original sessions](ghostty-use/SKILL.md#one-shot-helper-terminals-and-original-sessions).
@@ -1164,6 +1169,11 @@ repository **from the canonical primary main checkout** with
 stale feature worktree select its own stale dispatcher. CI and the GitHub main
 ruleset independently enforce version progression on PRs; private review
 evidence is checked locally by pre-push, as defined in the linked release SOP.
+When initializing a sparse linked worktree (`git_prepare_sparse_worktree.py init`)
+in this repository, include the hook-closure paths (`scripts`, `.githooks`, and
+`daymade-skill/skill-creator`, plus `CHANGELOG.md` and `.claude-plugin/marketplace.json`
+when bumping plugins) so native `pre-commit` and `pre-push` hooks execute without
+missing-module errors.
 
 Push through the remote name so the repository guard can refresh current main.
 For per-invocation HTTPS transport without changing shared remote configuration,
@@ -1268,13 +1278,14 @@ If it fires, fix the issue — do NOT use `--no-verify` to bypass.
 - Move detailed documentation to `references/` files
 - Avoid duplication between SKILL.md and references
 - Keep `tunnel-doctor` environment-neutral: it may teach discovery and presence checks, but exact private node labels, billing identities, endpoints, credentials, and current chain state remain in the owning private configuration/Skill and must not be copied into this public repository.
-- For kimi-cu desktop input and recovery, enter [desktop automation](kimi-use/references/kimi-cu-desktop-automation.md). For discovery that succeeds but actual desktop reads fail, enter [window and AX recovery](kimi-use/references/kimi-cu-desktop-automation.md#窗口与-ax-树恢复). For mailbox operations, enter [scoped cleanup and readback](kimi-use/references/kimi-cu-desktop-automation.md#批量清理邮件). For Kimi.app mode and driver setup, enter [driving Kimi.app](kimi-use/references/driving-kimi-app.md). Network-path diagnosis remains with [tunnel-doctor](tunnel-doctor/SKILL.md).
+- For kimi-cu desktop input and recovery, enter [desktop automation](kimi-use/references/kimi-cu-desktop-automation.md). For discovery that succeeds but actual desktop reads fail, enter [window and AX recovery](kimi-use/references/kimi-cu-desktop-automation.md#窗口与-ax-树恢复); for macOS display-sleep screen lock (`ax_error: -25201`) and lock-screen background browser URL handoff, enter [lock-screen AX recovery](kimi-use/references/kimi-cu-desktop-automation.md#锁屏态-ax-失效-25201与无前台接管边界). For mailbox operations, enter [scoped cleanup and readback](kimi-use/references/kimi-cu-desktop-automation.md#批量清理邮件). For Kimi.app mode and driver setup, enter [driving Kimi.app](kimi-use/references/driving-kimi-app.md). Network-path diagnosis remains with [tunnel-doctor](tunnel-doctor/SKILL.md).
 - Scripts must be executable with proper shebangs
 - All bundled resources must be referenced in SKILL.md
 
 ## Marketplace Configuration
 
 For marketplace metadata changes, use the [repository checker](scripts/ci/check_marketplace.py) and its [regression cases](scripts/ci/test_check_marketplace.py); the executable check sequence is in [CI](.github/workflows/ci.yml).
+For pure-stdlib active skill scripts (without `requires-python` >= 3.10 in `pyproject.toml` or PEP 723 metadata), maintain macOS `/usr/bin/python3` (3.9) compatibility (`from __future__ import annotations`, no runtime `isinstance(..., X | Y)`, no `match`/`case`) verified by [check_python39_stdlib_compat.py](scripts/ci/check_python39_stdlib_compat.py) and [test_check_python39_stdlib_compat.py](scripts/ci/test_check_python39_stdlib_compat.py) in [CI](.github/workflows/ci.yml); pre-existing exceptions live only in `LEGACY_ALLOWLIST` inside that checker (shrink-only).
 
 The marketplace is configured in `.claude-plugin/marketplace.json`:
 - Contains plugin entries: single-skill plugins point `source` directly at the skill directory (no `skills` field); any plugin entry with a non-empty `skills` array is a suite and uses those relative paths for multi-skill routing
