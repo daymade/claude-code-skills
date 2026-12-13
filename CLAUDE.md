@@ -439,6 +439,9 @@ For remote packaged Electron apps over SSH or non-English macOS locale checks, f
 For changed contribution views or multi-item reads, use that same journey contract
 for source-derived coverage and partial-result recovery; keep the detailed recipe
 with the Skill.
+For long-running upload or AI-backed search modals and summary/facet-to-list count
+parity, follow its
+[upload/AI modal and facet parity contract](frontend-visual-qa/references/journey-and-page-contracts.md#long-running-uploadai-modals-and-facet-to-list-parity).
 Before laying out spatial, role or port-constrained relationship diagrams,
 or designing monitoring, availability or certificate matrices, enter
 [data-visualization-discipline](data-visualization-discipline/SKILL.md).
