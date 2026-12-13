@@ -75,6 +75,13 @@ block a valid read-only analysis when external sources are unavailable.**
    - **Destination privacy check**: before copying any raw export into a tracked
      repository, verify repository visibility and PII/secret boundaries. Never
      copy unredacted sensitive files into a public or unauthorized repo.
+   - **Preserve records within authorized private or partner scope.** Verify
+     the private repository or partner workspace's actual audience and its
+     existing authorization to access the source dataset. Preserve full,
+     traceable operational rows for downstream analysis within that scope.
+     Redact or block public or unauthorized exposure. Require a verified
+     restriction before stripping, masking, or withholding records within
+     the authorized scope.
    - For read-only or ad-hoc scratch requests (or when archival is unauthorized),
      analyze the supplied files read-only and explicitly record *"read-only
      scratch scope; not archived."*
@@ -275,7 +282,9 @@ Mark any inapplicable item explicitly (`N/A: <reason>`) rather than skipping it:
    from Stage 1, with proxy metrics explicitly demoted?
 2. **Source, Safety & Scope**: Are source paths (archived canonical or read-only
    scratch), cutoffs, destination privacy checks, and `verified / unavailable /
-   unauthorized / inapplicable` baseline statuses stated honestly?
+   unauthorized / inapplicable` baseline statuses stated honestly? Verify that
+   no records were redacted without justification within an authorized private
+   or partner-shared scope.
 3. **Baseline & Pulse (applicable series)**: On matched-grain non-negative
    time series (`N ≥ 7`), are spikes benchmarked against `P50 / P25–P75 / P90`
    and `top-2` concentration, separating pulses from sustained regime shifts?

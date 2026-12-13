@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **data-visualization-discipline** (`data-visualization-discipline` v1.1.11 → v1.1.12). Add shared-scale funnel comparisons and check that executive charts use plain business language.
+- **data-analysis-discipline** (`data-analysis-discipline` v1.0.0 → v1.0.1). Verify the destination audience and preserve traceable raw records within authorized private or partner workspaces.
+- **report-with-html** (`report-with-html` v1.7.13 → v1.7.14). Add multi-round batch approval guidance with keyboard triage, approved-content digests, and structured verdict exports.
+
 - **skill-creator** (`daymade-skill` v1.84.28 → v1.84.29). Document post-merge isolated consumer-symlink verification in `references/source-location-and-activation.md` for cases where the primary local source checkout is actively occupied by another branch or live WIP, keeping the shared checkout and host symlinks untouched while reporting isolated merge-commit verification separately from live installation state.
 - **github-ops** (`github-ops` v1.20.25 → v1.20.26). Add sanitized CI anti-waste selector patterns (shallow diffing, zero-hydration blob-only fetches on LFS-heavy repos, branch-scoped `push` triggers to eliminate `push`+`pull_request` double-billing, and two-stage rollouts for commit/digest-pinned selectors) in `references/ci-demand-and-notifications.md`, and document Docker Compose `--force-recreate --no-deps` + live `docker inspect` readback (`CapDrop`/proxy drift and legacy root-owned `_work/` cleanup) for Docker-hosted runners in `references/workflow_operations.md`.
 - **frontend-visual-qa** (`frontend-visual-qa` v1.22.30 → v1.22.31). Add explicit routing pointers from `SKILL.md` and root `CLAUDE.md` to `references/journey-and-page-contracts.md#long-running-uploadai-modals-and-facet-to-list-parity` so upload/AI search modal latency and facet-to-list parity contracts are discoverable from the entrypoints.

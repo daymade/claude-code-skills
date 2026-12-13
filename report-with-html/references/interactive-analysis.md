@@ -43,6 +43,22 @@ or reorder clips into a rough sequence, enforce three interaction constraints:
    per row so 12–18 items fit in one desktop viewport) while keeping full media
    playback and multi-state triage switches accessible without leaving the list.
 
+### Multi-round batch approval workbenches
+
+1. **Review by keyboard with previews in place.** Put keyboard-accessible
+   approve, revise, and reject controls and an inline reviewer note field
+   beside each draft's text or media preview.
+2. **Lock approved content across rounds.** Record a content digest such as
+   SHA-256 against each approved item ID, covering its text and referenced asset
+   bytes. Verify those digests before serving the next round. On mismatch,
+   retain the approved version and require a fresh verdict on any revision.
+   Default to showing unapproved or revised drafts and keep locked items
+   available for inspection.
+3. **Export verdicts in one action.** Copy structured Markdown with exact item
+   IDs, review round, verdicts, and verbatim reviewer notes for the next
+   iteration. Provide a downloadable Markdown file or selectable text when
+   clipboard copy is unavailable.
+
 ## Carry the reader's context into the next question
 
 Offer an explicit action to prepare a follow-up only when the task needs one.

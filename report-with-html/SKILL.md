@@ -212,6 +212,11 @@ coordinate shifts when toggling play/selection state, and use compact single-lin
 drag-sort strips (~36–42px rows) rather than tall cards when the reader must
 reorder items across a sequence (details in `references/interactive-analysis.md`).
 
+When a human reviewer must inspect and approve at least five text or media
+drafts across review rounds, prefer an interactive batch-review workbench to
+reviewing the drafts in chat. Follow the
+[batch approval workflow](references/interactive-analysis.md#multi-round-batch-approval-workbenches).
+
 **Evidence comes to the reader; the reader does not travel to the evidence.** When the
 page cites a clause, a screenshot, or a source passage, embed it at the point of citation
 — an in-place overlay or drawer that returns the reader to where they were. An anchor
