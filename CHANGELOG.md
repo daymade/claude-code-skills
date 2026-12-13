@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **macos-watchdog** (`daymade-macos` v1.36.11 → v1.36.12). Document `AbandonProcessGroup` and detached `PPID=1` child-worker protection before `launchctl bootout` in `references/event-driven-observers.md` and `references/launchd-plist-reference.md`; decouple fresh `health.json` persistence from alert-delivery `state.json` retries and fail closed on upstream top-level `error` / `status="unknown"` receipts in `references/alert-discipline.md`; add idempotent quarantine-recovery digest/schema checks in `references/interrupted-batches.md`; route both pitfalls from `SKILL.md`.
+
 - **data-visualization-discipline** (`data-visualization-discipline` v1.1.11 → v1.1.12). Add shared-scale funnel comparisons and check that executive charts use plain business language.
 - **data-analysis-discipline** (`data-analysis-discipline` v1.0.0 → v1.0.1). Verify the destination audience and preserve traceable raw records within authorized private or partner workspaces.
 - **report-with-html** (`report-with-html` v1.7.13 → v1.7.14). Add multi-round batch approval guidance with keyboard triage, approved-content digests, and structured verdict exports.
