@@ -12,6 +12,16 @@ network and observation time. A Tailscale address is a logical destination. Its
 underlay may be LAN direct, WAN direct, peer relay, DERP or unknown. `direct` alone
 does not mean LAN. A route to a Tailscale interface does not identify the underlay.
 
+**Hairpin NAT / `wan_direct` false-fast trap:** A non-empty `CurAddr` showing a
+public IP plus low `tailscale ping` latency (e.g., ~10–20 ms) can still ride ISP
+hairpin NAT or throttled WAN egress at `< 0.1 MB/s` sustained upload while appearing
+`direct`. For any bulk upload or streaming RPC (not only `rsync`/`scp`), never accept
+a public-IP `CurAddr` on latency alone: measure sustained incompressible bytes over
+the exact consumer transport (e.g., 512 KiB random payload with compression disabled),
+hard-block below the workflow's minimum MB/s floor, and fail over only to an
+explicitly configured LAN-direct sibling gateway whose end-to-end throughput verifies
+above that floor (preserving target identity and TLS/SSH host-key verification).
+
 ## Read-only executable preflight
 
 Resolve `<tunnel-doctor-dir>` from this Skill's loaded location. Save the exact
