@@ -20,8 +20,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: ${{ github.event_name == 'pull_request' && format('{0}-pr-{1}', github.workflow, github.event.pull_request.number) || format('{0}-{1}-{2}', github.workflow, github.ref, github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   structure:
@@ -50,10 +50,12 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
+          cache: pip
+          cache-dependency-path: scripts/ci/requirements-validation.txt
 
       - name: Delivery gates match data-viz SSOT
         run: |
-          python3 -m pip install --quiet markdown-it-py
+          python3 -m pip install --quiet -r scripts/ci/requirements-validation.txt
           python3 scripts/test_sync_delivery_gates.py
           python3 scripts/sync_delivery_gates.py --check
 
@@ -85,70 +87,39 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          # The check compares against the merge base; a shallow clone has no such base,
-          # and comparing against a base you do not actually have is how you get a
-          # confident wrong answer.
-          fetch-depth: 0
+          fetch-depth: 2
+
+      - name: Prepare exact event diff
+        id: event_diff
+        run: python3 scripts/ci/prepare_event_diff.py
 
       - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
+          cache: pip
+          cache-dependency-path: scripts/ci/requirements-validation.txt
 
       - name: Install validator dependencies
-        run: python3 -m pip install --quiet pyyaml markdown-it-py
+        run: python3 -m pip install --quiet -r scripts/ci/requirements-validation.txt
 
       - name: Deleted-target Markdown link regressions
         run: python3 -m unittest discover -s scripts/ci -p test_deleted_markdown_links.py
 
-      - name: Reject stale links to deleted targets in the final tree
-        if: github.event_name == 'pull_request' || github.event_name == 'push'
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          PUSH_BEFORE: ${{ github.event.before }}
-        run: |
-          set -euo pipefail
-          case "$EVENT_NAME" in
-            pull_request) baseline="$PR_BASE_SHA" ;;
-            push) baseline="$PUSH_BEFORE" ;;
-            *) exit 2 ;;
-          esac
-          candidate="$(git rev-parse HEAD)"
-          python3 scripts/ci/check_deleted_markdown_links.py \
-            --base "$baseline" --candidate "$candidate"
-
-      - name: Declare manual-run deleted-target scan coverage
-        if: github.event_name == 'workflow_dispatch'
-        run: echo '::notice::Deleted-target scan unrun because this event supplies no baseline. Regression tests still run; use the documented exact-commit command for a selected comparison.'
-
       - name: Select skill-validation scope
         id: skill_scope
         env:
-          EVENT_NAME: ${{ github.event_name }}
-          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          PUSH_BEFORE: ${{ github.event.before }}
+          DIFF_BASE: ${{ steps.event_diff.outputs.base }}
         run: |
           set -euo pipefail
           skills_search=true
           skill_creator=true
-          baseline=""
-          case "$EVENT_NAME" in
-            pull_request) baseline="$PR_BASE_SHA" ;;
-            push) baseline="$PUSH_BEFORE" ;;
-          esac
-          if [ -n "$baseline" ] && [ "$baseline" != "0000000000000000000000000000000000000000" ] \
-            && changed="$(git diff --no-renames --name-only "$baseline" HEAD 2>/dev/null)"; then
-            skills_search=false
-            skill_creator=false
-            while IFS= read -r path; do
-              [ -z "$path" ] && continue
-              case "$path" in
-                daymade-skill/skills-search/*|scripts/*|.github/*) skills_search=true ;;
-              esac
-              case "$path" in
-                daymade-skill/skill-creator/*|scripts/*|.github/*|references/bounded-io.md|tests/test_bounded_io.py) skill_creator=true ;;
-              esac
-            done <<< "$changed"
+          if [ -n "$DIFF_BASE" ]; then
+            if git diff --no-renames --quiet "$DIFF_BASE" "$GITHUB_SHA" -- daymade-skill/skills-search scripts .github; then
+              skills_search=false
+            fi
+            if git diff --no-renames --quiet "$DIFF_BASE" "$GITHUB_SHA" -- daymade-skill/skill-creator scripts .github references/bounded-io.md tests/test_bounded_io.py; then
+              skill_creator=false
+            fi
           fi
           echo "skills_search=${skills_search}" >> "$GITHUB_OUTPUT"
           echo "skill_creator=${skill_creator}" >> "$GITHUB_OUTPUT"
@@ -183,19 +154,37 @@ jobs:
 
       - name: Validate skills touched by this change
         env:
-          # Every value crosses into the shell through the environment, never through
-          # ${{ }} interpolation inside run:, so a ref name can never become part of the
-          # command line. github.head_ref — the one a fork actually controls — is not used
-          # anywhere in this workflow.
-          BASE_REF: ${{ github.base_ref }}
+          DIFF_BASE: ${{ steps.event_diff.outputs.base }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
           set -euo pipefail
-          target="${BASE_REF:-${DEFAULT_BRANCH:-main}}"
-          # checkout gives full history but not necessarily a remote-tracking ref for the
-          # base branch, and the comparison is worthless without one.
-          git fetch --no-tags origin "+refs/heads/${target}:refs/remotes/origin/${target}"
-          scripts/ci/validate_changed_skills.sh "origin/${target}"
+          # A manual dispatch has no event pair. Keep its comparison with the default branch.
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] \
+            && git fetch --no-tags --depth=1 origin "refs/heads/${DEFAULT_BRANCH:-main}"; then
+            manual_base="$(git rev-parse FETCH_HEAD)"
+            if ! DIFF_BASE="$(git merge-base "$manual_base" HEAD)" \
+              && git fetch --no-tags --deepen=64 origin "$manual_base" "$GITHUB_SHA"; then
+              DIFF_BASE="$(git merge-base "$manual_base" HEAD)" || DIFF_BASE=""
+            fi
+          fi
+          if [ -n "$DIFF_BASE" ]; then
+            scripts/ci/validate_changed_skills.sh --exact-base "$DIFF_BASE"
+          else
+            scripts/ci/validate_changed_skills.sh --all
+          fi
+
+      - name: Reject stale links to deleted targets in the final tree
+        if: ${{ !cancelled() && (github.event_name == 'pull_request' || github.event_name == 'push') }}
+        env:
+          DIFF_BASE: ${{ steps.event_diff.outputs.base }}
+        run: |
+          set -euo pipefail
+          python3 scripts/ci/check_deleted_markdown_links.py \
+            --base "$DIFF_BASE" --candidate "$GITHUB_SHA"
+
+      - name: Declare manual-run deleted-target scan coverage
+        if: github.event_name == 'workflow_dispatch'
+        run: echo '::notice::Deleted-target scan unrun because this event supplies no baseline. Regression tests still run; use the documented exact-commit command for a selected comparison.'
 
       - name: Reject stale or reused marketplace versions
         env:
@@ -220,7 +209,7 @@ jobs:
                 echo "FAIL: PR event SHA does not match checkout HEAD" >&2
                 exit 1
               fi
-              read -r tested_merge tested_base tested_head extra \
+              read -r _ tested_base tested_head extra \
                 <<<"$(git rev-list --parents -n 1 "$candidate")"
               if [[ -z "$tested_base" || "$tested_head" != "$PR_HEAD_SHA" || -n "$extra" ]]; then
                 echo "FAIL: PR event head or shape does not match the two-parent test merge" >&2
@@ -277,14 +266,22 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          fetch-depth: 0
+          fetch-depth: 2
 
       - name: Verify Linux suite selection
         run: python3 -m unittest discover -s tests -p test_registered_suite_selection.py -v
 
+      - name: Prepare exact event diff
+        id: event_diff
+        run: python3 scripts/ci/prepare_event_diff.py
+
       - name: Select affected Linux suites
         id: scope
-        run: python3 scripts/ci/select_registered_suites.py --output "$RUNNER_TEMP/registered-suites.txt"
+        env:
+          DIFF_BASE: ${{ steps.event_diff.outputs.base }}
+        run: |
+          python3 scripts/ci/select_registered_suites.py \
+            --base "$DIFF_BASE" --head "$GITHUB_SHA" --output "$RUNNER_TEMP/registered-suites.txt"
 
       - uses: actions/setup-python@v7
         with:
@@ -392,6 +389,10 @@ jobs:
     name: Secret scan
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    env:
+      GITLEAKS_VERSION: '8.30.0'
+      # Official v8.30.0 release asset for Linux x64.
+      GITLEAKS_SHA256: 79a3ab579b53f71efd634f3aaf7e04a0fa0cf206b7ed434638d1547a2470a66e
     steps:
       - uses: actions/checkout@v7
 
@@ -427,19 +428,31 @@ jobs:
           enable-cache: true
           cache-dependency-glob: daymade-skill/skill-creator/uv.lock
 
-      # Pinned to the same version .pre-commit-config.yaml uses, so local and CI agree.
-      # A pinned binary rather than a third-party action: one less thing in the supply
-      # chain of a public repository, and the version cannot move underneath us.
+      # Keep the binary in its release archive so each install can verify the
+      # upstream digest before extracting or executing any restored bytes.
+      - name: Cache pinned gitleaks release binary
+        id: gitleaks_cache
+        uses: actions/cache@v5
+        with:
+          path: ${{ runner.temp }}/gitleaks.tar.gz
+          key: gitleaks-${{ runner.os }}-${{ runner.arch }}-${{ env.GITLEAKS_VERSION }}-${{ env.GITLEAKS_SHA256 }}
+
       - name: Install gitleaks
         env:
-          GITLEAKS_VERSION: 8.30.0
+          CACHE_HIT: ${{ steps.gitleaks_cache.outputs.cache-hit }}
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          gh release download "v${GITLEAKS_VERSION}" --repo gitleaks/gitleaks \
-            --pattern "gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" --output /tmp/gitleaks.tar.gz
-          tar -xzf /tmp/gitleaks.tar.gz -C /tmp gitleaks
-          sudo install -m 0755 /tmp/gitleaks /usr/local/bin/gitleaks
+          archive="$RUNNER_TEMP/gitleaks.tar.gz"
+          if [[ "$CACHE_HIT" != 'true' ]]; then
+            gh release download "v${GITLEAKS_VERSION}" --repo gitleaks/gitleaks \
+              --pattern "gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" --output "$archive"
+          fi
+          printf '%s  %s\n' "$GITLEAKS_SHA256" "$archive" | sha256sum --check --strict
+          unpacked="$(mktemp -d)"
+          trap 'rm -rf "$unpacked"' EXIT
+          tar -xzf "$archive" -C "$unpacked" gitleaks
+          sudo install -m 0755 "$unpacked/gitleaks" /usr/local/bin/gitleaks
           gitleaks version
 
       # --no-git scans the tree as it stands. Scanning history instead would re-litigate

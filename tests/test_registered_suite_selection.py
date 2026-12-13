@@ -188,12 +188,16 @@ class SelectionTests(unittest.TestCase):
 
     def test_real_merge_checkout_and_push_identity(self):
         with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
+            root = Path(tmp) / "remote"
+            root.mkdir()
+            shallow = Path(tmp) / "shallow"
+            shallow.mkdir()
             env = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull,
                    "GIT_AUTHOR_NAME": "Fixture", "GIT_AUTHOR_EMAIL": "fixture@example.invalid",
                    "GIT_COMMITTER_NAME": "Fixture", "GIT_COMMITTER_EMAIL": "fixture@example.invalid"}
-            def git(*args):
-                return subprocess.check_output(["git", "-c", "core.hooksPath=" + os.devnull, *args], cwd=root, env=env, text=True, stderr=subprocess.DEVNULL).strip()
+            def git(*args, repo=root):
+                return subprocess.check_output(["git", "-c", "core.hooksPath=" + os.devnull, *args], cwd=repo, env=env, text=True, stderr=subprocess.DEVNULL).strip()
+
             git("init", "-b", "main")
             (root / "initial").write_text("base")
             git("add", "initial")
@@ -212,17 +216,40 @@ class SelectionTests(unittest.TestCase):
             base = git("rev-parse", "HEAD")
             git("merge", "--no-ff", "feature", "-m", "synthetic merge")
             merge = git("rev-parse", "HEAD")
-            event = root / "event.json"
+            git("init", "-b", "main", repo=shallow)
+            git("remote", "add", "origin", root.as_uri(), repo=shallow)
+            git("fetch", "--depth=2", "origin", merge, repo=shallow)
+            git("checkout", "--detach", "FETCH_HEAD", repo=shallow)
+            self.assertEqual(git("rev-parse", "--is-shallow-repository", repo=shallow), "true")
+            event = Path(tmp) / "event.json"
             payload = {"pull_request": {"base": {"sha": base}, "head": {"sha": head}}}
             event.write_text(json.dumps(payload))
-            with patch.dict(os.environ, {"GITHUB_EVENT_PATH": str(event), "GITHUB_EVENT_NAME": "pull_request"}):
-                self.assertEqual(scope.event_paths(root), ["cookie-copy/SKILL.md"])
+            with patch.dict(os.environ, {**env, "GITHUB_EVENT_PATH": str(event), "GITHUB_EVENT_NAME": "pull_request", "GITHUB_SHA": merge}):
+                self.assertEqual(scope.event_paths(shallow), ["cookie-copy/SKILL.md"])
                 payload["pull_request"]["base"]["sha"] = initial
                 event.write_text(json.dumps(payload))
-                self.assertIsNone(scope.event_paths(root))
-            event.write_text(json.dumps({"before": base, "after": merge}))
+                self.assertIsNone(scope.event_paths(shallow))
+                self.assertEqual(scope.event_diff(shallow, fetch=True), (base, initial))
+                self.assertEqual(scope.event_paths(shallow), ["cookie-copy/SKILL.md"])
+                # A raw PR head cannot be mistaken for GitHub's test merge.
+                git("checkout", "--detach", head, repo=shallow)
+                with patch.dict(os.environ, {"GITHUB_SHA": head}):
+                    self.assertIsNone(scope.event_diff(shallow, fetch=True))
+
+            # Test an exact, non-ancestor push baseline fetched on demand.
+            git("switch", "-c", "old-main", initial)
+            (root / "main-only").write_text("old main")
+            git("add", "main-only")
+            git("commit", "-m", "before a non-fast-forward push")
+            before = git("rev-parse", "HEAD")
+            git("checkout", "--detach", merge, repo=shallow)
+            event.write_text(json.dumps({"before": before, "after": merge}))
             with patch.dict(os.environ, {"GITHUB_EVENT_PATH": str(event), "GITHUB_EVENT_NAME": "push", "GITHUB_SHA": merge}):
-                self.assertEqual(scope.event_paths(root), ["cookie-copy/SKILL.md"])
+                self.assertIsNone(scope.event_paths(shallow))
+                self.assertEqual(scope.event_diff(shallow, fetch=True), (before, before))
+                self.assertEqual(scope.event_paths(shallow), ["cookie-copy/SKILL.md", "main-only"])
+                event.write_text(json.dumps({"before": "0" * 40, "after": merge}))
+                self.assertIsNone(scope.event_diff(shallow, fetch=True))
             with patch.dict(os.environ, {"GITHUB_EVENT_PATH": str(event), "GITHUB_EVENT_NAME": "push", "GITHUB_SHA": head}):
                 self.assertIsNone(scope.event_paths(root))
             for name in ("workflow_dispatch", "unrecognized"):

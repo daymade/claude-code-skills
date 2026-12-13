@@ -7,12 +7,12 @@ import argparse
 import json
 import os
 from pathlib import Path, PurePosixPath
-import re
 import subprocess
+
+from prepare_event_diff import event_diff, is_sha
 
 ROOT = Path(__file__).resolve().parents[2]
 REGISTRY = "scripts/ci/test-suites.txt"
-SHA = re.compile(r"[0-9a-f]{40}")
 # Repository instructions retain the always-selected shared contract suites.
 BOOKKEEPING = {"CHANGELOG.md", "README.md", "README.zh-CN.md", "CLAUDE.md", "AGENTS.md",
                ".claude-plugin/marketplace.json"}
@@ -100,7 +100,7 @@ def select(paths: list[str] | None, root: Path = ROOT) -> dict:
 
 
 def changed_paths(base: str | None, head: str | None, *, pull_request: bool = False, root: Path = ROOT) -> list[str] | None:
-    if not all(isinstance(ref, str) and SHA.fullmatch(ref) and ref != "0" * 40 for ref in (base, head)):
+    if not is_sha(base) or not is_sha(head):
         return None
     result = subprocess.run(["git", "diff", "--no-renames", "--name-only", "-z", f"{base}{'...' if pull_request else '..'}{head}"], cwd=root, capture_output=True)
     if result.returncode:
@@ -109,28 +109,10 @@ def changed_paths(base: str | None, head: str | None, *, pull_request: bool = Fa
 
 
 def event_paths(root: Path = ROOT) -> list[str] | None:
-    try:
-        event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
-        if not isinstance(event, dict):
-            return None
-        name = os.environ.get("GITHUB_EVENT_NAME")
-        actual = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
-        if name == "pull_request":
-            pr = event["pull_request"]
-            base, head = pr["base"]["sha"], pr["head"]["sha"]
-            if actual == head:
-                return changed_paths(base, head, pull_request=True, root=root)
-            # Default PR checkout is a synthetic merge. Bind its two parents
-            # before selecting from the tree that the job will actually execute.
-            parents = subprocess.check_output(["git", "rev-list", "--parents", "-n", "1", actual], cwd=root, text=True).split()
-            if parents == [actual, base, head]:
-                return changed_paths(base, actual, root=root)
-            return None
-        if name == "push" and event.get("after") == os.environ.get("GITHUB_SHA") == actual:
-            return changed_paths(event.get("before"), event.get("after"), root=root)
-    except (KeyError, OSError, ValueError, TypeError, subprocess.SubprocessError):
-        pass
-    return None
+    endpoints = event_diff(root)
+    if endpoints is None:
+        return None
+    return changed_paths(endpoints[0], os.environ.get("GITHUB_SHA"), root=root)
 
 
 def main() -> None:
