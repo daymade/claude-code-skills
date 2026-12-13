@@ -4146,3 +4146,36 @@ action, and a nonblocking fault must not be reported as a healthy no-match.
      entry granting write/delete/append/add_file/add_subdirectory/delete_child/
      writeattr/writeextattr/writesecurity/chown permissions across both the
      raw and resolved ancestor chains.
+
+## 88. Fail-open adapters swallowing helper return-shape drift, and whole-file invariant gates breaking on inherited drift
+
+- **Failure:** two common failure modes appear when extending an existing
+  hook's shared parser helpers or adding cross-file consistency checks to a
+  pre-commit / CI guard:
+  1. **Silent fail-open on helper return-shape mismatch:** a shared shell
+     parser helper returns structured tuples (for example,
+     `(argv_tokens, heredoc_body)` per command segment), while a newly added
+     rule iterates `for raw_seg in segments:` expecting flat token lists.
+     Inside a fail-open host adapter wrapped in `try / except Exception: print("{}")`,
+     the resulting `TypeError` / `AttributeError` is swallowed silently: every
+     blocked command returns `{}` with exit `0`. Syntax checks (`bash -n`,
+     `py_compile`) and unit tests that call lower-level validators directly
+     still pass while the deployed shell entry lets banned commands through.
+  2. **Whole-file invariant checks breaking unrelated PRs on inherited drift:**
+     a newly added cross-file parity check (for example, verifying version
+     pins between a manifest and a registry) checks the candidate snapshot in
+     isolation. When the repository already has pre-existing drift on `main`,
+     the new gate immediately rejects every unrelated PR that never touched
+     the drifted entry, forcing either blanket waivers or immediate revert.
+- **Fix:**
+  1. Never stop at unit tests against internal classifiers: every new rule
+     added to a shared module must include bidirectional end-to-end tests that
+     invoke the **actual installed shell wrapper / adapter** (feeding real host
+     JSON on stdin) and assert both the expected deny decision and the rule
+     marker, plus a matching allow control.
+  2. Make newly introduced cross-file repository gates **baseline-aware**:
+     compute drift on both `base` and `candidate`, hard-fail on any newly
+     introduced drift or any bad edit touching a drifted pin, and surface
+     unchanged pre-existing drift separately as structured `inherited_*`
+     metadata so unrelated PRs stay unblocked while regressions fail
+     immediately.
