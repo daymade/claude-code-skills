@@ -254,7 +254,8 @@ When Shadowrocket uses system DNS (inheriting DHCP router DNS such as `192.168.0
 python3 - <<'PY'
 import socket, struct, time
 
-if_idx = socket.if_nametoindex("en0")  # replace with active physical interface
+phys_if = "<phys-if>"  # active physical interface from `ifconfig -l` + `ipconfig getifaddr` (e.g. en0 or dock en11)
+if_idx = socket.if_nametoindex(phys_if)
 IP_BOUND_IF = 25  # macOS IP_BOUND_IF
 query = (
     b"\x12\x34\x01\x00\x00\x01\x00\x00\x00\x00\x00\x00"
@@ -269,15 +270,15 @@ for ns in ["192.168.0.1", "223.5.5.5", "119.29.29.29", "114.114.114.114", "1.1.1
     try:
         s.sendto(query, (ns, 53))
         data, _ = s.recvfrom(512)
-        print(f"en0 UDP/53 -> {ns:15s}: OK ({(time.time()-t0)*1000:.1f}ms)")
+        print(f"{phys_if} UDP/53 -> {ns:15s}: OK ({(time.time()-t0)*1000:.1f}ms)")
     except Exception as e:
-        print(f"en0 UDP/53 -> {ns:15s}: FAIL {e}")
+        print(f"{phys_if} UDP/53 -> {ns:15s}: FAIL {e}")
     finally:
         s.close()
 PY
 
 # Cross-check DoH over the physical interface when UDP/53 is selectively dropped:
-curl -sS --noproxy '*' --interface en0 --max-time 4 \
+curl -sS --noproxy '*' --interface <phys-if> --max-time 4 \
   "https://223.5.5.5/resolve?name=example.com&type=A"
 ```
 
@@ -587,7 +588,7 @@ Adding `100.64.0.0/10` to `skip-proxy` makes the system bypass the proxy entirel
 
 ### The Correct Approach
 
-For full Tailscale compatibility with proxy tools, apply all four fixes:
+For full Tailscale compatibility with proxy tools, apply all of these fixes:
 
 1. **`[Rule]`**: `IP-CIDR,100.64.0.0/10,DIRECT` — handles TUN-level traffic
 2. **`skip-proxy`**: Add `100.64.0.0/10` — fixes browser access
