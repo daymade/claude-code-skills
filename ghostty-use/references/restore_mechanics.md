@@ -56,6 +56,13 @@ script checks process presence, not Kimi availability or readable history.
    `--reconcile-seconds` sets the polling budget for each checkpoint and the
    final full-set check. An in-flight process inventory has its own deadline
    and can finish after that polling budget expires.
+   For many clients sharing one backend, keep launches in small serialized
+   batches and wait for each batch to stabilize before adding more. Treat the
+   first full-set result as immediate rather than stable. Allow a bounded
+   startup-settle interval, then run `check --snapshot <manifest.json> --strict`
+   again against the same wanted set before history acceptance. Reconcile late
+   exits and retry only still-wanted missing IDs; do not reuse the first count
+   as the second observation.
    Treat `TAB OPENED (session unverified)` on the native route and
    `SENT (unverified)` on the legacy route as delivery receipts.
    If a batch remains incomplete, inspect its reported tab ID, TTY and processes
@@ -156,14 +163,30 @@ before retrying:
    live `(terminal_id, tty, pid)` and send the recorded resume command with
    `ghostty_windows.send_terminal_command(..., submit_presses=1, expected_tty=..., expected_pid=...)`,
    then reconcile against `expected_ttys`.
-3. **Deterministic immediate exit back to the shell**: if the relaunched CLI
-   starts and exits again within seconds, stop retrying and capture its actual
-   bootstrap stderr in a short bounded PTY probe rather than relying only on
-   provider log databases. For Codex, a `paginated` fork lineage refusal
+3. **Deterministic immediate exit back to the shell**: capture actual bootstrap
+   stderr in a short bounded PTY probe rather than relying only on provider log
+   databases; use step 4 for Codex `-32603`. For other immediate exits that
+   repeat within seconds, stop retrying. For Codex, a `paginated` fork lineage refusal
    (`invalid paginated history lineage ... missing source rollout (code -32600)`)
    aborts TUI bootstrap while writing zero rows to `logs_*.sqlite`; keep
    `~/.codex/sessions` untouched and route continuation through
    `read-codex-history` / `continue-codex-work`.
+4. **Potentially transient Codex routing timeout**: before applying step 3's
+   deterministic-exit stop, classify actual stderr containing
+   `account/read failed: workspace routing discovery timed out (code -32603)`
+   separately. Through the owning shell, run `codex app-server daemon version`
+   and record the CLI, selected managed and running versions plus control-plane
+   readback. Success proves only that the control plane responded, not that
+   model requests or every client route are healthy. Without an independent
+   restart trigger, leave the shared daemon unchanged and follow `local-codex`'s
+   [workspace routing discovery timeout recovery](https://github.com/daymade/claude-code-skills/blob/main/daymade-codex/local-codex/references/shared-daemon-maintenance.md#fault-recovery-workspace-routing-discovery-timeout).
+   Serialize authorized in-place retries using step 2, one target at a time.
+   Require continuous process presence for a chosen bounded stability window
+   before proceeding; 45 seconds was effective in one live recovery but is an
+   example, not a default or proof of readable history. Rerun the full wanted-set
+   check after settling. Stop on repeated identical errors or control-plane
+   failure and diagnose through `local-codex`; do not restart the daemon merely
+   to see whether the error disappears.
 
 ### Restore into one new window
 

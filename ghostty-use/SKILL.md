@@ -294,6 +294,7 @@ user-local data outside the skill bundle; no default mapping ships.
 |---|---|
 | `restore` reports `NOT OBSERVED` | reconcile the current wanted set first; retry only still-wanted IDs, excluding intentional closures |
 | `restore --new-window` leaves a created tab at an empty shell (`NOT OBSERVED`) | [Diagnose empty-shell tabs](references/restore_mechanics.md#diagnose-empty-shell-tabs-after-new-window-restore): inspect `ps -t <tty>`, use bound native in-place retry when the shell is idle, and capture bootstrap stderr instead of looping on deterministic resume errors |
+| Codex exits after batch restore with `account/read failed: workspace routing discovery timed out (code -32603)` | [Classify the timeout before applying the deterministic-exit stop](references/restore_mechanics.md#diagnose-empty-shell-tabs-after-new-window-restore); do not restart a responsive daemon solely from this error, serialize bound original-shell retries, and run a delayed full wanted-set check |
 | Recovered sessions are hard to find in Ghostty | [Locate their current windows and tabs](references/restore_mechanics.md#locate-already-open-recovered-tabs) |
 | `no-artifact` on a Codex session | the verified indexed session has no usable rollout; resume remains best-effort |
 | `unknown` Codex liveness | reader/index unavailable or identity ambiguous; resolve the dependency/store instead of choosing the first filename match |

@@ -170,6 +170,34 @@ unavailable or either parity check remains unverified.
    owner. Preserve an operation record with source/target identities and output
    paths before changing the backend.
 
+## Fault recovery: workspace routing discovery timeout
+
+When client bootstrap reports
+`account/read failed: workspace routing discovery timed out (code -32603)`,
+classify it as a potentially transient startup failure, not proof that the shared
+daemon is broken. Capture the actual stderr and bind the affected SID, cwd and
+unique runtime through the [existing-session evidence recipe](oauth-guide.md#check-existing-sessions-separately).
+
+Through the ordinary owning shell, read `codex app-server daemon version` and
+compare the CLI, selected managed package and running backend versions. A
+successful response establishes control-plane readback only; it does not prove
+model-request health or that every client route is usable. Without an independent
+restart trigger, do not restart a responsive busy backend merely to see whether
+this error disappears.
+
+For an authorized Ghostty batch restore, load `ghostty-use` and follow its
+[serialized original-shell retry and delayed full-set reconciliation](https://github.com/daymade/claude-code-skills/blob/main/ghostty-use/references/restore_mechanics.md#diagnose-empty-shell-tabs-after-new-window-restore).
+Outside Ghostty, use a bounded retry only through the existing authorized client
+owner while preserving the original SID and cwd. If the same timeout persists,
+stop retrying and diagnose the actual transport, routing and daemon state before
+choosing a lifecycle action. Keep the deterministic `-32600` lineage refusal on
+its separate continuation route.
+
+A live batch restore once recovered from this error through serialized retries
+while daemon version readback stayed responsive, without a daemon restart. That
+observation supports this bounded path; it neither establishes launch concurrency
+as the root cause nor guarantees that every `-32603` is transient.
+
 ## Fault-driven restart: fd exhaustion
 
 When Codex hooks or child spawns fail with `Too many open files` while the
