@@ -110,6 +110,10 @@ log show --predicate 'process == "launchd"' --last 15m | grep <label>
 | `WorkingDirectory` | Pin cwd if the script uses relative paths |
 | `UserName`/`GroupName` | (LaunchDaemon only) run as a non-root user |
 
+### External-volume preflight under Background QoS
+
+When a LaunchAgent uses `ProcessType: Background`, `LowPriorityIO: true`, and a positive `Nice` value alongside an external-volume metadata check (such as `diskutil info -plist <mount>`), even a mounted warm drive responds several times slower than in an interactive shell, and HDD spin-up or disk contention routinely exceeds short 5–10s timeouts. Keep every fail-closed volume identity check unchanged (UUID, mount point, internal-disk rejection, writability, device ID), raise the metadata probe timeout (for example, 25s) with at most one bounded retry strictly on timeout (non-timeout failures remain fail-fast), and verify timing under equivalent throttling (`nice -n 10 taskpolicy -b`) or a real `launchctl kickstart` rather than interactive shell latency.
+
 ### Headless Mac domains (`Bootstrap failed: 125`)
 
 On a remote headless Mac without an active graphical console login, `launchctl bootstrap gui/<uid>` exits with `125: Domain does not support specified action`. Inspect the active domain first (`launchctl print user/<uid>/<label>`); when no `gui/<uid>` domain exists, load into `user/<uid>` (or `launchctl load -w <plist>` where supported by the host), then verify the job's real listener or output rather than treating exit status alone as proof.
