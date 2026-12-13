@@ -109,6 +109,7 @@ an assistant-authored restriction is a lookup lead, not a new user decision.
 | The user says / needs… | Go to |
 |---|---|
 | Local snapshots are blocked by an `index.lock` or commit-hook refusal | [Blocked local snapshots](references/recovery_playbook.md#blocked-local-snapshots) — preserve the lock and staged state; diagnose both layers before an authorized recovery |
+| `"fatal: this operation must be run in a work tree"` / unexpected `core.bare = true` on a normal checkout | [Accidental `core.bare = true`](references/recovery_playbook.md#accidental-corebare--true-after-a-linked-worktree-git-hook) — confirm non-bare layout, reset `core.bare false`, and sanitize hook `GIT_DIR` inheritance |
 | "I think I lost a commit / branch / stash", "recover the deleted X", "git reflog" | **Mode A — Recover** |
 | Missing LFS media or unexpected LFS cache growth | [Read-only LFS audit](references/recovery_playbook.md#a-missing-working-tree-file-may-be-an-unmaterialized-lfs-object) before general worktree checks |
 | "did I lose anything?", "what worktrees/stashes/branches remain?", after a messy session | **Mode B — Audit & preserve** |
