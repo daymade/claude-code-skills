@@ -232,6 +232,7 @@ For macOS system proxy exceptions, start with the
 [read-only settings comparison](tunnel-doctor/references/proxy_conflict_reference.md#check-a-macos-proxy-exception-without-changing-settings).
 Shadowrocket module activation, saved rule order, upstream UDP/53 look-alike bisection, native bare-IP DoH (`dns-direct-system = false`), and `rule.db` `general` bplist UID-aliasing caveats follow the
 [proxy-conflict procedure](tunnel-doctor/references/proxy_conflict_reference.md).
+For overseas `DIRECT` domains failing with router DNS timeout plus `<1 ms` TCP connect / TLS reset under `--interface <phys-if>` while domestic `DIRECT` and host-proxied traffic still work, check the upstream LAN router transparent-proxy collision look-alike in [Step 2J](tunnel-doctor/SKILL.md#step-2j-fix-tun-direct-split-brain-domain-connections-die-real-ip-connections-work).
 Before a disruptive VPN change, read [network-change recovery](tunnel-doctor/references/network_change_recovery.md).
 For Shadowrocket rapid toggle loops or Network Extension startup assertions, read its
 [Network Extension recovery section](tunnel-doctor/references/network_change_recovery.md#network-extension-state-and-stale-listener-recovery).
@@ -1277,7 +1278,7 @@ If it fires, fix the issue — do NOT use `--no-verify` to bypass.
 - Move detailed documentation to `references/` files
 - Avoid duplication between SKILL.md and references
 - Keep `tunnel-doctor` environment-neutral: it may teach discovery and presence checks, but exact private node labels, billing identities, endpoints, credentials, and current chain state remain in the owning private configuration/Skill and must not be copied into this public repository.
-- For kimi-cu desktop input and recovery, enter [desktop automation](kimi-use/references/kimi-cu-desktop-automation.md). For discovery that succeeds but actual desktop reads fail, enter [window and AX recovery](kimi-use/references/kimi-cu-desktop-automation.md#窗口与-ax-树恢复). For mailbox operations, enter [scoped cleanup and readback](kimi-use/references/kimi-cu-desktop-automation.md#批量清理邮件). For Kimi.app mode and driver setup, enter [driving Kimi.app](kimi-use/references/driving-kimi-app.md). Network-path diagnosis remains with [tunnel-doctor](tunnel-doctor/SKILL.md).
+- For kimi-cu desktop input and recovery, enter [desktop automation](kimi-use/references/kimi-cu-desktop-automation.md). For discovery that succeeds but actual desktop reads fail, enter [window and AX recovery](kimi-use/references/kimi-cu-desktop-automation.md#窗口与-ax-树恢复); for macOS display-sleep screen lock (`ax_error: -25201`) and lock-screen background browser URL handoff, enter [lock-screen AX recovery](kimi-use/references/kimi-cu-desktop-automation.md#锁屏态-ax-失效-25201与无前台接管边界). For mailbox operations, enter [scoped cleanup and readback](kimi-use/references/kimi-cu-desktop-automation.md#批量清理邮件). For Kimi.app mode and driver setup, enter [driving Kimi.app](kimi-use/references/driving-kimi-app.md). Network-path diagnosis remains with [tunnel-doctor](tunnel-doctor/SKILL.md).
 - Scripts must be executable with proper shebangs
 - All bundled resources must be referenced in SKILL.md
 
