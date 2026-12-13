@@ -233,7 +233,7 @@ def check_old_git_repos():
         # Find .git directories
         try:
             result = subprocess.run(
-                ['find', str(project_dir), '-name', '.git', '-type', 'd', '-maxdepth', 3],
+                ['find', str(project_dir), '-maxdepth', '3', '-name', '.git', '-type', 'd'],
                 capture_output=True,
                 text=True,
                 timeout=30
