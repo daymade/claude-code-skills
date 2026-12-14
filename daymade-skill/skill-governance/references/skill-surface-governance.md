@@ -685,8 +685,11 @@ list. A source-only or package-only delivery does not authorize local activation
 4. Require exit 0 for each requested target. Missing names exit 1; invalid or
    unavailable evidence exits 2. Codex `--required-only` gates the explicit target
    names and their source-link identity while retaining unrelated catalog pressure
-   in the JSON report. A visible name from the wrong source still fails. For a
-   whole-host audit, omit it: the audit expands `active_marketplaces` through the
+   in the JSON report. When a managed direct path is disabled, an alias can
+   satisfy the request only if one visible row pairs the exact requested name
+   with the selected source. An enabled direct path must itself be visible.
+   For a whole-host audit, omit `--required-only`. The audit expands
+   `active_marketplaces` through the
    source owner's `--print-source-inventory` resolver. `--source-sync-script`
    selects that resolver; `--source-inventory-json` supplies a frozen fixture.
 5. For a retained cold entry, prove it stays absent at each exact discovery alias

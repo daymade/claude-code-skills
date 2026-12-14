@@ -858,6 +858,37 @@ class CodexSkillSurfaceAuditTests(unittest.TestCase):
         self.assertEqual(result.returncode, 1, report)
         self.assertEqual(report["findings"]["active_missing_links"], ["actual-name"])
 
+    def test_disabled_direct_path_still_binds_required_name_to_selected_source(self):
+        _, options, source, agents, alternate, _ = self.selected_case()
+        direct = agents / "actual-name/SKILL.md"
+        self.config.write_text(f'[[skills.config]]\npath = "{direct}"\nenabled = false\n')
+        alias = self.skills_root / "alias"
+        alias.symlink_to(source.parent)
+        required = [*options, "--require-visible", "actual-name", "--required-only"]
+        for compact in (True, False):
+            preferred_row = (
+                "actual-name", None if compact else "Complete metadata.", alias / "SKILL.md"
+            )
+            wrong_row = ("actual-name", None if compact else "Alternate.", alternate)
+            for case, rows, expected in (
+                ("wrong source", [wrong_row], 1),
+                ("another display name", [wrong_row, ("tools:actual-name", *preferred_row[1:])], 1),
+                ("absent", [("control", "Control.", self.control)], 1),
+                ("same source alias", [preferred_row], 0),
+            ):
+                with self.subTest(compact=compact, case=case):
+                    visible = any(row[2].resolve() == source.resolve() for row in rows)
+                    prompt = self.write_prompt(
+                        rows, extra_inventory=[self.inventory_item(source, enabled=visible)]
+                    )
+                    result, report = self.run_audit(prompt, *required)
+                    self.assertEqual(result.returncode, expected, report)
+                    self.assertEqual(report["active_disabled"], ["actual-name"])
+                    self.assertEqual(report["required_failures"], ["actual-name"] if expected else [])
+                    summary, verdict = self.run_audit(prompt, *required, "--summary")
+                    self.assertEqual(summary.returncode, expected, verdict)
+                    self.assertEqual(verdict["status"], "missing" if expected else "present")
+
     def test_summary_target_success_remains_distinct_from_catalog_pressure(self):
         prompt, options, _, agents = self.market_case()
         prompt = self.write_prompt([
