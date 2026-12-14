@@ -46,12 +46,17 @@ def text(repo: Path, *args: str) -> str:
     return git(repo, *args).decode("utf-8", "surrogateescape").strip()
 
 
-LFS_POINTER_PREFIX = b"version https://git-lfs.github.com/spec/v1\n"
+LFS_POINTER_PREFIXES = (
+    b"version https://git-lfs.github.com/spec/v1\n",
+    b"version https://git-lfs.github.com/spec/v1\r\n",
+)
 MAX_ROOT_DOTFILE_BYTES = 262144
 
 
 def escape_sparse_pattern(path: str, is_tree: bool = False) -> str:
     escaped = "".join("\\" + char if char in "\\*?[]!#" else char for char in path)
+    if not is_tree and escaped.endswith(" "):
+        escaped = escaped[:-1] + "\\ "
     return "/" + escaped + ("/" if is_tree else "")
 
 
@@ -69,15 +74,20 @@ def root_control_dotfiles(repo: Path, base: str) -> list[str]:
         if len(parts) != 3:
             continue
         mode, kind, oid = parts
-        name = os.fsdecode(name_bytes)
+        try:
+            name = name_bytes.decode("utf-8")
+        except UnicodeDecodeError:
+            continue
         if kind != "blob" or mode not in ("100644", "100755"):
             continue
         if not name.startswith(".") or name in (".", "..", ".git"):
             continue
+        if any(char in name for char in "\n\r\x00"):
+            continue
         size = int(text(repo, "cat-file", "-s", oid))
         if size > MAX_ROOT_DOTFILE_BYTES:
             continue
-        if git(repo, "cat-file", "blob", oid).startswith(LFS_POINTER_PREFIX):
+        if git(repo, "cat-file", "blob", oid).startswith(LFS_POINTER_PREFIXES):
             continue
         found.append(name)
     return sorted(found)
