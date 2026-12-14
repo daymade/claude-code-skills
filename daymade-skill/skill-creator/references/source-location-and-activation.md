@@ -99,6 +99,13 @@ symlinked directory follows the link and creates a self-referential untracked sy
 inside the source repository. Always verify `git status --porcelain=v1 --untracked-files=all`
 on the source checkout after syncing local links.
 
+**Multi-root sync parity:** When a standalone or project-bundled Skill is installed as
+copied directories or per-host entries across multiple active agent hosts on the same
+machine (for example `~/.agents/skills/<name>`, `~/.claude/skills/<name>`, and
+`~/.codex/skills/<name>`), enumerate every host root where `<name>` already exists and
+update plus verify byte-parity across all of them in the same rollout. Syncing only one
+host root silently leaves sibling hosts executing stale instructions or scripts.
+
 At delivery, run the read-only check against the requested Skill name and declared source owner, not merely whatever happens to appear in a catalog:
 
 ```bash

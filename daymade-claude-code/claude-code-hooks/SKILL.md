@@ -408,14 +408,7 @@ When the host registers a shared dispatcher, follow
   [ConfigChange contract](https://code.claude.com/docs/en/hooks#configchange)
   allows settings changes to be applied to a running session; it does not prove
   this particular registration has fired.
-- **Cover every active agent host on the machine, not just one.** A guard enforced
-  only in Claude Code (or Claude Code + Codex) still leaves unguarded hosts such as
-  Antigravity (`~/.gemini/config/hooks.json`, which reads camelCase `toolCall` JSON
-  on stdin and expects `{"decision":"allow"|"deny"}` on stdout) wide open to the
-  same failure. Keep one SSOT classifier behind thin per-host adapters instead of
-  duplicating detection logic, note that already-running sessions may not hot-reload
-  newly added hook files, and verify interception in a fresh process of each target
-  host (for Antigravity, a fresh `agy -p` run). For Antigravity `PreInvocation`
+- **Cover every active agent host on the machine in the same rollout, never just one.** A guard or governance mechanism enforced only in Claude Code (or only Claude Code + Antigravity while leaving Codex on a subset) still leaves active sibling hosts — such as Antigravity (`~/.gemini/config/hooks.json`, which reads camelCase `toolCall` JSON on stdin and expects `{"decision":"allow"|"deny"}` on stdout) or Codex — wide open to the exact failure you just fixed. Keep one SSOT classifier behind thin per-host adapters instead of duplicating detection logic, deliver and verify all active hosts (Claude Code, Codex, Antigravity) in the same change set, note that already-running sessions may not hot-reload newly added hook files, and verify interception in a fresh process of each target host (for Antigravity, a fresh `agy -p` run). For Antigravity `PreInvocation`
   reminders and `Stop` continuations, follow the
   [turn-scoped transcript and termination checks](references/hook_pitfalls.md#75-antigravity-stop-can-continue-without-setting-continuationactive).
   For porting Claude write or Stop hooks to Codex, follow the
@@ -461,6 +454,20 @@ When the host registers a shared dispatcher, follow
   CLI readbacks vs. mocked format-template stubs, and ratchet-mode fleet
   pre-commit guard calibration, see
   [Pitfall 91](references/hook_pitfalls.md#91-git-hooks-inheriting-git_dir-into-temp-git-init-corrupt-parent-repos-into-corebare--true-and-mocked-cli-stubs-hide-format-template-bugs).
+  For cross-host core-safety adapters (hook timeouts exceeding confirmation
+  budgets, full AST-pinned standalone closures, shell fast-path parity for
+  `egrep`/`fgrep`/ANSI-C `$'...'`/`key code`/ancestor `SKILL.md` walks,
+  anchored event detection, non-blocking FIFO-safe transcript projection that
+  blanks `transcript_path` on rejection, structural shell `-lc --`/`-ec -o`
+  argv unwrapping, hard-block ordering before dialogs, and unresolved-`workdir`
+  guards), see
+  [Pitfall 92](references/hook_pitfalls.md#92-cross-host-core-safety-adapters-fail-open-on-confirmation-timeout-inversion-shell-fast-path-bypasses-fifostem-transcripts-shell-c-argv-unwrapping-and-cwd-fallbacks).
+  For live-config multi-host parity verifiers (verifying live `settings.json` /
+  `hooks.json`, `--group` bundles, `--selection` paths, non-symlink standalone
+  copies, and real tool-matcher coverage instead of stale snapshots),
+  `-c core.quotepath=false` non-ASCII Git hook path matching, and fully
+  isolated hook test environments, see
+  [Pitfall 93](references/hook_pitfalls.md#93-multi-host-parity-verifiers-report-fake-green-from-stale-snapshots-while-git-hooks-miss-octal-escaped-non-ascii-paths-and-unisolated-tests-pollute-home).
 - **If the guard needs a release valve, make it a *human* gate, not an env var.**
   A static `GUARD_OK=1` escape hatch is no gate — the model can set the env var
   itself. Use a native macOS dialog (`osascript` — the model can't click);
