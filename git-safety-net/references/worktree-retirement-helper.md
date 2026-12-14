@@ -36,6 +36,14 @@ is insufficient when the reflog holds a unique commit outside HEAD's ancestry; t
 then selects `pack` and preserves the target HEAD/reflog history. Do not discard that pack
 or declare the unknown commit withdrawn to force the cheaper route.
 
+The evidence directory can be on another filesystem. For a packed root or
+module the helper streams the selected objects into the destination's bare
+repository. Both Git processes must succeed before the stage can be verified.
+After a transfer failure, keep the source and checkpoint. Check free space and
+write access on the destination, then resume the **same** unchanged scope.
+An incomplete `.building-*` directory or a pack file alone cannot establish
+recovery. Run `verify-current` before removal and `verify-recovery` afterwards.
+
 For explicitly withdrawn rebase commits, pass repeated `--known-withdrawal OLD=RETAINED`
 pairs with full commit IDs. The exact current tip must be in the retained base;
 OLD must be an unretained commit from this root's reflog, and RETAINED must be in

@@ -575,6 +575,19 @@ required checks. Keep earlier valid evidence only while its inputs remain
 unchanged. Do not replace the failed required job with an unrelated local pass
 or turn one image mismatch into a blanket ban on moving runner labels.
 
+If the same prerequisite fails again, compare attempts by runner, failing
+command and time left when tests started. A dependency fetch inside a step
+named “Run tests” can still leave every test unrun. Before another retry,
+identify what changed or which uncertainty the attempt will resolve. If the
+project provides an isolated test entry, use it on the exact revision and
+affected groups while the hosted prerequisite is being resolved. Keep that
+diagnosis separate from the required hosted result.
+
+When the default branch advances during diagnosis, compare the affected code,
+fixtures and workflow inputs. Check which groups the successor selected and
+which actually ran or reused verified results. Report a passing successor
+against its own SHA and preserve the earlier failure in the record.
+
 ### Preserve failure evidence across workspace cleanup
 
 Before a runner's post-job cleanup can remove command captures, export the failed
