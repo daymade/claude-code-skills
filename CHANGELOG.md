@@ -7,6 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **transcript-fixer** (`daymade-audio` v1.65.39 → v1.65.40). Add a near-floor-span gain re-listen rung to the queue-level clip cross-check adjudication flow (`advanced_correction_evidence.md`): thin wide-window output is a coverage report, not proof of silence; before an empty/noisy disposition, re-cut once with a one-shot boost (`volume=20dB,highpass=f=80`) and re-run the same engine; unstable-across-runs after boost → terminal `kept_original` with lowered confidence in `asr_review` (no reliable replacement exists), not a pending state.
 - **github-ops** (`github-ops` v1.20.27 → v1.20.28). Distinguish a plan-limited rules lookup from a denied push and document the evidence needed for an independently authorized feature PR.
 - **local-codex** (`daymade-codex` v2.4.31 → v2.4.32). Check the effective default model and supported effort before rollout and diagnose terminal selections that rewrite the saved pair.
 
