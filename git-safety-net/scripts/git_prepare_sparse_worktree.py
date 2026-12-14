@@ -46,6 +46,53 @@ def text(repo: Path, *args: str) -> str:
     return git(repo, *args).decode("utf-8", "surrogateescape").strip()
 
 
+LFS_POINTER_PREFIXES = (
+    b"version https://git-lfs.github.com/spec/v1\n",
+    b"version https://git-lfs.github.com/spec/v1\r\n",
+)
+MAX_ROOT_DOTFILE_BYTES = 262144
+
+
+def escape_sparse_pattern(path: str, is_tree: bool = False) -> str:
+    escaped = "".join("\\" + char if char in "\\*?[]!#" else char for char in path)
+    if not is_tree and escaped.endswith(" "):
+        escaped = escaped[:-1] + "\\ "
+    return "/" + escaped + ("/" if is_tree else "")
+
+
+def root_control_dotfiles(repo: Path, base: str) -> list[str]:
+    """Return small, non-LFS tracked root regular dotfiles (e.g. .gitattributes, .lfsconfig)."""
+    raw = git(repo, "ls-tree", "-z", base)
+    found: list[str] = []
+    for entry in raw.split(b"\x00"):
+        if not entry:
+            continue
+        meta, sep, name_bytes = entry.partition(b"\t")
+        if not sep:
+            continue
+        parts = meta.decode("ascii", "replace").split()
+        if len(parts) != 3:
+            continue
+        mode, kind, oid = parts
+        try:
+            name = name_bytes.decode("utf-8")
+        except UnicodeDecodeError:
+            continue
+        if kind != "blob" or mode not in ("100644", "100755"):
+            continue
+        if not name.startswith(".") or name in (".", "..", ".git"):
+            continue
+        if any(char in name for char in "\n\r\x00"):
+            continue
+        size = int(text(repo, "cat-file", "-s", oid))
+        if size > MAX_ROOT_DOTFILE_BYTES:
+            continue
+        if git(repo, "cat-file", "blob", oid).startswith(LFS_POINTER_PREFIXES):
+            continue
+        found.append(name)
+    return sorted(found)
+
+
 def scope_paths(values: list[str]) -> list[str]:
     paths = []
     for value in values:
@@ -141,11 +188,21 @@ def initialize(args: argparse.Namespace) -> dict:
     require("refs/heads/" + args.branch not in refs,
             "Branch already exists; choose an unused task branch")
     patterns = []
+    seen_patterns: set[str] = set()
     for path in paths:
         kind = text(source, "cat-file", "-t", args.base + ":" + path)
         require(kind in ("tree", "blob"), "Select tracked files/directories, not submodules")
-        escaped = "".join("\\" + char if char in "\\*?[]!#" else char for char in path)
-        patterns.append("/" + escaped + ("/" if kind == "tree" else ""))
+        pattern = escape_sparse_pattern(path, is_tree=(kind == "tree"))
+        if pattern not in seen_patterns:
+            seen_patterns.add(pattern)
+            patterns.append(pattern)
+
+    root_dotfiles = root_control_dotfiles(source, args.base)
+    for dotfile in root_dotfiles:
+        pattern = escape_sparse_pattern(dotfile, is_tree=False)
+        if pattern not in seen_patterns:
+            seen_patterns.add(pattern)
+            patterns.append(pattern)
 
     # All operations below target only the worktree just created by this call.
     # A failure intentionally leaves it registered for inspection, never retries
@@ -168,7 +225,11 @@ def initialize(args: argparse.Namespace) -> dict:
     for path in paths:
         require((target / path).exists() or (target / path).is_symlink(),
                 "Selected path was not materialized: " + path)
+    for dotfile in root_dotfiles:
+        require((target / dotfile).is_file(),
+                "Root control dotfile was not materialized: " + dotfile)
     result["selected_paths"] = paths
+    result["root_dotfiles"] = root_dotfiles
     return result
 
 
