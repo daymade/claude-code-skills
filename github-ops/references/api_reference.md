@@ -841,7 +841,13 @@ can be ignored without making the entire request fail, and asynchronous work can
 ## Best Practices
 
 1. **Use conditional requests:** Include `If-None-Match` header with ETag to save rate limit quota
-2. **Paginate efficiently:** Use `per_page=100` (maximum) to minimize requests
+2. **Paginate efficiently (with a response-size exception for Actions runs):** Use `per_page=100`
+   to minimize requests on lightweight endpoints, **except** when polling
+   `actions/workflows/{id}/runs` or `actions/runs` through a response-size-capped HTTP client
+   (for example, a 1 MiB ceiling in a daemon or LaunchAgent). Each workflow-run object embeds full
+   repository and head-commit metadata, so `per_page=100` can exceed 1 MiB in production even while
+   small unit-test mocks stay green; use `per_page=40` with multi-page iteration and verify real
+   page byte size with one live read-only probe before rollout.
 3. **Match the supported contract:** Prefer purpose-built CLI, then documented REST; use GraphQL
    for GraphQL-only mutations or combined related data, and the UI for documented UI-only settings
 4. **Check rate limits proactively:** Monitor `X-RateLimit-Remaining` header
