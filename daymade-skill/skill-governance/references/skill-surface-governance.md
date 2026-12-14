@@ -653,9 +653,16 @@ list. A source-only or package-only delivery does not authorize local activation
 1. Run the source owner's sync dry-run and apply within the declared host policy.
    An approved whole marketplace automatically includes new members. Keep explicit
    cold discovery paths and router contracts; absence alone is not a cold decision.
-2. Read back the installed route. Codex needs the correct source link. Claude can
-   use either its personal Skill or an enabled plugin containing that Skill;
-   absence from plugin install JSON alone does not prove a personal Skill missing.
+2. Read back the installed route across every active agent host on the machine
+   (Claude Code, Codex, Antigravity). Codex needs the correct source link (or
+   synced bundle). Claude can use either its personal Skill or an enabled plugin
+   containing that Skill; absence from plugin install JSON alone does not prove
+   a personal Skill missing. When a standalone or project-bundled Skill exists
+   as copied directories or per-host entries across multiple local roots
+   (`~/.agents/skills/<name>`, `~/.claude/skills/<name>`,
+   `~/.codex/skills/<name>`), reconcile and read back byte-parity across every
+   existing root in the same rollout so sibling hosts are not left on a stale
+   copy.
 3. Run the requested host's check from this bundle. For Codex, use the
    [named-target verdict](#named-target-verdict). For Claude:
 
