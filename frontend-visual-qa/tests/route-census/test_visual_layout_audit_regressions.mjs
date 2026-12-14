@@ -75,6 +75,9 @@ body{margin:0;font:16px/1.3 Arial,sans-serif}main{padding:20px}
   }
 });
 
+const actionClasses = ["logout", "logoff", "logoutBtn", "icon-logout", "dialog"];
+const brandClasses = ["brand", "site-logo", "navLogo", "siteLogo", "wordmark"];
+
 const toolbarCases = [
   {
     name: "uniform header and subbar controls",
@@ -199,6 +202,33 @@ const toolbarCases = [
     name: "explicit brand artwork with a button role stays out of action-height parity",
     markup: `<header class="bar">
       <a href="#records" role="button" class="brand"><img alt="" width="72" height="72" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"></a>
+      <button>Export</button></header>`,
+    css: `header a,header img{display:block}`,
+    expected: [],
+  },
+  {
+    name: "compact action classes do not contain a brand token",
+    markup: actionClasses.map((className) => `<header class="bar" id="case-${className}">
+      <select style="height:40px" aria-label="Category"><option>Category</option></select>
+      <a href="#action" role="button" class="${className}" aria-label="Sign out"><svg width="32" height="32" aria-hidden="true"><path d="M8 16h16" stroke="currentColor"/></svg></a>
+      </header>`).join(""),
+    css: `header a,header svg{display:block}`,
+    heightDelta: 8,
+    expected: actionClasses.map((className) => ["toolbar-control-height-mismatch", "error", `header#case-${className}`]),
+  },
+  {
+    name: "standalone, hyphenated, and camel-case brand tokens exclude compact links",
+    markup: brandClasses.map((className) => `<header class="bar">
+      <select style="height:40px" aria-label="Category"><option>Category</option></select>
+      <a href="#records" role="button" class="${className}" aria-label="Home"><svg width="32" height="32" aria-hidden="true"><circle cx="16" cy="16" r="8"/></svg></a>
+      </header>`).join(""),
+    css: `header a,header svg{display:block}`,
+    expected: [],
+  },
+  {
+    name: "tall image-only button link stays out of action-height parity",
+    markup: `<header class="bar">
+      <a href="#records" role="button" aria-label="Home"><img alt="" width="72" height="72" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"></a>
       <button>Export</button></header>`,
     css: `header a,header img{display:block}`,
     expected: [],

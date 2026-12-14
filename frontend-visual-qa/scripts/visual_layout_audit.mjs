@@ -1516,11 +1516,16 @@ function auditPage({ viewportName, requestedWidth, isMobile, forbidPatterns, req
       const graphics = [...link.querySelectorAll("img, svg, picture")];
       const labels = [link.getAttribute("class"), link.id, link.getAttribute("aria-label"),
         ...graphics.map((graphic) => graphic.getAttribute("alt"))];
-      if (labels.some((label) => /brand|logo|wordmark/i.test(label || ""))) return true;
-      if (link.matches("[role='button']")) return false;
+      const hasBrandToken = labels.some((label) => {
+        const tokens = label?.split(/[^a-zA-Z0-9]+|(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])/);
+        return tokens?.some((token) => /^(?:brand|logo|wordmark)$/i.test(token));
+      });
+      if (hasBrandToken) return true;
       if (!graphics.length || visibleRenderedText(link)) return false;
-      return link.getAttribute("href") === "/" || graphics.some((graphic) =>
+      const tallGraphics = graphics.filter((graphic) =>
         isVisible(graphic) && graphic.getBoundingClientRect().height > 44);
+      if (tallGraphics.some((graphic) => graphic.matches("img"))) return true;
+      return !link.matches("[role='button']") && (link.getAttribute("href") === "/" || tallGraphics.length > 0);
     }
 
     function isChipCloud(bar, controls, items) {
