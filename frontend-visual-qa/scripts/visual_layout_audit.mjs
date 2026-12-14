@@ -1527,22 +1527,37 @@ function auditPage({ viewportName, requestedWidth, isMobile, forbidPatterns, req
       const insets = horizontalInsets(style);
       const sizingInsets = style.boxSizing === "border-box" ? 0 : insets;
       const basisWidth = basis + sizingInsets;
-      if (pixels(style.flexGrow) > 0 && !item.children.length
-          && !item.matches(controlSelector) && !item.matches("img, svg, canvas, video, iframe, object, embed")) {
+      if (pixels(style.flexGrow) > 0) {
         const authoredWidth = item.computedStyleMap().get("width");
         const minWidth = item.computedStyleMap().get("min-width");
-        const range = document.createRange();
-        range.selectNodeContents(item);
-        const textRects = range.getClientRects();
-        // Exclude slack allocated by flex-grow to a single-line title or empty spacer.
-        if (textRects.length <= 1 && (authoredWidth?.toString() === "auto" || authoredWidth?.unit === "px")
-            && (minWidth?.toString() === "auto" || minWidth?.unit === "px")
-            && ["::before", "::after"].every((pseudo) => getComputedStyle(item, pseudo).content === "none")) {
-          return Math.max(basisWidth, pixels(authoredWidth.toString()) + sizingInsets,
-            pixels(minWidth.toString()) + sizingInsets, (textRects[0]?.width || 0) + insets);
+        if ((authoredWidth?.toString() === "auto" || authoredWidth?.unit === "px")
+            && (minWidth?.toString() === "auto" || minWidth?.unit === "px")) {
+          // Exclude slack allocated by flex-grow to a single-line title or empty spacer.
+          const textWidth = singleLineTextWidth(item);
+          if (textWidth !== null) {
+            return Math.max(basisWidth, pixels(authoredWidth.toString()) + sizingInsets,
+              pixels(minWidth.toString()) + sizingInsets, textWidth + insets);
+          }
         }
       }
       return Math.max(item.getBoundingClientRect().width, item.scrollWidth + borderWidth, basisWidth);
+    }
+
+    function singleLineTextWidth(item) {
+      const inlineText = "a, abbr, b, bdi, code, em, i, mark, small, span, strong, sub, sup, time, u";
+      if (item.matches(controlSelector) || item.matches("img, svg, canvas, video, iframe, object, embed")) return null;
+      const descendants = [...item.querySelectorAll("*")];
+      if (descendants.some((el) => !el.matches(inlineText) || getComputedStyle(el).display !== "inline")) return null;
+      const hasGeneratedContent = [item, ...descendants].some((el) =>
+        ["::before", "::after"].some((pseudo) => getComputedStyle(el, pseudo).content !== "none"));
+      if (hasGeneratedContent) return null;
+      const range = document.createRange();
+      range.selectNodeContents(item);
+      const rects = [...range.getClientRects()].filter((rect) => rect.width > 0 && rect.height > 0);
+      if (!rects.length) return 0;
+      const latestTop = Math.max(...rects.map((rect) => rect.top));
+      const earliestBottom = Math.min(...rects.map((rect) => rect.bottom));
+      return latestTop < earliestBottom ? range.getBoundingClientRect().width : null;
     }
 
     function findSingleRowFit(row, limitToRow) {

@@ -97,7 +97,7 @@ const toolbarCases = [
   },
   {
     name: "wrapped subbar with room to keep its controls on one row",
-    markup: `<div class="bar subbar"><strong class="fill">Records</strong><div id="actions" class="cluster">
+    markup: `<div class="bar subbar"><strong class="fill"><span>Records</span></strong><div id="actions" class="cluster">
       <select class="tall" aria-label="Category"><option>All categories</option></select><button>Export</button>
       </div></div>`,
     expected: [
