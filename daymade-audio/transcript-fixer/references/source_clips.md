@@ -83,6 +83,12 @@ ffmpeg or modifies files, enforces `2 * medium_pad <= MAX_WINDOW`, and marks
 every returned window `"exploratory": true`: verify neighbouring words on the
 extracted clip before treating a mismatch as evidence.
 
+For every load-bearing visual observation, record the exact PNG path and verify it
+against `<frame>.source.json` (`source_sha256` and `source_timestamp`). If parallel
+image responses appear to belong to another path or window, re-read the suspect PNGs
+one at a time before diagnosing a source-clock or A/V-sync defect; response order is
+not path identity.
+
 Windows are finite source-clock intervals within the prepared duration and the
 bound in `MAX_WINDOW` in `source_clip.py`. Remote extraction happens on that
 source; only normalized PCM WAV bytes return. The transport checks complete size,
