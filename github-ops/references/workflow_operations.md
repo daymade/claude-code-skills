@@ -430,6 +430,27 @@ gh workflow run deploy.yml \
   -f debug=true
 ```
 
+#### Declarative reconcile, rollback locks, and paginated Actions queries
+
+- **Keep always-on production toggles in Git, not `workflow_dispatch` `default: false` inputs.**
+  Putting active production capabilities behind manual boolean dispatch inputs that default to
+  `false` turns any zero-flag manual deploy into a silent feature rollback. Store desired release
+  configuration in a versioned policy file (e.g., `release-policy.json`), make `workflow_dispatch`
+  default to an idempotent `reconcile` mode (short-circuiting to `noop` when serving SHA equals
+  target SHA and downgrading schema-touching diffs to read-only plan mode), and keep an explicit
+  **active-rollback lock**: scan completed owner-dispatched runs and block automated `reconcile`
+  whenever the newest successful `rollback` run ID is newer than the newest successful forward
+  `deploy`/`release` run ID until an explicit forward run clears it.
+- **Fail closed on truncated `check-runs` pages.** When gating automated deploys on
+  `repos/{owner}/{repo}/commits/{sha}/check-runs?check_name=<name>`, paginate with `per_page=100`
+  across bounded pages and compare `len(collected) < total_count`. Never declare CI green when the
+  collected count is below `total_count` or while any matching run is still non-completed.
+- **Watch payload size on `actions/workflows/{id}/runs` in size-capped HTTP clients.** Rich run
+  objects (embedding head-commit and repository metadata) can exceed 1 MiB at `per_page=100` (e.g.,
+  ~1.15 MiB observed live), causing 100% failure in daemons with a 1 MiB response cap while 2-item
+  unit-test mocks pass. Use `per_page=40` (~460 KiB) with multi-page pagination and verify with one
+  live read-only client call before shipping.
+
 ---
 
 ## Monitoring and Debugging
