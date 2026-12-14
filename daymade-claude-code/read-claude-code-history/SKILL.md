@@ -431,9 +431,13 @@ Key invariants:
 - **Finding recently killed / non-running `agy` sessions** (e.g., after a terminal or remote-host
   disconnect): (1) run `--list --sort activity --limit 20 --exclude-current <CURRENT_ID>` (top-level
   parents only; subagents are excluded by `nesting_depth > 0`), (2) subtract live `agy` processes by
-  matching `antigravity-cli/brain/<UUID>` in `lsof -a -p <agy-pids> -Fpn`, and (3) verify each
-  candidate's final turns with `--session <ID> --step <N:M>` before handing out
-  `agy --conversation=<ID>` (or `agy --resume <ID>`). Do not trust DB `last_modified_time` alone.
+  matching `antigravity-cli/presence/<UUID>.lock` first in `lsof -a -p <agy-pids> -Fpn` (falling
+  back to `conversations/<UUID>.db`, then `brain/<UUID>` filtered to top-level `nesting_depth = 0`
+  parents — an active `agy` process keeps open descriptors on child subagent `brain/<child_UUID>`
+  directories alongside its own `presence/<parent_UUID>.lock`, so matching `brain/<UUID>` alone
+  misattributes live parent sessions to subagent UUIDs), and (3) verify each candidate's final turns
+  with `--session <ID> --step <N:M>` before handing out `agy --conversation=<ID>` (or
+  `agy --resume <ID>`). Do not trust DB `last_modified_time` alone.
 - `conversations_fts` uses `unicode61` tokenization, so CJK phrases may require shorter terms or
   exact Conversation ID lookup; zero hits never prove absence.
 - Exact-session reads parse compact `transcript.jsonl` first and hydrate only `step_index` records

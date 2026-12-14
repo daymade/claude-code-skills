@@ -108,3 +108,26 @@ If Ghostty or the host denies scripting, stop input and report the reason. Use
 the same route after the ordinary host authorization is available. Create and
 review a fresh plan before retrying. Keep foreground input, clipboard automation,
 and peer messaging out of this workflow.
+
+## Direct `send_terminal_command` calls outside `/compact`
+
+When invoking `ghostty_windows.send_terminal_command` directly for an authorized
+single-line dispatch to an existing Ghostty terminal (outside the `/compact`
+workflow above):
+
+- **Bind `expected_pid` to the surface PID, not a child CLI PID.**
+  `send_terminal_command` compares `expected_pid` against Ghostty AppleScript
+  `pid of t` (the `pid` returned by `capture_window_structure()`), not a nested
+  `claude`, `codex`, or `agy` child PID from `ps -t <tty>`. Passing a child tool
+  PID triggers false `Terminal binding changed` rejections; verify the live tool
+  process and session identity on that TTY separately, then pass the surface's
+  own `pid` and `tty`.
+- **Treat `returncode=0` with zero transcript/rollout delta as unconsumed.**
+  AppleScript `input text` plus `send key "enter"` returning `0` proves only
+  that Ghostty accepted the events, not that an errored/modal TUI or an idle
+  Codex TUI consumed them and started a turn. Do not loop extra sends or
+  repeated `enter` keys when transcript/rollout readback stays unchanged
+  (`delta=0`): inspect process and TUI state first, and for non-`/compact`
+  coordination with a loaded Codex thread reachable via the local App Server
+  control socket, prefer `agent-message` instead of repeating terminal
+  keystrokes.
