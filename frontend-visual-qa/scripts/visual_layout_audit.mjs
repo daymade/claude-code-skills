@@ -1399,6 +1399,7 @@ function auditPage({ viewportName, requestedWidth, isMobile, forbidPatterns, req
     for (const control of document.querySelectorAll(controlSelector)) {
       if (!isVisible(control) || control.parentElement.closest(controlSelector)) continue;
       const rect = control.getBoundingClientRect();
+      if (!rectSurvivesClips(rect, collectNonScrollableAncestorClips(control.parentElement))) continue;
       if (rect.height <= 24 && control.matches("button, [role='button'], [role^='menuitem']")
           && !/[\p{L}\p{N}]/u.test(visibleRenderedText(control))) continue;
 
@@ -1406,7 +1407,7 @@ function auditPage({ viewportName, requestedWidth, isMobile, forbidPatterns, req
       let excluded = false;
       for (let item = control, bar = item.parentElement; bar; item = bar, bar = bar.parentElement) {
         if (item.matches("form, article, [role='form'], [role='dialog'], [role='menu']")
-            || hasSemanticPart(item, cardParts)) {
+            || (item !== control && hasSemanticPart(item, cardParts))) {
           excluded = true;
           break;
         }
@@ -1440,10 +1441,12 @@ function auditPage({ viewportName, requestedWidth, isMobile, forbidPatterns, req
       if (controls.length < 2) continue;
       const items = [...new Set(controls.map(({ item }) => item))];
       if (!semantic && items.length < 2) continue;
-      const wraps = horizontalFlex && style.flexWrap !== "nowrap"
-        && items.some((item, index) => items.slice(index + 1).some((other) =>
-          separateBands(item.getBoundingClientRect(), other.getBoundingClientRect())));
-      const chipCloud = wraps && hasSemanticPart(bar, chipParts);
+      const bands = horizontalFlex && style.flexWrap !== "nowrap" ? countVerticalBands(items) : 1;
+      const wraps = bands >= 2;
+      const chipCloud = wraps && (
+        hasSemanticPart(bar, chipParts)
+        || (bands >= 3 && controls.every(({ control }) => control.hasAttribute("aria-pressed")))
+      );
       const fit = wraps && findSingleRowFit(bar, chipCloud);
       if (chipCloud && !fit) {
         for (const { control } of controls) chipClouds.add(control);
@@ -1494,6 +1497,21 @@ function auditPage({ viewportName, requestedWidth, isMobile, forbidPatterns, req
         && (first.bottom <= second.top || second.bottom <= first.top);
     }
 
+    function countVerticalBands(items) {
+      const rects = items.map((item) => item.getBoundingClientRect()).sort((a, b) => a.top - b.top);
+      let rowCount = 0;
+      let band;
+      for (const rect of rects) {
+        if (!band || separateBands(band, rect)) {
+          rowCount += 1;
+          band = { top: rect.top, bottom: rect.bottom };
+        } else {
+          band.bottom = Math.max(band.bottom, rect.bottom);
+        }
+      }
+      return rowCount;
+    }
+
     function pixels(value) {
       return Number.parseFloat(value) || 0;
     }
@@ -1506,10 +1524,23 @@ function auditPage({ viewportName, requestedWidth, isMobile, forbidPatterns, req
     function naturalWidth(item, style) {
       const borderWidth = pixels(style.borderLeftWidth) + pixels(style.borderRightWidth);
       const basis = style.flexBasis.endsWith("px") ? pixels(style.flexBasis) : 0;
-      const basisWidth = basis + (style.boxSizing === "border-box" ? 0 : horizontalInsets(style));
-      if (pixels(style.flexGrow) > 0 && !item.children.length && !item.textContent.trim()
-          && !item.matches(controlSelector) && !/^(IMG|SVG|CANVAS|VIDEO)$/.test(item.tagName)) {
-        return Math.max(basisWidth, pixels(style.minWidth), horizontalInsets(style));
+      const insets = horizontalInsets(style);
+      const sizingInsets = style.boxSizing === "border-box" ? 0 : insets;
+      const basisWidth = basis + sizingInsets;
+      if (pixels(style.flexGrow) > 0 && !item.children.length
+          && !item.matches(controlSelector) && !item.matches("img, svg, canvas, video, iframe, object, embed")) {
+        const authoredWidth = item.computedStyleMap().get("width");
+        const minWidth = item.computedStyleMap().get("min-width");
+        const range = document.createRange();
+        range.selectNodeContents(item);
+        const textRects = range.getClientRects();
+        // Exclude slack allocated by flex-grow to a single-line title or empty spacer.
+        if (textRects.length <= 1 && (authoredWidth?.toString() === "auto" || authoredWidth?.unit === "px")
+            && (minWidth?.toString() === "auto" || minWidth?.unit === "px")
+            && ["::before", "::after"].every((pseudo) => getComputedStyle(item, pseudo).content === "none")) {
+          return Math.max(basisWidth, pixels(authoredWidth.toString()) + sizingInsets,
+            pixels(minWidth.toString()) + sizingInsets, (textRects[0]?.width || 0) + insets);
+        }
       }
       return Math.max(item.getBoundingClientRect().width, item.scrollWidth + borderWidth, basisWidth);
     }

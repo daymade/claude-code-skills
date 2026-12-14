@@ -84,19 +84,20 @@ const toolbarCases = [
         <select aria-label="Category"><option>All categories</option></select><button>Export</button>
       </div>
       <form class="bar"><input aria-label="Query" style="height:40px"><button>Search</button></form>
-      <article class="card"><div class="bar"><input aria-label="Name" style="height:40px"><button>Save</button></div></article>`,
+      <article class="card"><div class="bar"><input aria-label="Name" style="height:40px"><button>Save</button></div></article>
+      <div style="overflow:hidden;height:1px"><header class="bar"><input aria-label="Hidden" style="height:40px"><button>Save</button></header></div>`,
     expected: [],
   },
   {
     name: "filter chips that require multiple rows",
-    markup: `<header class="bar"><strong>Records</strong><div role="toolbar" aria-label="Filters" class="bar chips">
+    markup: `<header class="bar"><strong>Records</strong><div role="toolbar" aria-label="Filters" class="bar filters">
         ${Array.from({ length: 8 }, (_, index) => `<button aria-pressed="false" ${index === 0 ? 'class="tall"' : ""}>Filter ${index + 1}</button>`).join("")}
       </div><button>Export</button></header>`,
     expected: [],
   },
   {
     name: "wrapped subbar with room to keep its controls on one row",
-    markup: `<div class="bar subbar"><strong>Records</strong><span class="spacer"></span><div id="actions" class="cluster">
+    markup: `<div class="bar subbar"><strong class="fill">Records</strong><div id="actions" class="cluster">
       <select class="tall" aria-label="Category"><option>All categories</option></select><button>Export</button>
       </div></div>`,
     expected: [
@@ -107,7 +108,7 @@ const toolbarCases = [
   {
     name: "single-row toolbar height mismatch",
     markup: `<div role="toolbar" id="tools" class="bar" aria-label="Actions">
-      <select style="height:40px" aria-label="Category"><option>All categories</option></select><button>Export</button>
+      <select class="card-filter" style="height:40px" aria-label="Category"><option>All categories</option></select><button>Export</button>
       </div>`,
     expected: [["toolbar-control-height-mismatch", "error", "div#tools"]],
   },
@@ -142,9 +143,9 @@ for (const { name, markup, viewport = "1200x500", expected } of toolbarCases) {
 body{margin:0;font:16px Arial,sans-serif}main{padding:16px}
 .bar,.cluster,[role=tablist]{display:flex;align-items:center;gap:8px}
 .bar{padding:8px 16px}button,input,select{box-sizing:border-box;height:32px}
-.spacer{flex:1}.cluster{width:170px;flex-wrap:wrap}
+.fill{flex:1}.cluster{width:170px;flex-wrap:wrap}
 .cluster select{width:136px}.cluster button{width:112px}.tall{height:38px}
-.chips{width:350px;flex-wrap:wrap}.chips button{width:132px}
+.filters{width:350px;flex-wrap:wrap}.filters button{width:132px}
 .icon{width:24px;height:24px}.card,.card>.bar{margin:0}
 </style></head><body>${markup}<main><h1>Record directory</h1></main></body></html>`);
       const result = await runScript([
