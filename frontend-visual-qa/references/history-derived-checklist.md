@@ -197,12 +197,13 @@ modal surfaces.
 1. Open every conditional toolbar branch with representative high-cardinality
    data. Include secondary tenants or roles that reveal additional dropdowns
    or actions.
-2. Run `visual_layout_audit.mjs` at the supported desktop sizes, including
-   `1440×900` when in scope. Resolve `wrapped-toolbar-row` when a single row
-   has room for all its items, and check sibling control height parity with
-   `toolbar-control-height-mismatch`. Check the declared row count and measure
-   the total height from the header top to the primary canvas against the
-   vertical chrome budget.
+2. Run `visual_layout_audit.mjs` at supported desktop widths of 1024px and above,
+   including `1440×900` when in scope. Resolve `wrapped-toolbar-row` when a
+   single row has room for all its items. Check sibling control height parity
+   with `toolbar-control-height-mismatch`. Treat a spread of 4px to under 6px as
+   a warning and 6px or more as an error. A spread under 4px clears the check.
+   Check the declared row count and measure the total height from the header top
+   to the primary canvas against the vertical chrome budget.
 3. Inspect a tight header and toolbar crop at 1:1 for every distinct
    live-populated branch before approval. Use full-page thumbnails for context.
 

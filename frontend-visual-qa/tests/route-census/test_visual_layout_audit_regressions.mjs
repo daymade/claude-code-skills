@@ -96,6 +96,14 @@ const toolbarCases = [
     expected: [],
   },
   {
+    name: "two-row filter toggles keep their intentional narrow container",
+    markup: `<header class="bar"><strong>Records</strong><div role="toolbar" aria-label="Filters" class="bar filters" style="width:252px;padding:0">
+      <button style="width:118px" aria-pressed="false">Open</button><button style="width:118px" aria-pressed="false">Closed</button>
+      <button style="width:118px" aria-pressed="false">Assigned</button><button style="width:118px" aria-pressed="false">Unassigned</button>
+      </div></header>`,
+    expected: [],
+  },
+  {
     name: "wrapped subbar with room to keep its controls on one row",
     markup: `<div class="bar subbar"><strong class="fill"><span>Records</span></strong><div id="actions" class="cluster">
       <select class="tall" aria-label="Category"><option>All categories</option></select><button>Export</button>
@@ -113,23 +121,90 @@ const toolbarCases = [
     expected: [["toolbar-control-height-mismatch", "error", "div#tools"]],
   },
   {
-    name: "five-pixel difference warns at the desktop boundary",
-    markup: `<header id="fixed" class="bar" style="position:fixed">
-      <input style="height:37px" aria-label="Query"><button>Search</button></header>`,
-    viewport: "1024x500",
-    expected: [["toolbar-control-height-mismatch", "warning", "header#fixed"]],
+    name: "block navigation and grid toolbar leave room in the enclosing header",
+    markup: `<header class="bar"><strong class="fill">Records</strong><nav style="width:170px">
+      <div role="toolbar" style="display:grid;grid-template-columns:1fr">
+        <div id="actions" class="cluster"><select class="tall" aria-label="Category"><option>All categories</option></select><button>Export</button></div>
+      </div></nav></header>`,
+    expected: [
+      ["wrapped-toolbar-row", "error", "div#actions"],
+      ["toolbar-control-height-mismatch", "error", "div#actions"],
+    ],
   },
   {
-    name: "narrow viewports permit a wrapped toolbar",
-    markup: `<div role="toolbar" class="bar"><strong>Records</strong><div class="cluster">
+    name: "stretched grid title leaves room in the toolbar row",
+    markup: `<header class="spaced-grid"><strong>Records</strong><div id="actions" class="cluster">
+      <select aria-label="Category"><option>Category</option></select><button>Export</button>
+      </div></header>`,
+    css: `.spaced-grid{display:grid;grid-template-columns:1fr 170px;gap:8px;align-items:center}`,
+    expected: [["wrapped-toolbar-row", "error", "div#actions"]],
+  },
+  {
+    name: "grid sibling consumes the space needed by wrapped controls",
+    markup: `<header style="width:300px"><div role="toolbar" class="grid">
+      <strong>Records</strong><div class="cluster"><select aria-label="Category"><option>Category</option></select><button>Export</button></div>
+      </div></header>`,
+    css: `.grid{display:grid;grid-template-columns:80px 170px;gap:8px;align-items:center}`,
+    expected: [],
+  },
+  {
+    name: "generated before and after items use available toolbar width",
+    markup: `<div role="toolbar" class="cluster generated before"><select aria-label="Category"><option>Category</option></select><button>Export</button></div>
+      <div role="toolbar" class="cluster generated after"><select aria-label="Category"><option>Category</option></select><button>Export</button></div>`,
+    css: `.generated{width:300px}.before::before,.after::after{content:"";flex:none;width:130px;height:32px}.after::after{order:-1}`,
+    expected: [],
+  },
+  {
+    name: "set of three mixed controls can still wrap unnecessarily",
+    markup: `<header class="bar"><strong>Records</strong><div id="mixed" class="cluster">
+      <div role="tablist" aria-label="View"><button role="tab">List</button><button role="tab">Grid</button></div>
+      <select aria-label="Category"><option>Category</option></select><button>Export</button>
+      </div></header>`,
+    css: `#mixed [role=tablist]{flex:none;width:144px}#mixed [role=tab]{width:auto}`,
+    expected: [["wrapped-toolbar-row", "error", "div#mixed"]],
+  },
+  {
+    name: "linked brand artwork stays out of action-height parity",
+    markup: `<header class="bar">
+      <a href="#records" role="button" class="brand" aria-label="Record directory"><img alt="" width="72" height="72" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"></a>
+      <a href="#records" role="button" aria-label="Directory"><img alt="" width="72" height="72" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"></a>
+      <button>Export</button></header>`,
+    css: `header a,header img{display:block}`,
+    expected: [],
+  },
+  {
+    name: "explicit toolbar inside a form still compares its controls",
+    markup: `<form><label>Query <input></label><div id="tools" role="toolbar" class="bar">
+      <select style="height:40px" aria-label="Category"><option>Category</option></select><button>Export</button>
+      </div></form>`,
+    expected: [["toolbar-control-height-mismatch", "error", "div#tools"]],
+  },
+  {
+    name: "height spread of two pixels is clear, four warns, and six errors",
+    markup: `<div role="toolbar" id="below" class="bar"><input style="height:34px" aria-label="Query"><button>Search</button></div>
+      <div role="toolbar" id="warning" class="bar"><input style="height:36px" aria-label="Query"><button>Search</button></div>
+      <div role="toolbar" id="error" class="bar"><input style="height:38px" aria-label="Query"><button>Search</button></div>`,
+    expected: [
+      ["toolbar-control-height-mismatch", "warning", "div#warning"],
+      ["toolbar-control-height-mismatch", "error", "div#error"],
+    ],
+  },
+  {
+    name: "identical wrapped toolbar is clear at 1023px and reported at 1024px",
+    markup: `<div role="toolbar" class="bar"><strong>Records</strong><div id="actions" class="cluster">
       <select class="tall" aria-label="Category"><option>All categories</option></select><button>Export</button>
       </div></div>`,
-    viewport: "1023x500",
-    expected: [],
+    byViewport: {
+      "1023x500": [],
+      "1024x500": [
+        ["wrapped-toolbar-row", "error", "div#actions"],
+        ["toolbar-control-height-mismatch", "error", "div#actions"],
+      ],
+    },
   },
 ];
 
-for (const { name, markup, viewport = "1200x500", expected } of toolbarCases) {
+for (const { name, markup, css = "", expected, byViewport = { "1200x500": expected } } of toolbarCases) {
   test(`desktop toolbar geometry: ${name}`, async (t) => {
     if (!projectHasPlaywright()) {
       return t.skip("Run from the audited project that supplies Playwright; browser behavior is unverified here.");
@@ -147,19 +222,25 @@ body{margin:0;font:16px Arial,sans-serif}main{padding:16px}
 .cluster select{width:136px}.cluster button{width:112px}.tall{height:38px}
 .filters{width:350px;flex-wrap:wrap}.filters button{width:132px}
 .icon{width:24px;height:24px}.card,.card>.bar{margin:0}
+${css}
 </style></head><body>${markup}<main><h1>Record directory</h1></main></body></html>`);
       const result = await runScript([
         "--file", artifact,
-        "--viewport", viewport,
+        ...Object.keys(byViewport).flatMap((viewport) => ["--viewport", viewport]),
         "--settle-ms", "0",
         "--out", out,
       ]);
       assert.ok([0, 1].includes(result.code), result.stdout + result.stderr);
       const report = JSON.parse(await readFile(join(out, "frontend-visual-qa-report.json"), "utf8"));
-      const findings = report.issues
-        .filter(({ type }) => type === "wrapped-toolbar-row" || type === "toolbar-control-height-mismatch")
-        .map(({ type, severity, selector }) => [type, severity, selector]);
-      assert.deepEqual(findings, expected);
+      const sizes = report.viewports.map(({ width, height }) => `${width}x${height}`);
+      assert.deepEqual(sizes, Object.keys(byViewport));
+      for (const { viewport, width, height } of report.viewports) {
+        const findings = report.issues
+          .filter((issue) => issue.viewport === viewport
+            && ["wrapped-toolbar-row", "toolbar-control-height-mismatch"].includes(issue.type))
+          .map(({ type, severity, selector }) => [type, severity, selector]);
+        assert.deepEqual(findings, byViewport[`${width}x${height}`], `Findings at ${width}x${height}`);
+      }
     } finally {
       await rm(root, { recursive: true, force: true });
     }
