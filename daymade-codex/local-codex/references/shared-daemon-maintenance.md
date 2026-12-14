@@ -127,6 +127,23 @@ checks even if the target version is already running.
 
 ## Verify managed fleet parity
 
+Before propagating a default, compare the user's requested model family
+with the effective `config/read` from a fresh App Server in the intended
+home. A running conversation can have its own model. For a request such as
+“latest in this family”, use the current account's `model/list` and release
+evidence. Check the selected model's supported reasoning efforts too.
+Do not carry an unsupported effort over from another model.
+
+If the saved default changes again, correlate the configuration modification
+time with model-selection events (for example `codex_tui::app::model_defaults`
+on builds that log it). A terminal selection can persist both settings.
+Check for an explicit newer user choice before restoring anything. For an
+authorized correction, back up the user config, then use the installed
+server's `config/batchWrite` with the user layer's `expectedVersion` to
+change only the intended keys. On conflict, read the new layer before deciding.
+Verify the effective pair in a new process before sync and at final readback.
+For a one-off choice, use `codex -m <model>` at launch.
+
 If the operator manages remote Codex workers alongside this controller, reuse
 current evidence only if it verifies both the target CLI version and model parity
 with the controller for every online authorized worker. If either check is
