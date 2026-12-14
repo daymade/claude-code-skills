@@ -29,17 +29,24 @@ def require(condition: bool, message: str) -> None:
         raise Unsafe(message)
 
 
-def git(path: Path, *args: str, data: bytes | None = None,
-        ok_codes: tuple[int, ...] = (0,)) -> bytes:
+def git_command(path: Path, *args: str) -> list[str]:
+    return ["git", "--no-pager", "-c", "core.fsmonitor=false", "-c",
+            "core.untrackedCache=false", "-C", str(path), *args]
+
+
+def git_environment() -> dict[str, str]:
     env = dict(os.environ)
     for key in list(env):
         if key.startswith("GIT_"):
             del env[key]
     env.update(GIT_OPTIONAL_LOCKS="0", GIT_NO_LAZY_FETCH="1", GIT_NO_REPLACE_OBJECTS="1")
+    return env
+
+
+def git(path: Path, *args: str, data: bytes | None = None,
+        ok_codes: tuple[int, ...] = (0,)) -> bytes:
     result = subprocess.run(
-        ["git", "--no-pager", "-c", "core.fsmonitor=false", "-c",
-         "core.untrackedCache=false", "-C", str(path), *args],
-        input=data, capture_output=True, env=env, check=False,
+        git_command(path, *args), input=data, capture_output=True, env=git_environment(), check=False,
     )
     if result.returncode not in ok_codes:
         raise RuntimeError(f"Git {args[0]} failed (exit {result.returncode})")
@@ -529,15 +536,29 @@ def copy_ignored(scope: dict, dest: Path) -> None:
     copy_inventory(Path(scope["repo"]["path"]), dest, selected)
 
 
+def transfer_pack(source: Path, destination: Path, seeds: list[str]) -> None:
+    # A filename prefix can make Git rename a source-side temporary pack across
+    # filesystems. Let index-pack create and finalize the pack in the recovery store.
+    env = git_environment()
+    with subprocess.Popen(git_command(destination, "index-pack", "--stdin"), env=env,
+                          stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as receiver:
+        sender = subprocess.run(
+            git_command(source, "pack-objects", "--stdout", "--revs"), env=env,
+            input=("\n".join(seeds) + "\n").encode(), stdout=receiver.stdin, stderr=subprocess.DEVNULL,
+        )
+        # Close our copy of the pipe and collect only the receiver's short receipt.
+        receipt, _ = receiver.communicate()
+    if sender.returncode or receiver.returncode:
+        raise RuntimeError(f"Git recovery transfer failed (pack-objects exit {sender.returncode}, "
+                           f"index-pack exit {receiver.returncode})")
+    require(bool(re.fullmatch(rb"pack\t[0-9a-f]{40}\n", receipt)), "Pack creation did not return an identity")
+
+
 def carrier(scope: dict, destination: Path) -> None:
     source = Path(scope["repo"]["path"])
     destination.mkdir(mode=0o700)
     git(destination, "init", "--bare", "-q")
-    # Write directly into the one recovery store: no raw-object copy plus bundle.
-    prefix = destination / "objects/pack/pack"
-    result = git(source, "pack-objects", "--revs", str(prefix),
-                 data=("\n".join(scope["repo"]["seeds"]) + "\n").encode())
-    require(bool(re.fullmatch(rb"[0-9a-f]{40}\n", result)), "Pack creation did not return an identity")
+    transfer_pack(source, destination, scope["repo"]["seeds"])
     for row in scope["repo"]["refs"]:
         fields = row.split()
         git(destination, "update-ref", fields[0], fields[1])
