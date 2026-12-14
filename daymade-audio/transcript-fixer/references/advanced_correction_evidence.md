@@ -472,6 +472,38 @@ the drift recorded as evidence. A cut that lands silently off-target is worse
 than no cut, because "the engine didn't produce the token" reads as
 corroboration of a wrong guess.
 
+**A near-floor span needs one gain re-listen before an empty/noisy disposition.** A span near
+the noise floor (measured: RMS ≈ −49 dB) can be unreadable in a long window — the engine may
+return only the loud opening of the window and skip the rest, so thin wide-window output is a
+coverage report, not proof that the span is silent. Before recording "empty window" or
+"genuinely noisy", re-cut the disputed span once with a one-shot boost and high-pass
+(`volume=20dB,highpass=f=80`) and re-run the same engine. Then:
+
+- Boosted re-run reads the span and is stable → normal matrix.
+- Boosted re-run reads the span but the same engine's readings are unstable across runs
+  (measured: digit strings differed run to run) → the ladder is exhausted and no reliable
+  replacement text exists: adjudicate through the normal verdict command as `kept_original`
+  with the row's confidence explicitly lowered in `asr_review` — a terminal disposition on
+  sufficient evidence ("no reliable replacement exists"), not a pending state; do not select
+  a fluent guess.
+- Boosted re-run still empty or unstable → genuinely noisy; the row stays pending.
+
+**A near-floor span needs one gain re-listen before an empty/noisy disposition.** A span near
+the noise floor (measured: RMS ≈ −49 dB) can be unreadable in a long window — the engine may
+return only the loud opening of the window and skip the rest, so thin wide-window output is a
+coverage report, not proof that the span is silent. Before recording "empty window" or
+"genuinely noisy", re-cut the disputed span once with a one-shot boost and high-pass
+(`volume=20dB,highpass=f=80`) and re-run the same engine. Then:
+
+- Boosted re-run reads the span and is stable → normal matrix.
+- Boosted re-run reads the span but the same engine's readings are unstable across runs
+  (measured: digit strings differed run to run) → the ladder is exhausted and no reliable
+  replacement text exists: adjudicate through the normal verdict command as `kept_original`
+  with the row's confidence explicitly lowered in `asr_review` — a terminal disposition on
+  sufficient evidence ("no reliable replacement exists"), not a pending state; do not select
+  a fluent guess.
+- Boosted re-run still empty or unstable → genuinely noisy; the row stays pending.
+
 **Adjudication matrix** (per row, both windows in hand):
 
 - **Both windows support the queue's suggestion** → inspect any attached
