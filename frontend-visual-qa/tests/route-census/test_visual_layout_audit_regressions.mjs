@@ -196,11 +196,22 @@ const toolbarCases = [
     expected: [["wrapped-toolbar-row", "error", "div#mixed"]],
   },
   {
+    name: "explicit brand artwork with a button role stays out of action-height parity",
+    markup: `<header class="bar">
+      <a href="#records" role="button" class="brand"><img alt="" width="72" height="72" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"></a>
+      <button>Export</button></header>`,
+    css: `header a,header img{display:block}`,
+    expected: [],
+  },
+  {
     name: "linked brand artwork stays out of action-height parity",
     markup: `<header class="bar">
       <a href="#records" class="brand" aria-label="Record directory"><img alt="" width="72" height="72" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"></a>
-      <a href="/" aria-label="Directory"><img alt="" width="72" height="72" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"></a>
       <button>Export</button></header>
+      <header class="bar">
+        <a href="/" aria-label="Directory"><img alt="" width="72" height="72" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"></a>
+        <button>Export</button>
+      </header>
       <header class="bar">
         <a href="#records" id="directory-wordmark" aria-label="Record directory"><svg width="32" height="32" aria-hidden="true"><circle cx="16" cy="16" r="8"/></svg></a>
         <a href="#records"><img alt="Directory logo" width="32" height="32" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"></a>
@@ -216,6 +227,7 @@ const toolbarCases = [
       <header id="native-link" class="bar"><select style="height:40px" aria-label="Category"><option>Category</option></select>
       <a href="#export" aria-label="Export"><svg width="32" height="32" aria-hidden="true"><path d="M8 16h16" stroke="currentColor"/></svg></a></header>`,
     css: `header a,header svg{display:block}`,
+    heightDelta: 8,
     expected: [
       ["toolbar-control-height-mismatch", "error", "header#button-link"],
       ["toolbar-control-height-mismatch", "error", "header#native-link"],
@@ -253,7 +265,7 @@ const toolbarCases = [
   },
 ];
 
-for (const { name, markup, css = "", expected, byViewport = { "1200x500": expected } } of toolbarCases) {
+for (const { name, markup, css = "", expected, heightDelta, byViewport = { "1200x500": expected } } of toolbarCases) {
   test(`desktop toolbar geometry: ${name}`, async (t) => {
     if (!projectHasPlaywright()) {
       return t.skip("Run from the audited project that supplies Playwright; browser behavior is unverified here.");
@@ -284,11 +296,15 @@ ${css}
       const sizes = report.viewports.map(({ width, height }) => `${width}x${height}`);
       assert.deepEqual(sizes, Object.keys(byViewport));
       for (const { viewport, width, height } of report.viewports) {
-        const findings = report.issues
-          .filter((issue) => issue.viewport === viewport
-            && ["wrapped-toolbar-row", "toolbar-control-height-mismatch"].includes(issue.type))
-          .map(({ type, severity, selector }) => [type, severity, selector]);
-        assert.deepEqual(findings, byViewport[`${width}x${height}`], `Findings at ${width}x${height}`);
+        const findings = report.issues.filter((issue) => issue.viewport === viewport
+          && ["wrapped-toolbar-row", "toolbar-control-height-mismatch"].includes(issue.type));
+        assert.deepEqual(findings.map(({ type, severity, selector }) => [type, severity, selector]),
+          byViewport[`${width}x${height}`], `Findings at ${width}x${height}`);
+        if (heightDelta !== undefined) {
+          for (const { detail } of findings) {
+            assert.ok(detail.endsWith(`differ in height by ${heightDelta}px.`), detail);
+          }
+        }
       }
     } finally {
       await rm(root, { recursive: true, force: true });

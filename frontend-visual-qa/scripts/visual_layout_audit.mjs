@@ -1513,11 +1513,11 @@ function auditPage({ viewportName, requestedWidth, isMobile, forbidPatterns, req
     }
 
     function isBrandLink(link) {
-      if (link.matches("[role='button']")) return false;
       const graphics = [...link.querySelectorAll("img, svg, picture")];
       const labels = [link.getAttribute("class"), link.id, link.getAttribute("aria-label"),
         ...graphics.map((graphic) => graphic.getAttribute("alt"))];
       if (labels.some((label) => /brand|logo|wordmark/i.test(label || ""))) return true;
+      if (link.matches("[role='button']")) return false;
       if (!graphics.length || visibleRenderedText(link)) return false;
       return link.getAttribute("href") === "/" || graphics.some((graphic) =>
         isVisible(graphic) && graphic.getBoundingClientRect().height > 44);
