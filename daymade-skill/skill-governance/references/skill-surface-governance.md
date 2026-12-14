@@ -154,6 +154,12 @@ does not maintain a second partial YAML parser. It reports:
 - required routers that are absent;
 - an optional visible-count ceiling breach.
 
+Some prompts list only a name and a file locator. The audit still checks the
+locator against the host inventory. It records zero visible characters under
+`truncated_descriptions`, even when the inventory has a full description.
+The required name can be present while the overall report shows pressure.
+The prompt alone cannot explain why the host omitted the text.
+
 Exit status is `0` for clean, `1` for policy pressure/drift, and `2` when the
 evidence is invalid. A `1` is not permission to prune; classify each finding and
 choose the layer that owns the fix.

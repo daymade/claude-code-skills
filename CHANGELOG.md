@@ -7,6 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **skill-governance** (`daymade-skill` v1.84.31 → v1.84.32). Recognize Codex catalog rows that contain just a name and a file locator. Report the missing description separately from name visibility and keep validating the referenced source.
 - **transcript-fixer** (`daymade-audio` v1.65.41 → v1.65.42). Remove the repeated guide opening and duplicate gain check from the advanced correction reference. Link directly to the shared service instructions in audio-router.
 - **frontend-visual-qa** (`frontend-visual-qa` v1.22.31 → v1.22.32). Detect avoidable desktop toolbar wraps and sibling control height mismatches. Check the top-chrome budget and inspect 1:1 header crops across populated conditional branches.
 - **git-safety-net** (`git-safety-net` v1.33.21 → v1.33.22). Write worktree recovery packs on the destination filesystem and reject a failed sender or receiver. Document how to preserve staged and unstaged resolutions during an interrupted merge.

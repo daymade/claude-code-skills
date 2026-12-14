@@ -42,7 +42,7 @@ DEFAULT_AGENTS_ROOT = Path.home() / ".agents" / "skills"
 
 ROOT_PATTERN = re.compile(r"^- `(?P<alias>[^`]+)` = `(?P<path>[^`]+)`$")
 SKILL_PATTERN = re.compile(
-    r"^- (?P<display_name>\S+): (?P<description>.*) "
+    r"^- (?P<display_name>\S+): (?:(?P<description>.*) )?"
     r"\(file: (?P<locator>[^)]+/SKILL\.md)\)$"
 )
 NAME_PATTERN = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
@@ -417,7 +417,9 @@ def _parse_visible_skills(
                 "model-visible Skill is absent from Codex skills/list inventory: "
                 f"{path} -> {resolved_path}"
             )
-        visible_description = _normalize_text(match.group("description"))
+        # A compact row exposes the name and locator only. Keep the visible
+        # length at zero even when skills/list provides a complete description.
+        visible_description = _normalize_text(match.group("description") or "")
         source_description = meta["description"]
         if visible_description == source_description:
             description_state = "full"

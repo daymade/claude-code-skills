@@ -104,7 +104,7 @@ class CodexSkillSurfaceAuditTests(unittest.TestCase):
 
     def write_prompt(
         self,
-        entries: list[tuple[str, str, Path]],
+        entries: list[tuple[str, str | None, Path]],
         *,
         extra_inventory: list[dict] | None = None,
         inventory_errors: list[dict] | None = None,
@@ -119,7 +119,8 @@ class CodexSkillSurfaceAuditTests(unittest.TestCase):
         inventory: list[dict] = []
         for display_name, description, skill_file in entries:
             locator = f"r0/{skill_file.relative_to(self.skills_root).as_posix()}"
-            lines.append(f"- {display_name}: {description} (file: {locator})")
+            detail = "" if description is None else f"{description} "
+            lines.append(f"- {display_name}: {detail}(file: {locator})")
             inventory.append(self.inventory_item(skill_file))
         inventory.extend(extra_inventory or [])
         inventory = list({item["path"]: item for item in inventory}.values())
@@ -265,6 +266,65 @@ class CodexSkillSurfaceAuditTests(unittest.TestCase):
         self.assertEqual(payload["status"], "clean")
         self.assertEqual(payload["counts"]["visible"], 2)
         self.assertEqual(payload["findings"]["duplicate_display_names"], [])
+
+    def test_locator_only_rows_preserve_metadata_loss_and_target_visibility(self) -> None:
+        one = self.write_skill("first", "first", "Runs the first check.")
+        two = self.write_skill("second", "second", "Runs the second check.")
+        prompt = self.write_prompt([("tools:first", None, one), ("second", None, two)])
+        result, report = self.run_audit(prompt)
+        self.assertEqual(result.returncode, 1, report)
+        self.assertEqual(report["status"], "pressure")
+        self.assertEqual(report["counts"]["visible"], 2)
+        self.assertEqual(report["counts"]["full_descriptions"], 0)
+        self.assertEqual(report["counts"]["truncated_descriptions"], 2)
+        self.assertEqual(report["findings"]["description_mismatches"], [])
+        self.assertEqual(report["findings"]["enabled_missing_visible"], [])
+        row = report["visible_skills"][0]
+        self.assertEqual(row["display_name"], "tools:first")
+        self.assertEqual(row["visible_description"], "")
+        self.assertEqual(row["source_description"], "Runs the first check.")
+        self.assertEqual(row["resolved_path"], str(one.resolve()))
+        args = ("--required-only", "--summary", "--require-visible")
+        success, present = self.run_audit(prompt, *args, "tools:first")
+        self.assertEqual(success.returncode, 0, present)
+        self.assertEqual(present["status"], "present")
+        self.assertEqual(present["overall_status"], "pressure")
+        failure, missing = self.run_audit(prompt, *args, "first")
+        self.assertEqual(failure.returncode, 1, missing)
+        self.assertEqual(missing["required_failures"], ["first"])
+
+    def test_locator_only_and_described_rows_can_coexist(self) -> None:
+        one = self.write_skill("first", "first", "One.")
+        two = self.write_skill("second", "second", "Two.")
+        prompt = self.write_prompt([("first", None, one), ("second", "Two.", two)])
+        result, report = self.run_audit(prompt)
+        self.assertEqual(result.returncode, 1, report)
+        self.assertEqual(report["counts"]["full_descriptions"], 1)
+        self.assertEqual(report["findings"]["truncated_descriptions"][0]["visible_chars"], 0)
+        self.assertEqual(report["counts"]["truncated_descriptions"], 1)
+
+    def test_locator_only_still_requires_valid_locator_and_inventory(self) -> None:
+        first = self.write_skill("first", "first", "One.")
+        self.write_skill("other", "other", "Two.")  # Real file omitted from the host inventory.
+        prompt = self.write_prompt([("first", None, first)])
+        original = prompt.read_text()
+        for locator in ("", "r9/first/SKILL.md", "r0/other/SKILL.md", "r0/missing/SKILL.md"):
+            with self.subTest(locator=locator):
+                prompt.write_text(original.replace("r0/first/SKILL.md", locator))
+                result, report = self.run_audit(prompt, "--require-visible", "first", "--required-only")
+                self.assertEqual(result.returncode, 2, report)
+                self.assertEqual(report["status"], "invalid")
+        prompt.write_text(original)
+        for description in (None, "", "   ", "missing-key"):
+            with self.subTest(description=description):
+                item = self.inventory_item(first)
+                if description == "missing-key":
+                    del item["description"]
+                else:
+                    item["description"] = description
+                self.write_inventory([item])
+                result, report = self.run_audit(prompt)
+                self.assertEqual(result.returncode, 2, report)
 
     def test_catalog_uses_codex_parsed_yaml_metadata(self) -> None:
         cases = [
@@ -775,6 +835,18 @@ class CodexSkillSurfaceAuditTests(unittest.TestCase):
         result, report = self.run_audit(prompt, *options, "--require-visible", "missing-control", "--required-only")
         self.assertEqual(result.returncode, 1, report)
         self.assertEqual(report["required_status"], "missing")
+
+    def test_locator_only_target_still_checks_declared_source(self):
+        _, options, _, agents = self.market_case()
+        wrong = self.write_skill("wrong", "actual-name", "Wrong source.")
+        prompt = self.write_prompt([("actual-name", None, wrong)])
+        result, report = self.run_audit(
+            prompt, *options, "--require-visible", "actual-name", "--required-only"
+        )
+        self.assertEqual(result.returncode, 1, report)
+        self.assertEqual(report["required_failures"], ["actual-name"])
+        self.assertIn("actual-name", report["findings"]["active_missing_visible"])
+        self.assertTrue((agents / "actual-name").is_symlink())
 
     def test_required_gate_rejects_visible_name_from_wrong_source(self):
         prompt, options, _, agents = self.market_case()
