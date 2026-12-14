@@ -426,7 +426,10 @@ separate verdict command.
 The executing agent can group several doubts in one utterance and reuse two
 distinct windows covering that utterance and its surrounding speech. Use an
 already available, authorized second recognizer; local GPU execution follows
-`asr-transcribe-to-text`. Keep each window's full output, source-time range and
+`asr-transcribe-to-text`. In a deployment that supplies daudio, the shared-service route
+(`audio-router`'s `references/shared-service-access.md`) selects the second-engine backend;
+an unconfigured endpoint keeps the local runner, and a transport error never switches
+backends on its own. Keep each window's full output, source-time range and
 source identity before adjudicating each occurrence. For the existing local MLX
 runner, add `--engine-format mlx-file` and point `--engine-script` at
 `asr-transcribe-to-text`'s `transcribe_local_mlx.py`. The helper invokes that owner
