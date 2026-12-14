@@ -1241,6 +1241,7 @@ function auditPage({ viewportName, requestedWidth, isMobile, forbidPatterns, req
   }
 
   auditSameRowFields();
+  if (meta.width >= 1024 && !isMobile) auditToolbarGeometry();
 
   issues.push(...auditImageOverlays({ viewportName, mediaSelector }));
 
@@ -1380,6 +1381,280 @@ function auditPage({ viewportName, requestedWidth, isMobile, forbidPatterns, req
 
   function hasSemanticPart(el, parts) {
     return semanticParts(el).some((part) => parts.has(part));
+  }
+
+  function auditToolbarGeometry() {
+    const toolbarRoles = "[role='toolbar'], [role='menubar']";
+    const toolbarSelector = `header, nav, ${toolbarRoles}`;
+    const formSelector = "form, [role='form']";
+    const toggleSelector = "[aria-pressed], [role='switch'], [role='checkbox'], [role='radio']";
+    const controlSelector = [
+      "button", "select", "input:not([type='hidden'], [type='checkbox'], [type='radio'], [type='range'])",
+      "[role='button']", "[role='combobox']", "[role='tablist']", "[role^='menuitem']",
+      "[role='switch']", "[role='checkbox']", "[role='radio']", "a[aria-pressed]",
+    ].join(",");
+    const iconLinkSelector = "a[href]:has(img, svg, picture)";
+    const outOfFlow = new Set(["absolute", "fixed"]);
+    const cardParts = new Set(["card"]);
+    const chipParts = new Set(["chip", "chips", "tag", "tags"]);
+    const pillParts = new Set([...chipParts, "pill", "pills"]);
+    const bars = new Map();
+    const metrics = new Map();
+    const compared = new Map();
+
+    for (const control of document.querySelectorAll(`${controlSelector}, ${iconLinkSelector}`)) {
+      if (!isVisible(control) || control.parentElement.closest(controlSelector)) continue;
+      const rect = control.getBoundingClientRect();
+      if (!rectSurvivesClips(rect, collectNonScrollableAncestorClips(control.parentElement))) continue;
+      const link = control.closest("a");
+      if (link && isBrandLink(link)) continue;
+      if (!control.matches(controlSelector) && (rect.height > 44 || visibleRenderedText(control))) continue;
+      if (rect.height <= 24 && control.matches("button, [role='button'], [role^='menuitem']")
+          && !/[\p{L}\p{N}]/u.test(visibleRenderedText(control))) continue;
+
+      const ancestors = [];
+      let excluded = false;
+      let explicitToolbar = false;
+      for (let item = control, bar = item.parentElement; bar; item = bar, bar = bar.parentElement) {
+        if (item.matches(formSelector)) {
+          excluded = !explicitToolbar;
+          break;
+        }
+        if (item.matches("article, [role='dialog'], [role='menu']")
+            || (item !== control && hasSemanticPart(item, cardParts))) {
+          excluded = true;
+          break;
+        }
+        if (outOfFlow.has(getComputedStyle(item).position)) break;
+        ancestors.push({ bar, item });
+        explicitToolbar ||= bar.matches("[role='toolbar']");
+      }
+      if (excluded) continue;
+
+      metrics.set(control, rect);
+      const insideToolbar = ancestors.some(({ bar }) => bar.matches(toolbarSelector));
+      for (const [index, { bar, item }] of ancestors.entries()) {
+        const style = getComputedStyle(bar);
+        const bounds = bar.getBoundingClientRect();
+        const semantic = bar.matches(toolbarSelector);
+        const horizontalFlex = style.display.endsWith("flex") && style.flexDirection.startsWith("row");
+        const grid = style.display.endsWith("grid");
+        const block = ["block", "flow-root", "inline-block"].includes(style.display);
+        const eligibleRow = bounds.height < 180 && bounds.width > bounds.height
+          && (insideToolbar || (bounds.top >= 0 && bounds.top < 180));
+        const projection = (horizontalFlex || grid) && eligibleRow;
+        const wrappingGrid = grid && eligibleRow && bar.matches(toolbarRoles)
+          && !bar.closest("aside, [role='complementary'], [aria-orientation='vertical']");
+        if (bar.matches(formSelector) && !bar.matches("[role='toolbar']")) continue;
+        if (!semantic && !projection) continue;
+        if (bar.matches("[role='tablist']") || !isVisible(bar)) continue;
+        if (!bars.has(bar)) {
+          bars.set(bar, { horizontalFlex, grid, block, wrappingGrid, style, semantic, controls: [], depth: ancestors.length - index });
+        }
+        bars.get(bar).controls.push({ control, item });
+      }
+    }
+
+    // Inspect descendants before their parent bar so a finding names the closest group.
+    const orderedBars = [...bars].sort(([, a], [, b]) => b.depth - a.depth);
+    const chipClouds = new Set();
+    for (const [bar, { controls: candidates, style, horizontalFlex, wrappingGrid, semantic }] of orderedBars) {
+      const controls = candidates.filter(({ control }) => !chipClouds.has(control));
+      if (controls.length < 2 || (!semantic && !horizontalFlex)) continue;
+      const items = [...new Set(controls.map(({ item }) => item))];
+      if (!semantic && items.length < 2) continue;
+      const canWrap = wrappingGrid || (horizontalFlex && style.flexWrap !== "nowrap");
+      const bands = canWrap ? countVerticalBands(items) : 1;
+      const wraps = bands >= 2;
+      const chipCloud = wraps && isChipCloud(bar, controls, items);
+      const fit = wraps && findSingleRowFit(bar, chipCloud);
+      if (chipCloud && !fit) {
+        for (const { control } of controls) chipClouds.add(control);
+        continue;
+      }
+      if (fit) {
+        issues.push({
+          viewport: viewportName,
+          selector: describe(bar),
+          type: "wrapped-toolbar-row",
+          severity: "error",
+          detail: `Toolbar controls occupy multiple rows and need ${Math.round(fit.required)}px of ${Math.round(fit.available)}px available in ${describe(fit.bar)}.`,
+        });
+      }
+
+      let mismatch;
+      for (const [index, { control, item }] of controls.entries()) {
+        const first = metrics.get(control);
+        if (!compared.has(control)) compared.set(control, new Set());
+        for (const { control: other, item: otherItem } of controls.slice(index + 1)) {
+          if (compared.get(control).has(other)) continue;
+          const second = metrics.get(other);
+          const delta = Math.abs(first.height - second.height);
+          if (delta < 4) continue;
+          const verticallyOverlaps = Math.min(first.bottom, second.bottom) - Math.max(first.top, second.top);
+          const sameRow = verticallyOverlaps >= Math.min(first.height, second.height) / 2
+            && (first.right <= second.left || second.right <= first.left);
+          // Report parity for the intended row as well when the split is avoidable.
+          if (!sameRow && !(fit && item !== otherItem && separateBands(first, second))) continue;
+          compared.get(control).add(other);
+          if (!mismatch || delta > mismatch.delta) mismatch = { control, other, first, second, delta };
+        }
+      }
+      if (mismatch) {
+        const { control, other, first, second, delta } = mismatch;
+        issues.push({
+          viewport: viewportName,
+          selector: describe(bar),
+          type: "toolbar-control-height-mismatch",
+          severity: delta >= 6 ? "error" : "warning",
+          detail: `${describe(control)} (${+first.height.toFixed(2)}px) and ${describe(other)} (${+second.height.toFixed(2)}px) differ in height by ${+delta.toFixed(2)}px.`,
+        });
+      }
+    }
+
+    function isBrandLink(link) {
+      const graphics = [...link.querySelectorAll("img, svg, picture")];
+      const labels = [link.getAttribute("class"), link.id, link.getAttribute("aria-label"),
+        ...graphics.map((graphic) => graphic.getAttribute("alt"))];
+      const hasBrandToken = labels.some((label) => {
+        const tokens = label?.split(/[^a-zA-Z0-9]+|(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])/);
+        return tokens?.some((token) => /^(?:brand|logo|wordmark)$/i.test(token));
+      });
+      if (hasBrandToken) return true;
+      if (!graphics.length || visibleRenderedText(link)) return false;
+      const tallGraphics = graphics.filter((graphic) =>
+        isVisible(graphic) && graphic.getBoundingClientRect().height > 44);
+      if (tallGraphics.some((graphic) => graphic.matches("img"))) return true;
+      return !link.matches("[role='button']") && (link.getAttribute("href") === "/" || tallGraphics.length > 0);
+    }
+
+    function isChipCloud(bar, controls, items) {
+      const label = bar.getAttribute("aria-label") || "";
+      if (hasSemanticPart(bar, chipParts) || /\b(?:chips?|tags?)\b/i.test(label)) return true;
+      if (items.length < 3 || items.length !== controls.length) return false;
+      if (!controls.every(({ control }) => control.matches(toggleSelector) || hasSemanticPart(control, pillParts))) {
+        return false;
+      }
+      const heights = controls.map(({ control }) => metrics.get(control).height);
+      const tallest = Math.max(...heights);
+      return tallest <= 44 && tallest - Math.min(...heights) <= 6;
+    }
+
+    function separateBands(first, second) {
+      return Math.abs(first.top - second.top) > 8
+        && (first.bottom <= second.top || second.bottom <= first.top);
+    }
+
+    function countVerticalBands(items) {
+      const rects = items.map((item) => item.getBoundingClientRect()).sort((a, b) => a.top - b.top);
+      let rowCount = 0;
+      let band;
+      for (const rect of rects) {
+        if (!band || separateBands(band, rect)) {
+          rowCount += 1;
+          band = { top: rect.top, bottom: rect.bottom };
+        } else {
+          band.bottom = Math.max(band.bottom, rect.bottom);
+        }
+      }
+      return rowCount;
+    }
+
+    function pixels(value) {
+      return Number.parseFloat(value) || 0;
+    }
+
+    function horizontalInsets(style) {
+      return pixels(style.paddingLeft) + pixels(style.paddingRight)
+        + pixels(style.borderLeftWidth) + pixels(style.borderRightWidth);
+    }
+
+    function naturalWidth(item, style, grid) {
+      const borderWidth = pixels(style.borderLeftWidth) + pixels(style.borderRightWidth);
+      const basis = style.flexBasis.endsWith("px") ? pixels(style.flexBasis) : 0;
+      const insets = horizontalInsets(style);
+      const sizingInsets = style.boxSizing === "border-box" ? 0 : insets;
+      const basisWidth = basis + sizingInsets;
+      if (grid || pixels(style.flexGrow) > 0) {
+        const authoredWidth = item.computedStyleMap().get("width");
+        const minWidth = item.computedStyleMap().get("min-width");
+        if ((authoredWidth?.toString() === "auto" || authoredWidth?.unit === "px")
+            && (minWidth?.toString() === "auto" || minWidth?.unit === "px")) {
+          // Exclude grid or flex slack around a single-line title or empty spacer.
+          const textWidth = singleLineTextWidth(item);
+          if (textWidth !== null) {
+            return Math.max(basisWidth, pixels(authoredWidth.toString()) + sizingInsets,
+              pixels(minWidth.toString()) + sizingInsets, textWidth + insets);
+          }
+        }
+      }
+      return Math.max(item.getBoundingClientRect().width, item.scrollWidth + borderWidth, basisWidth);
+    }
+
+    function singleLineTextWidth(item) {
+      const inlineText = "a, abbr, b, bdi, code, em, i, mark, small, span, strong, sub, sup, time, u";
+      if (item.matches(controlSelector) || item.matches("img, svg, canvas, video, iframe, object, embed")) return null;
+      const descendants = [...item.querySelectorAll("*")];
+      if (descendants.some((el) => !el.matches(inlineText) || getComputedStyle(el).display !== "inline")) return null;
+      const hasGeneratedContent = [item, ...descendants].some((el) =>
+        ["::before", "::after"].some((pseudo) => getComputedStyle(el, pseudo).content !== "none"));
+      if (hasGeneratedContent) return null;
+      const range = document.createRange();
+      range.selectNodeContents(item);
+      const rects = [...range.getClientRects()].filter((rect) => rect.width > 0 && rect.height > 0);
+      if (!rects.length) return 0;
+      const latestTop = Math.max(...rects.map((rect) => rect.top));
+      const earliestBottom = Math.min(...rects.map((rect) => rect.bottom));
+      return latestTop < earliestBottom ? range.getBoundingClientRect().width : null;
+    }
+
+    function findSingleRowFit(row, limitToRow) {
+      let previousBar;
+      let previousRequired;
+      for (let bar = row; bars.has(bar); bar = bar.parentElement) {
+        const { style, horizontalFlex, grid, block } = bars.get(bar);
+        if (!horizontalFlex && !grid && !block) break;
+        const insets = horizontalInsets(style);
+        const available = bar.getBoundingClientRect().width - insets;
+        const projectedRect = previousBar?.getBoundingClientRect();
+        const widths = [...bar.children].flatMap((item) => {
+          const itemStyle = getComputedStyle(item);
+          if (itemStyle.display === "none" || outOfFlow.has(itemStyle.position)) return [];
+          // Grid and block containers can have separate sibling rows.
+          if (!horizontalFlex && item !== previousBar && projectedRect) {
+            const rect = item.getBoundingClientRect();
+            if (rect.bottom <= projectedRect.top || projectedRect.bottom <= rect.top) return [];
+          }
+          const margins = ["margin-left", "margin-right"].reduce((sum, property) =>
+            sum + (item.computedStyleMap().get(property)?.toString() === "auto" ? 0 : pixels(itemStyle.getPropertyValue(property))), 0);
+          const width = item === previousBar ? previousRequired : naturalWidth(item, itemStyle, grid);
+          return [width + margins];
+        });
+        for (const pseudo of ["::before", "::after"]) {
+          const generated = getComputedStyle(bar, pseudo);
+          if (["none", "normal"].includes(generated.content) || generated.display === "none"
+              || outOfFlow.has(generated.position)) continue;
+          const insets = generated.boxSizing === "border-box" ? 0 : horizontalInsets(generated);
+          widths.push(pixels(generated.width) + insets + pixels(generated.marginLeft) + pixels(generated.marginRight));
+        }
+        // Flex also creates an anonymous item for non-whitespace text.
+        for (const node of bar.childNodes) {
+          if (node.nodeType !== Node.TEXT_NODE || !node.textContent.trim()) continue;
+          const range = document.createRange();
+          range.selectNode(node);
+          widths.push(range.getBoundingClientRect().width);
+        }
+        const gap = horizontalFlex || grid
+          ? pixels(style.columnGap) * (style.columnGap.endsWith("%") ? available / 100 : 1)
+          : 0;
+        const required = widths.reduce((sum, width) => sum + width, 0) + Math.max(0, widths.length - 1) * gap;
+        if (required <= available - 16) return { bar, required, available };
+        if (limitToRow || (bar !== row && bar.matches("header"))) break;
+        previousBar = bar;
+        previousRequired = required + insets;
+      }
+      return null;
+    }
   }
 
   function auditSameRowFields() {

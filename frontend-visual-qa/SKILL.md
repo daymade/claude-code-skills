@@ -341,6 +341,8 @@ and exercise intermediate disclosure, reversal and the affected return paths.
 Load [references/history-derived-checklist.md](references/history-derived-checklist.md)
 for the core visual/responsive defect catalog and standards-backed checks,
 including complete multiline request, log and audit-table rows.
+For desktop toolbars, apply its [toolbar geometry and 1:1 crop gate](references/history-derived-checklist.md#toolbar-geometry-high-cardinality-branch--11-header-crop-gate)
+to each populated conditional branch.
 For composition or density audits, including AI-generated UI or copy complaints,
 execute its **Information necessity before layout** check and select the matched
 **Established methods** before fixing line breaks. Before declaring rendered UI ready for
