@@ -57,7 +57,8 @@ def run_bounded(command, deadline, counters):
     if remaining <= 0:
         raise ValueError('observation deadline expired')
     counters['commands'] += 1
-    result = subprocess.run(command, capture_output=True, text=True, timeout=remaining)
+    result = subprocess.run(command, capture_output=True, encoding='utf-8',
+                            errors='replace', timeout=remaining)
     if result.returncode:
         raise ValueError(f'{Path(command[0]).name} observation failed (exit {result.returncode})')
     if len(result.stdout.encode()) > MAX_PROCESS_BYTES:
@@ -799,7 +800,8 @@ def launch_target():
 
 
 def system_run(command, check=True):
-    result = subprocess.run(command, capture_output=True, text=True, timeout=30)
+    result = subprocess.run(command, capture_output=True, encoding='utf-8',
+                            errors='replace', timeout=30)
     if check and result.returncode:
         raise ValueError(f'{Path(command[0]).name} failed: {result.stderr.strip()}')
     return result
