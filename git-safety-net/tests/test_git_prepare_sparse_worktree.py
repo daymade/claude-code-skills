@@ -196,6 +196,71 @@ class SparseWorktreeTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("verify", result.stdout)
 
+    def test_auto_materializes_root_control_and_policy_dotfiles_read_only(self):
+        # Small regular root dotfiles must materialize automatically; dot-dirs, symlinks,
+        # LFS pointers, and oversized dotfiles must stay excluded.
+        (self.repo / ".gitattributes").write_text("*.bin filter=lfs diff=lfs merge=lfs -text\n")
+        (self.repo / ".lfsconfig").write_text("[lfs]\n\turl = https://example.invalid/lfs\n")
+        (self.repo / ".gitignore").write_text("ignored.tmp\n")
+        (self.repo / ".repo-policy-paths").write_text("^owned/\n")
+        (self.repo / ".github/workflows").mkdir(parents=True)
+        (self.repo / ".github/workflows/ci.yml").write_text("name: ci\n")
+        (self.repo / ".symlink-dotfile").symlink_to("outside.txt")
+        (self.repo / ".lfs-pointer-dotfile").write_text(
+            "version https://git-lfs.github.com/spec/v1\n"
+            "oid sha256:" + ("0" * 64) + "\n"
+            "size 123\n"
+        )
+        (self.repo / ".oversized-dotfile").write_bytes(b"x" * 300000)
+        self.git(
+            self.repo, "add", "--",
+            ".gitattributes", ".lfsconfig", ".gitignore", ".repo-policy-paths",
+            ".github/workflows/ci.yml", ".symlink-dotfile",
+            ".lfs-pointer-dotfile", ".oversized-dotfile",
+        )
+        self.git(self.repo, "commit", "-qm", "add root dotfiles and boundary fixtures")
+        self.base = self.git(self.repo, "rev-parse", "HEAD").decode().strip()
+
+        result = self.initialize("owned")
+        self.assertEqual(
+            result["root_dotfiles"],
+            [".gitattributes", ".gitignore", ".lfsconfig", ".repo-policy-paths"],
+        )
+        for name in (".gitattributes", ".gitignore", ".lfsconfig", ".repo-policy-paths"):
+            self.assertTrue((self.target / name).is_file(), f"missing {name}")
+        for excluded in (".github", ".symlink-dotfile", ".lfs-pointer-dotfile", ".oversized-dotfile"):
+            self.assertFalse((self.target / excluded).exists(), f"should not materialize {excluded}")
+            self.assertFalse((self.target / excluded).is_symlink(), f"should not materialize {excluded}")
+
+        # .gitattributes must be active for LFS filter attribute lookup
+        attr = self.git(self.target, "check-attr", "filter", "owned/sample.bin").decode()
+        self.assertIn("filter: lfs", attr)
+
+        # .gitignore must be active so ignored scratch files do not trip untracked scope checks
+        (self.target / "ignored.tmp").write_text("temp\n")
+        self.assertEqual(self.check("owned")["untracked_count"], 0)
+
+        # Materializing root dotfiles does NOT grant edit authorization
+        (self.target / ".gitattributes").write_text("# unauthorized edit\n")
+        refused = self.check("owned", expected=1)
+        self.assertIn(".gitattributes", refused["reason"])
+
+    def test_explicit_root_dotfile_in_path_is_deduplicated(self):
+        (self.repo / ".gitattributes").write_text("*.bin filter=lfs\n")
+        self.git(self.repo, "add", "--", ".gitattributes")
+        self.git(self.repo, "commit", "-qm", "add .gitattributes")
+        self.base = self.git(self.repo, "rev-parse", "HEAD").decode().strip()
+
+        result = self.helper(
+            "init", "--repo", self.repo, "--base", self.base,
+            "--worktree", self.target, "--branch", "task/test",
+            "--path", ".gitattributes", "--path", "owned",
+        )
+        self.assertEqual(result["selected_paths"], [".gitattributes", "owned"])
+        self.assertEqual(result["root_dotfiles"], [".gitattributes"])
+        self.assertTrue((self.target / ".gitattributes").is_file())
+        self.check()
+
 
 if __name__ == "__main__":
     unittest.main()
