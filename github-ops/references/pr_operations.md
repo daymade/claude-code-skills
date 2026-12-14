@@ -763,6 +763,20 @@ gh api 'repos/{owner}/{repo}/branches?per_page=100' --paginate \
 Refresh `origin/main` before any local content comparison. Keep the GitHub branch list and local
 remote-tracking refs separate: the first is server authority; the second is a cache.
 
+For stacked PRs, record both repository/ref pairs and their full SHAs. A PR
+depends on another when its base names the other's head in the same repository.
+Compare each head with its own frozen base using the three-dot diff. This isolates
+the child's contribution from work inherited from the parent. Account for
+branches without PRs separately.
+
+If one replacement PR lands the stack, verify each contribution on the
+maintained branch before closing anything. Process superseded children before
+their parents, regardless of PR number. Before retiring any head, recheck open
+PRs that use it as a base, including PRs outside the cleanup set. Keep the base
+if a dependent remains. Stop on a changed head, unexpected retarget or unresolved
+dependency and rebuild the affected comparisons. Read back each closure and
+distinguish it from a merge.
+
 #### 2. Verify what landed after squash/rebase
 
 Squash merge creates a new commit on the base branch, so head-SHA equality is the wrong test. When

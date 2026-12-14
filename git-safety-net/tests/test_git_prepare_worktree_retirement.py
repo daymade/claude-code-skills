@@ -147,6 +147,59 @@ class WorktreeRetirementTests(unittest.TestCase):
         self.assertEqual(self.git("-C", str(self.out / "root/recovery.git"), "show", unique + ":unique.txt"),
                          b"unique old work, not the rebased patch\n")
 
+    def install_git_fixture(self, body: str) -> None:
+        real = shutil.which("git", path=self.env["PATH"])
+        self.assertIsNotNone(real)
+        directory = self.root / "fixture tools"
+        directory.mkdir()
+        wrapper = directory / "git"
+        wrapper.write_text(f'#!/bin/sh\nreal={shlex.quote(real)}\n{body}\nexec "$real" "$@"\n')
+        wrapper.chmod(0o700)
+        self.env["PATH"] = str(directory) + os.pathsep + self.env["PATH"]
+
+    def test_recovery_pack_does_not_require_a_cross_device_rename(self) -> None:
+        old, _ = self.rebased_pair()
+        # Reproduce the cross-volume restriction even on a single-volume CI runner.
+        self.install_git_fixture('''
+case " $* " in
+    *" pack-objects "*)
+        case " $* " in
+            *" --stdout "*) ;;
+            *) echo "Cross-device link" >&2; exit 128 ;;
+        esac ;;
+esac''')
+        state = self.prepare()
+        self.assertEqual(state["snapshot"]["root_carrier"], "pack")
+        self.assertEqual(self.run_tool("verify-current").returncode, 0)
+        self.primary.rename(self.root / "source offline")
+        self.assertEqual(self.run_tool("verify-recovery").returncode, 0)
+        recovered = self.out / "root/recovery.git"
+        self.assertEqual(self.git("-C", str(recovered), "show", old + ":feature.txt"),
+                         b"work from rebased commit\n")
+
+    def test_neither_half_of_a_failed_transfer_completes_a_stage(self) -> None:
+        self.rebased_pair()
+        # A complete, valid pack can still be followed by a nonzero process exit.
+        self.install_git_fixture('''
+case " $* " in
+    *" $FAIL_AFTER "*)
+        "$real" "$@" || exit $?
+        exit 71 ;;
+esac''')
+        for command in ("pack-objects", "index-pack"):
+            with self.subTest(command=command):
+                self.out = self.root / ("failed " + command)
+                self.env["FAIL_AFTER"] = command
+                result = self.run_tool("prepare")
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertIn(command, result.stderr)
+                self.assertFalse((self.out / "root").exists())
+                self.assertEqual(json.loads((self.out / "state.json").read_text())["completed"], [])
+                self.assertEqual(self.run_tool("verify-recovery").returncode, 1)
+                del self.env["FAIL_AFTER"]
+                self.assertEqual(self.run_tool("prepare", "--resume").returncode, 0)
+                self.assertEqual(self.run_tool("verify-current").returncode, 0)
+
     def test_missing_empty_wrong_and_duplicate_withdrawals_refuse_without_output(self) -> None:
         old, retained = self.rebased_pair()
         wrong = self.git("-C", str(self.target), "rev-parse", retained + "^").decode().strip()

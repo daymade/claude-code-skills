@@ -248,6 +248,37 @@ added, missing, or changed entry aborts, and the removal command must come next.
 surviving copy afterward. The complete gate lives in
 [merge_verification.md](merge_verification.md) § Worktree retirement.
 
+### Preserve an interrupted merge
+
+A conflict list can shrink while the most valuable edits are still uncommitted.
+If a checkout has a live `MERGE_HEAD`, leave the merge in place until you know
+who owns it and can reproduce its contents outside that checkout.
+
+1. Work from the named checkout. Resolve its private admin directory with
+   `git rev-parse --absolute-git-dir`. Record the exact HEAD, every merge parent,
+   the merge metadata and, when present, the `AUTO_MERGE` tree. The latter is
+   the merge engine's initial result and can include conflict markers. It is
+   useful for locating manual edits, but a missing tree proves nothing about them.
+2. With the writer quiescent and preservation authorized, capture the index
+   and any backing shared index. Use `git --no-optional-locks ls-files --stage -z`
+   to identify the staged versions, including stage 0 for already resolved
+   paths and every available conflict stage. Preserve the referenced objects
+   independently of the index file. They may be unreachable from either parent.
+3. Inventory the actual files as well. Include staged **and** unstaged paths,
+   deletions, file modes, link targets, and any unique untracked or ignored
+   work under the [worktree procedure](merge_verification.md#worktree-retirement--prove-the-checkout-is-disposable-before-removal).
+   For example, a file can contain a staged resolution and a later fix that
+   appears in neither the index nor the list of unmerged paths.
+4. Restore in isolation. Check the original index stages against the saved
+   objects and the working contents against the original files separately.
+   Resolve outstanding choices only within scope. Compare the resulting tree
+   with the intended integration and exercise the affected consumer, including
+   code moved to a new module. Recheck the source for intervening writes.
+
+If the source changed, a version cannot be recovered, or a normal merge abort
+refuses, retain the checkout and resolve the discrepancy with the owner. A
+successful replay alone grants no authority to abort, reset or remove it.
+
 ### Accidental `core.bare = true` after a linked-worktree Git hook
 
 - **Symptom:** Normal working-tree commands in the primary checkout suddenly fail with
