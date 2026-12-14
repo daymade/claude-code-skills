@@ -181,14 +181,6 @@ Check:
 - whether dense calendars, timelines, event blocks, labels, tags, or annotation
   lanes overlap one another, obscure adjacent targets, or become inoperable with
   representative worst-case data;
-- whether dense workbench, calendar, or table headers that claim a compact top
-  bar actually stay within their declared row count and vertical chrome budget
-  at desktop viewports (`1440×900`): measure both the distinct rendered
-  `getBoundingClientRect().top` line count across direct toolbar controls and
-  the total header-to-primary-canvas height, because `scrollWidth <=
-  clientWidth` stays green while `flex-wrap` silently expands a claimed compact
-  toolbar into multiple wrapped lines consuming a large fraction of the
-  viewport;
 - whether whitespace is intentional and symmetric rather than a broken grid.
 
 Measure local alignment after the screenshot shows a real mismatch. Compare
@@ -199,6 +191,20 @@ on the same visual row.
 Cards are not inherently wrong. Flag card piles when they replace information
 architecture, not when they represent genuine repeated items, specimens, or
 modal surfaces.
+
+## Toolbar Geometry, High-Cardinality Branch & 1:1 Header Crop Gate
+
+1. Open every conditional toolbar branch with representative high-cardinality
+   data. Include secondary tenants or roles that reveal additional dropdowns
+   or actions.
+2. Run `visual_layout_audit.mjs` at the supported desktop sizes, including
+   `1440×900` when in scope. Resolve `wrapped-toolbar-row` when a single row
+   has room for all its items, and check sibling control height parity with
+   `toolbar-control-height-mismatch`. Check the declared row count and measure
+   the total height from the header top to the primary canvas against the
+   vertical chrome budget.
+3. Inspect a tight header and toolbar crop at 1:1 for every distinct
+   live-populated branch before approval. Use full-page thumbnails for context.
 
 ## Information necessity before layout
 
