@@ -1384,7 +1384,8 @@ function auditPage({ viewportName, requestedWidth, isMobile, forbidPatterns, req
   }
 
   function auditToolbarGeometry() {
-    const toolbarSelector = "header, [role='toolbar'], [role='menubar']";
+    const toolbarRoles = "[role='toolbar'], [role='menubar']";
+    const toolbarSelector = `header, nav, ${toolbarRoles}`;
     const formSelector = "form, [role='form']";
     const toggleSelector = "[aria-pressed], [role='switch'], [role='checkbox'], [role='radio']";
     const controlSelector = [
@@ -1392,6 +1393,7 @@ function auditPage({ viewportName, requestedWidth, isMobile, forbidPatterns, req
       "[role='button']", "[role='combobox']", "[role='tablist']", "[role^='menuitem']",
       "[role='switch']", "[role='checkbox']", "[role='radio']", "a[aria-pressed]",
     ].join(",");
+    const iconLinkSelector = "a[href]:has(img, svg, picture)";
     const outOfFlow = new Set(["absolute", "fixed"]);
     const cardParts = new Set(["card"]);
     const chipParts = new Set(["chip", "chips", "tag", "tags"]);
@@ -1400,13 +1402,13 @@ function auditPage({ viewportName, requestedWidth, isMobile, forbidPatterns, req
     const metrics = new Map();
     const compared = new Map();
 
-    for (const control of document.querySelectorAll(controlSelector)) {
+    for (const control of document.querySelectorAll(`${controlSelector}, ${iconLinkSelector}`)) {
       if (!isVisible(control) || control.parentElement.closest(controlSelector)) continue;
-      const link = control.closest("a");
-      if (link && (/brand|logo/i.test(link.getAttribute("class") || "")
-          || (link.querySelector("img, svg, picture") && !visibleRenderedText(link)))) continue;
       const rect = control.getBoundingClientRect();
       if (!rectSurvivesClips(rect, collectNonScrollableAncestorClips(control.parentElement))) continue;
+      const link = control.closest("a");
+      if (link && isBrandLink(link)) continue;
+      if (!control.matches(controlSelector) && (rect.height > 44 || visibleRenderedText(control))) continue;
       if (rect.height <= 24 && control.matches("button, [role='button'], [role^='menuitem']")
           && !/[\p{L}\p{N}]/u.test(visibleRenderedText(control))) continue;
 
@@ -1440,12 +1442,14 @@ function auditPage({ viewportName, requestedWidth, isMobile, forbidPatterns, req
         const block = ["block", "flow-root", "inline-block"].includes(style.display);
         const eligibleRow = bounds.height < 180 && bounds.width > bounds.height
           && (insideToolbar || (bounds.top >= 0 && bounds.top < 180));
-        const projection = (horizontalFlex || grid || (block && bar.matches("nav"))) && eligibleRow;
+        const projection = (horizontalFlex || grid) && eligibleRow;
+        const wrappingGrid = grid && eligibleRow && bar.matches(toolbarRoles)
+          && !bar.closest("aside, [role='complementary'], [aria-orientation='vertical']");
         if (bar.matches(formSelector) && !bar.matches("[role='toolbar']")) continue;
         if (!semantic && !projection) continue;
         if (bar.matches("[role='tablist']") || !isVisible(bar)) continue;
         if (!bars.has(bar)) {
-          bars.set(bar, { horizontalFlex, grid, block, style, semantic, controls: [], depth: ancestors.length - index });
+          bars.set(bar, { horizontalFlex, grid, block, wrappingGrid, style, semantic, controls: [], depth: ancestors.length - index });
         }
         bars.get(bar).controls.push({ control, item });
       }
@@ -1454,12 +1458,13 @@ function auditPage({ viewportName, requestedWidth, isMobile, forbidPatterns, req
     // Inspect descendants before their parent bar so a finding names the closest group.
     const orderedBars = [...bars].sort(([, a], [, b]) => b.depth - a.depth);
     const chipClouds = new Set();
-    for (const [bar, { controls: candidates, style, horizontalFlex, semantic }] of orderedBars) {
+    for (const [bar, { controls: candidates, style, horizontalFlex, wrappingGrid, semantic }] of orderedBars) {
       const controls = candidates.filter(({ control }) => !chipClouds.has(control));
       if (controls.length < 2 || (!semantic && !horizontalFlex)) continue;
       const items = [...new Set(controls.map(({ item }) => item))];
       if (!semantic && items.length < 2) continue;
-      const bands = horizontalFlex && style.flexWrap !== "nowrap" ? countVerticalBands(items) : 1;
+      const canWrap = wrappingGrid || (horizontalFlex && style.flexWrap !== "nowrap");
+      const bands = canWrap ? countVerticalBands(items) : 1;
       const wraps = bands >= 2;
       const chipCloud = wraps && isChipCloud(bar, controls, items);
       const fit = wraps && findSingleRowFit(bar, chipCloud);
@@ -1505,6 +1510,17 @@ function auditPage({ viewportName, requestedWidth, isMobile, forbidPatterns, req
           detail: `${describe(control)} (${+first.height.toFixed(2)}px) and ${describe(other)} (${+second.height.toFixed(2)}px) differ in height by ${+delta.toFixed(2)}px.`,
         });
       }
+    }
+
+    function isBrandLink(link) {
+      if (link.matches("[role='button']")) return false;
+      const graphics = [...link.querySelectorAll("img, svg, picture")];
+      const labels = [link.getAttribute("class"), link.id, link.getAttribute("aria-label"),
+        ...graphics.map((graphic) => graphic.getAttribute("alt"))];
+      if (labels.some((label) => /brand|logo|wordmark/i.test(label || ""))) return true;
+      if (!graphics.length || visibleRenderedText(link)) return false;
+      return link.getAttribute("href") === "/" || graphics.some((graphic) =>
+        isVisible(graphic) && graphic.getBoundingClientRect().height > 44);
     }
 
     function isChipCloud(bar, controls, items) {

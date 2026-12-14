@@ -121,6 +121,38 @@ const toolbarCases = [
     expected: [["toolbar-control-height-mismatch", "error", "div#tools"]],
   },
   {
+    name: "standalone block navigation checks direct and grouped action heights",
+    markup: `<nav id="actions" style="width:300px"><select style="height:40px" aria-label="Category"><option>Category</option></select> <button>Export</button></nav>
+      <nav id="grouped" style="width:300px"><div><select style="height:40px" aria-label="Category"><option>Category</option></select> <button>Export</button></div></nav>`,
+    css: `nav select,nav button{vertical-align:middle}`,
+    expected: [
+      ["toolbar-control-height-mismatch", "error", "nav#actions"],
+      ["toolbar-control-height-mismatch", "error", "nav#grouped"],
+    ],
+  },
+  {
+    name: "direct grid and inline-grid toolbar controls fit on one row",
+    markup: `<div role="toolbar" id="grid-tools" class="direct-grid"><select aria-label="Category"><option>Category</option></select><button>Export</button></div>
+      <div role="toolbar" id="inline-tools" class="direct-grid" style="display:inline-grid"><select aria-label="Category"><option>Category</option></select><button>Export</button></div>`,
+    css: `.direct-grid{display:grid;width:300px;gap:8px}.direct-grid select{width:136px}.direct-grid button{width:112px}`,
+    expected: [
+      ["wrapped-toolbar-row", "error", "div#grid-tools"],
+      ["wrapped-toolbar-row", "error", "div#inline-tools"],
+    ],
+  },
+  {
+    name: "sidebar grids, vertical toolbars, and filter clouds can use multiple rows",
+    markup: `<aside><div role="toolbar" class="direct-grid"><select aria-label="Category"><option>Category</option></select><button>Export</button></div></aside>
+      <div role="toolbar" aria-orientation="vertical" class="direct-grid"><select aria-label="Category"><option>Category</option></select><button>Export</button></div>
+      <header class="bar"><div role="toolbar" aria-label="Filters" class="toggle-grid">
+        <button aria-pressed="false">Open</button><button aria-pressed="false">Closed</button>
+        <button aria-pressed="false">Assigned</button><button aria-pressed="false">Unassigned</button>
+      </div></header>`,
+    css: `.direct-grid{display:grid;width:300px;gap:8px}.direct-grid select{width:136px}.direct-grid button{width:112px}
+      .toggle-grid{display:grid;width:244px;grid-template-columns:repeat(2,118px);gap:8px}`,
+    expected: [],
+  },
+  {
     name: "block navigation and grid toolbar leave room in the enclosing header",
     markup: `<header class="bar"><strong class="fill">Records</strong><nav style="width:170px">
       <div role="toolbar" style="display:grid;grid-template-columns:1fr">
@@ -166,11 +198,28 @@ const toolbarCases = [
   {
     name: "linked brand artwork stays out of action-height parity",
     markup: `<header class="bar">
-      <a href="#records" role="button" class="brand" aria-label="Record directory"><img alt="" width="72" height="72" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"></a>
-      <a href="#records" role="button" aria-label="Directory"><img alt="" width="72" height="72" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"></a>
-      <button>Export</button></header>`,
-    css: `header a,header img{display:block}`,
+      <a href="#records" class="brand" aria-label="Record directory"><img alt="" width="72" height="72" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"></a>
+      <a href="/" aria-label="Directory"><img alt="" width="72" height="72" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"></a>
+      <button>Export</button></header>
+      <header class="bar">
+        <a href="#records" id="directory-wordmark" aria-label="Record directory"><svg width="32" height="32" aria-hidden="true"><circle cx="16" cy="16" r="8"/></svg></a>
+        <a href="#records"><img alt="Directory logo" width="32" height="32" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"></a>
+        <button style="height:40px">Export</button>
+      </header>`,
+    css: `header a,header img,header svg{display:block}`,
     expected: [],
+  },
+  {
+    name: "SVG-only action links participate in toolbar height parity",
+    markup: `<header id="button-link" class="bar"><select style="height:40px" aria-label="Category"><option>Category</option></select>
+      <a href="#export" role="button" aria-label="Export"><svg width="32" height="32" aria-hidden="true"><path d="M8 16h16" stroke="currentColor"/></svg></a></header>
+      <header id="native-link" class="bar"><select style="height:40px" aria-label="Category"><option>Category</option></select>
+      <a href="#export" aria-label="Export"><svg width="32" height="32" aria-hidden="true"><path d="M8 16h16" stroke="currentColor"/></svg></a></header>`,
+    css: `header a,header svg{display:block}`,
+    expected: [
+      ["toolbar-control-height-mismatch", "error", "header#button-link"],
+      ["toolbar-control-height-mismatch", "error", "header#native-link"],
+    ],
   },
   {
     name: "explicit toolbar inside a form still compares its controls",
