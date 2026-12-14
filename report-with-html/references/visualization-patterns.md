@@ -108,13 +108,22 @@ Structure the workbench into three linked reader layers:
    the exact matched clause (`Escape` and a visible close button close the
    drawer and restore focus to the trigger).
 
+**Data normalization and safety contracts:**
+
+- **Normalize citations by foreign key.** Store canonical rule definitions, source windows, and verification receipts once in top-level dictionaries and reference them by stable `rule_id` inside per-step trace records rather than copying rule prose into every trace node; this prevents multi-fold payload bloat and eliminates drift between inline trace cards and the slide-over drawer.
+- **Escape every interpolated value and downgrade mismatched provenance.** HTML-escape external receipt/telemetry fields (exit codes, timings, IDs, excerpts) as well as prose before `innerHTML` rendering so malformed receipts cannot inject DOM markup. When an attached verification receipt's digest or version does not match the rendered artifact, downgrade its status badge to an explicit cross-version warning rather than painting it green.
+
 **Verification additions (headless browser + static checks):**
 
 - Assert zero dead cross-references between trace cards / ledger rows and
   embedded source files or clause anchors.
 - Exercise drawer open, scroll-to-clause highlight, `Escape` close (with focus
-  restoration), and cross-file full-text search in a headless browser before
-  delivery.
+  restoration), cross-file full-text search, and—when the workbench supports
+  human triage or feedback export—real click-through state transitions (select,
+  withdraw tombstone, re-select) plus actual Export button Blob payload
+  verification in a headless browser before delivery.
+- When a blind-review stage precedes white-box inspection, assert zero leakage
+  of rule IDs, probe receipts, or version labels into the visible Stage 1 DOM.
 - Confirm zero personal identifiers or local filesystem paths leak into the
   rendered DOM or embedded source excerpts.
 
