@@ -42,7 +42,7 @@ DEFAULT_AGENTS_ROOT = Path.home() / ".agents" / "skills"
 
 ROOT_PATTERN = re.compile(r"^- `(?P<alias>[^`]+)` = `(?P<path>[^`]+)`$")
 SKILL_PATTERN = re.compile(
-    r"^- (?P<display_name>\S+): (?P<description>.*) "
+    r"^- (?P<display_name>\S+): (?:(?P<description>.*) )?"
     r"\(file: (?P<locator>[^)]+/SKILL\.md)\)$"
 )
 NAME_PATTERN = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
@@ -417,7 +417,9 @@ def _parse_visible_skills(
                 "model-visible Skill is absent from Codex skills/list inventory: "
                 f"{path} -> {resolved_path}"
             )
-        visible_description = _normalize_text(match.group("description"))
+        # A compact row exposes the name and locator only. Keep the visible
+        # length at zero even when skills/list provides a complete description.
+        visible_description = _normalize_text(match.group("description") or "")
         source_description = meta["description"]
         if visible_description == source_description:
             description_state = "full"
@@ -699,7 +701,15 @@ def build_report(args: argparse.Namespace) -> dict[str, Any]:
         if lexical_path in lexical_visible:
             disabled_but_visible.append(str(path))
 
-    visible_display_names = {entry["display_name"] for entry in entries}
+    # An exact-path disable can leave a visible alias. The required display
+    # name and the selected source must still describe the same catalog row.
+    expected_sources = (activation or {}).get("expected_sources", {})
+    visible_targets = {
+        entry["display_name"]
+        for entry in entries
+        if entry["display_name"] not in expected_sources
+        or entry["resolved_path"] == expected_sources[entry["display_name"]]
+    }
     resolved_visible = {Path(entry["resolved_path"]) for entry in entries}
     enabled_missing_visible = [
         {
@@ -712,7 +722,7 @@ def build_report(args: argparse.Namespace) -> dict[str, Any]:
         and Path(skill["resolved_path"]) not in resolved_visible
     ]
     required_missing = sorted(
-        name for name in args.require_visible if name not in visible_display_names
+        name for name in args.require_visible if name not in visible_targets
     )
 
     active_missing_links: list[str] = []
@@ -733,7 +743,7 @@ def build_report(args: argparse.Namespace) -> dict[str, Any]:
                 active_missing_links.append(name)
                 continue
             meta = inventory_by_resolved_path.get(resolved_skill_file)
-            expected = activation.get("expected_sources", {}).get(name)
+            expected = expected_sources.get(name)
             if expected and str(resolved_skill_file) != expected:
                 active_missing_links.append(name)
                 continue
