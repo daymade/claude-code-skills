@@ -1373,6 +1373,19 @@ class AgyObserverTest(unittest.TestCase):
         self.assertIn(f'--conversation={S1}', canon[0]['restore_command'])
         self.assertIn(f'--conversation={S2}', canon[1]['restore_command'])
 
+    def test_run_bounded_and_system_run_replace_non_utf8_bytes(self):
+        script = r"import sys; sys.stdout.buffer.write(b'ok \xff\xfe tail\n')"
+        counters = {'commands': 0}
+        out = watch.run_bounded([sys.executable, '-c', script], watch.time.monotonic() + 5, counters)
+        self.assertEqual(counters['commands'], 1)
+        self.assertIn('ok ', out)
+        self.assertIn('\ufffd', out)
+        self.assertIn('tail', out)
+
+        res = watch.system_run([sys.executable, '-c', script])
+        self.assertEqual(res.returncode, 0)
+        self.assertIn('\ufffd', res.stdout)
+
 
 if __name__ == '__main__':
     unittest.main()
