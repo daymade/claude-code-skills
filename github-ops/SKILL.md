@@ -182,7 +182,11 @@ Use explicit methods with `gh api`. Adding `-f` or `-F` changes the default meth
 ### 5. Mutate once; do not retry ambiguity
 
 - Pin repository, object number, branch, run ID, username, and expected SHA where the
-  operation supports it.
+  operation supports it. **Never type a PR/issue number from memory into a mutation:**
+  read the number out of a fresh list/search read at mutation time and verify the target
+  title matches the intent (2026-12-15 incident: a `gh pr merge` with a memory-typed
+  number merged an unrelated PR while the intended revision sat one number away,
+  irreversibly, on a shared repo).
 - Do not blindly retry non-idempotent writes such as comments, invitations, workflow
   dispatches, releases, or PR/issue creation. After a timeout or 5xx, read back first to
   determine whether the first request landed.
