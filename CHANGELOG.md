@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **frontend-visual-qa** (`frontend-visual-qa` v1.22.32 → v1.23.0). Capture populated state matrices and native DPR-2 semantic crops. Gate delivery on browser physics, intact PNGs, and an isolated visual verdict.
+
 - **skill-governance** (`daymade-skill` v1.84.31 → v1.84.32). Recognize Codex catalog rows that contain just a name and a file locator. Report missing descriptions separately. Check the requested name and selected source together even when the direct entry is disabled.
 - **transcript-fixer** (`daymade-audio` v1.65.41 → v1.65.42). Remove the repeated guide opening and duplicate gain check from the advanced correction reference. Link directly to the shared service instructions in audio-router.
 - **frontend-visual-qa** (`frontend-visual-qa` v1.22.31 → v1.22.32). Detect avoidable desktop toolbar wraps and sibling control height mismatches. Check the top-chrome budget and inspect 1:1 header crops across populated conditional branches.
