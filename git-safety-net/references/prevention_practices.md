@@ -45,7 +45,8 @@ The helper checks for shared `core.worktree` before registration. If refused,
 inspect `git config --show-scope --show-origin --get-all core.worktree`.
 Preserve any intentional main-directory mapping in the main worktree's
 `config.worktree` with `extensions.worktreeConfig` enabled. Verify the existing
-entry points before removing the shared value. The helper never edits those settings.
+entry points before removing the shared value. The helper leaves that mapping
+to the repository owner. Git can enable the extension during sparse checkout.
 
 After registration, Git's resolved root must match the new directory before
 each write. If it differs, stop and inspect the registration without retrying

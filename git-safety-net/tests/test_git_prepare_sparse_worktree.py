@@ -262,6 +262,30 @@ class SparseWorktreeTests(unittest.TestCase):
             tool.linked_write(target, self.repo.resolve() / ".git", "read-tree", self.base)
         self.assertFalse((admin / "index").exists())
 
+    def test_parent_aliases_use_directory_identity(self):
+        parent = self.root / "parent"
+        parent.mkdir()
+        def alias(directory):
+            alternate = directory.with_name(directory.name.upper())
+            if not alternate.exists():
+                alternate.symlink_to(directory, target_is_directory=True)
+            self.assertTrue(directory.samefile(alternate))
+            return alternate
+
+        before = self.snapshot(self.repo)
+        under_admin = alias(self.repo / ".git") / "unsafe"
+        result = self.helper("init", "--repo", self.repo, "--base", self.base,
+                             "--worktree", under_admin, "--branch", "task/blocked",
+                             "--path", "owned", expected=1)
+        self.assertIn("administrative storage", result["reason"])
+        self.assertFalse(under_admin.exists())
+        self.assertFalse(self.git(self.repo, "branch", "--list", "task/blocked"))
+        self.target = alias(parent) / "linked"
+        self.initialize()
+        self.assertTrue((parent / "linked/owned/one.txt").is_file())
+        self.assertEqual(self.check()["status"], "verified")
+        self.assertEqual(self.snapshot(self.repo), before)
+
     def test_distribution_symlink_from_another_directory(self):
         entry = self.root / "installed bundle with spaces"
         entry.symlink_to(SCRIPT.parent.parent, target_is_directory=True)

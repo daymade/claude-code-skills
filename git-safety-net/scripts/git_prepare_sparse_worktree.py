@@ -152,7 +152,7 @@ def linked_write(target: Path, common: Path, *args: str,
     require(len(rows) == 4 and all(os.path.isabs(row) for row in rows),
             "Cannot establish linked worktree paths")
     root, admin, shared, index = (Path(os.fsdecode(row)) for row in rows)
-    require(root.resolve(strict=True) == target and target.resolve(strict=True) == target,
+    require(root.samefile(target) and target.resolve(strict=True) == target,
             "Git's worktree root differs from the new destination")
     require(shared.resolve(strict=True) == common
             and admin.resolve(strict=True).parent == common / "worktrees"
@@ -160,8 +160,9 @@ def linked_write(target: Path, common: Path, *args: str,
             "Expected a private linked worktree and index in the source repository")
     link = target / ".git"
     backlink = (admin / "gitdir").read_bytes().removesuffix(b"\n")
-    require(link.is_file() and not link.is_symlink()
-            and (admin / os.fsdecode(backlink)).resolve() == link,
+    recorded = (admin / os.fsdecode(backlink)).resolve()
+    require(link.is_file() and not link.is_symlink() and recorded.name == ".git"
+            and recorded.parent.samefile(target),
             "Linked worktree registration does not point back to the new destination")
     if args[0] == "read-tree":
         require(not index.exists(), "New worktree already has an index; initialization stopped")
@@ -175,7 +176,8 @@ def linked_write(target: Path, common: Path, *args: str,
 
 def verify(repo: Path, base: str, allowed: list[str]) -> dict:
     repo = repo.resolve(strict=True)
-    require(Path(text(repo, "rev-parse", "--show-toplevel")).resolve() == repo,
+    top = git(repo, "rev-parse", "--show-toplevel").removesuffix(b"\n")
+    require(os.path.isabs(top) and Path(os.fsdecode(top)).samefile(repo),
             "--repo must be the worktree root")
     commit(repo, base)
     # Without an index, Git interprets the baseline as staged deletions. Do not
@@ -225,7 +227,8 @@ def initialize(args: argparse.Namespace) -> dict:
     if not common.is_absolute():
         common = source / common
     common = common.resolve(strict=True)
-    require(not target.is_relative_to(common),
+    # resolve() can retain caller spelling on case-insensitive filesystems.
+    require(not any(parent.samefile(common) for parent in target.parents),
             "Do not place a worktree inside Git administrative storage")
     check_worktree_config(source)
     git(source, "check-ref-format", "--branch", args.branch)
