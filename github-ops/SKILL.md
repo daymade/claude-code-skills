@@ -81,6 +81,10 @@ gh repo view OWNER/REPO \
   --json nameWithOwner,visibility,isPrivate,stargazerCount,forkCount,url
 ```
 
+For public work, check [what the push will expose](references/repository_operations.md#review-publication-scope)
+before committing. The first topic branch push can already publish personal
+email addresses and private examples.
+
 Bind identity to the interface that will perform the write. CLI identity does
 not establish a connector, browser, REST client, or Git SSH identity. Resolve the
 expected actor from the user's authorized task; neither the repository owner nor

@@ -88,6 +88,21 @@ git push -u origin "$branch"
 If creation times out or returns a 5xx, query `OWNER/REPO` before retrying. A blind retry can target
 an already-created repository with different follow-up behavior.
 
+## Review publication scope
+
+For a public push or a change to public visibility, identify the commits and hosted
+material that will become readable. When fixtures, examples or diagnostics may come
+from private work, verify their provenance before the first public write. Include
+intermediate commits, commit text, author and committer addresses, and proposed
+PR text. Use the semantic review in `github-sensitive-data-cleanup` when available.
+Keep uncertain examples private until resolved. A clean scanner report alone
+cannot establish permission to publish.
+
+Check the effective author and committer emails before creating new public commits.
+If a personal address would be exposed unintentionally, use the account's verified
+[GitHub noreply address](https://docs.github.com/en/account-and-profile/reference/email-addresses-reference)
+for the new commit. Preserve attribution and leave global Git settings unchanged.
+
 ## Edit, rename, archive, and change visibility
 
 Use a fully qualified repository and read back the exact fields changed:
@@ -103,6 +118,9 @@ gh repo archive OWNER/REPO
 gh repo view OWNER/REPO --json nameWithOwner,isArchived,url
 ```
 
+Before making a repository public, [review publication scope](#review-publication-scope).
+Record the repository ID, owner and any known public links needed for readback.
+
 Changing visibility can expose or detach code, forks, Actions logs, artifacts, Pages, rulesets,
 stars, and watchers. Record the current visibility and affected surfaces before the write. Use the
 required consequence acknowledgement only after the user authorized that exact transition:
@@ -116,6 +134,17 @@ gh repo view OWNER/REPO --json nameWithOwner,visibility,isPrivate,url
 
 Replace `public` only with the explicitly requested visibility. Reverting visibility does not
 necessarily reconstruct fork networks, rulesets, or other effects of the first transition.
+
+After making it private, confirm the same repository ID and owner with authenticated
+access. Check retained collaborator or team access separately when the user cares
+who can still read it. Removing access requires separate authority.
+
+To verify loss of public access, check the known repository and affected public
+links signed out. Verify that a known public control on the same host still works.
+A [404](https://docs.github.com/en/rest/using-the-rest-api/troubleshooting-the-rest-api#404-not-found-for-an-existing-resource)
+alone is ambiguous. If the control fails, report anonymous access as unverified.
+Describe only the routes checked. [Existing public forks](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/managing-repository-settings/setting-repository-visibility)
+can remain public. Neither fork counts nor aggregate traffic establish who retained copies.
 
 ## Transfer ownership
 

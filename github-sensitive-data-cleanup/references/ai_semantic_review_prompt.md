@@ -51,6 +51,22 @@ public PR text. Do not quote large blocks of private material.
 
 ## How to Apply
 
+For fixtures or examples derived from private records, check every newly exposed
+commit, including values deleted before the tip. Inspect author and committer
+metadata, commit messages and filenames as well as file contents. A path can
+encode a private project name even when the displayed example looks generic.
+
+Use an authorized local index to look up a candidate opaque ID. If it resolves,
+compare the record's role, time and matching text locally before attributing a
+quotation. Record a confirmed identifier separately from a confirmed text match.
+Repeated wording alone cannot identify the source. A missing index or a miss in a
+partial index leaves provenance unknown. Do not send examples to external search
+or copy private matches into public reports.
+
+Report credential findings, private context and evidence of access separately.
+If a fixture needs only the shape of an ID or two equal inputs, generate them
+independently and verify the same behavior before publication.
+
 1. Freeze the task's refs/file set and stopping condition, then run the prompt
    across that scope. Keep the review outside the public repository.
 2. Verify findings against the actual commits. If both the scan and this review

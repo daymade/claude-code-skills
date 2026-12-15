@@ -196,6 +196,22 @@ do not replace it with the fastest retry or infer its cause without a discrimina
 Stop at the measured condition: do not claim an all-cold journey or a release speedup from unlike
 cache states, devices, routes or timing endpoints.
 
+For a timed search or jump, start at the user's input or click, including debounce.
+Name the exact record, occurrence and text or status the user must read. Verify
+that occurrence inside the intended pane after layout settles. Check an inspected
+frame or the [text range](https://developer.mozilla.org/en-US/docs/Web/API/Range/getClientRects)
+against the viewport, clipping ancestors and overlays. A visible card can contain
+an offscreen match. A duplicate in the results list cannot satisfy a jump into
+the original. If formatting hides the match, include the action that reveals it.
+If visibility is uncertain, report the last proven stage and leave the finish time unknown.
+
+Measure the full journey on one clock. Keep sums of individual waits and overlapping
+server stages separate. Check that both versions cover the same records, including a
+known failure beyond the first page when relevant. If a shortcut or a saved data
+source changes the work, report that combined gain with its coverage. For repeated
+runs show sample size, median and spread, including slower steps. Do not generalize
+the fastest case to the whole product.
+
 Synthetic counterexample: the application script is fetched over the network, then a reader module
 is served from browser cache and its body becomes readable. Report that mixed journey and its
 observed body-ready time. Do not label the whole visit warm/cold or compare its reader-only time
