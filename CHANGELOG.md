@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **github-ops** (v1.20.30 → v1.20.31). Check example provenance before public pushes and verify anonymous access separately from retained permissions after a visibility change.
 - **github-sensitive-data-cleanup** (v2.1.0 → v2.1.1). Verify fixture identifiers and quoted text separately against authorized local evidence, including intermediate commits and metadata.
 - **frontend-visual-qa** (v1.24.0 → v1.24.1). Time search through the exact readable occurrence and distinguish a changed journey from a like-for-like speed comparison.
+- **claude-code-hooks** (`daymade-claude-code` v5.3.60 → v5.3.61). Replay shell events with per-call working directories and verify nested test selection under filtered runs.
 
 - **transcript-fixer** (`daymade-audio` v1.65.42 → v1.65.43). Lift the hard text-inference ban on speaker identity (2026-12-15 user ruling: former rule was a false-block); default posture is evidence-based inference with recorded provenance, never presented as human confirmation; non-convergent cases stay anonymous.
 

@@ -411,8 +411,8 @@ When the host registers a shared dispatcher, follow
 - **Cover every active agent host on the machine in the same rollout, never just one.** A guard or governance mechanism enforced only in Claude Code (or only Claude Code + Antigravity while leaving Codex on a subset) still leaves active sibling hosts — such as Antigravity (`~/.gemini/config/hooks.json`, which reads camelCase `toolCall` JSON on stdin and expects `{"decision":"allow"|"deny"}` on stdout) or Codex — wide open to the exact failure you just fixed. Keep one SSOT classifier behind thin per-host adapters instead of duplicating detection logic, deliver and verify all active hosts (Claude Code, Codex, Antigravity) in the same change set, note that already-running sessions may not hot-reload newly added hook files, and verify interception in a fresh process of each target host (for Antigravity, a fresh `agy -p` run). For Antigravity `PreInvocation`
   reminders and `Stop` continuations, follow the
   [turn-scoped transcript and termination checks](references/hook_pitfalls.md#75-antigravity-stop-can-continue-without-setting-continuationactive).
-  For porting Claude write or Stop hooks to Codex, follow the
-  [Codex `apply_patch` and rollout JSONL checks](references/hook_pitfalls.md#79-porting-a-claude-hook-matcher-and-transcript-parser-verbatim-to-codex-leaves-a-trusted-dead-hook).
+  For porting shell, write or Stop hooks to Codex, follow the
+  [shell event, `apply_patch` and rollout JSONL checks](references/hook_pitfalls.md#79-porting-a-claude-hook-matcher-and-transcript-parser-verbatim-to-codex-leaves-a-trusted-dead-hook).
   For two-stage LLM-backed `Stop` judges (fail-open on missing transcripts,
   Codex system-wrapper filtering, tool-error context, and strict sibling-only
   standalone adapters), follow
