@@ -26,6 +26,9 @@ Request from user:
 - **Project idea file**: Document describing the product concept and goals
 - **Existing PRD** (optional): If PRD already exists, skip Step 3
 
+For interactive workbenches, canvases, or client decision surfaces, freeze the
+[interaction craft contract](references/interaction-craft-contract.md) before building.
+
 ### Step 2: Extract Design System from Images
 
 **Use Task tool with general-purpose subagent**, providing:

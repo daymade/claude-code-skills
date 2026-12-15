@@ -1,0 +1,64 @@
+{
+  "version": 1,
+  "viewport": { "width": 940, "height": 680 },
+  "camera": { "selector": "#world", "mode": "css", "anchors": ["#west", "#east"] },
+  "stationaryActions": [
+    { "id": "select", "action": { "type": "click", "selector": "#select" },
+      "expect": { "selector": "#select", "read": "attribute", "name": "aria-pressed", "equals": "true" } },
+    { "id": "filter", "action": { "type": "click", "selector": "#filter" },
+      "expect": { "selector": "#filter", "read": "attribute", "name": "aria-pressed", "equals": "true" } }
+  ],
+  "explicitCameraActions": [{ "type": "click", "selector": "#zoom-in" }],
+  "fitAction": { "type": "click", "selector": "#fit" },
+  "exclusions": {
+    "rest": ["#excluded"],
+    "hover": { "action": { "type": "hover", "selector": "#excluded" }, "regions": ["#excluded"] },
+    "selected": {
+      "action": { "type": "click", "selector": "#inspect" },
+      "expect": { "selector": "#detail", "read": "visible", "equals": true },
+      "regions": ["#excluded", "#detail", "#footer", "#inactive"]
+    },
+    "exports": [{ "action": { "type": "click", "selector": "#export" },
+      "crops": [{ "x": 0, "y": 0, "width": 20, "height": 20 }] }]
+  },
+  "topology": {
+    "epsilonPx": 0,
+    "edges": [
+      { "parent": "#west", "child": "#east", "direction": "rightward" },
+      { "parent": "#west", "child": "#east-two", "direction": "rightward" }
+    ],
+    "siblings": [["#east", "#east-two"]]
+  },
+  "lod": {
+    "tiers": [
+      { "visible": ["#legend"], "hidden": ["#summary", "#metrics"], "titles": [".title"], "latin": "#latin", "cjk": "#cjk" },
+      { "visible": ["#summary"], "hidden": ["#metrics"], "titles": [".title"], "latin": "#latin", "cjk": "#cjk" },
+      { "visible": ["#summary", "#metrics"], "hidden": ["#legend"], "titles": [".title"], "latin": "#latin", "cjk": "#cjk" }
+    ],
+    "steps": [
+      { "type": "click", "selector": "#zoom-in" }, { "type": "click", "selector": "#zoom-in" },
+      { "type": "click", "selector": "#zoom-out" }, { "type": "click", "selector": "#zoom-out" }
+    ],
+    "zeroScope": "#world",
+    "zeroPattern": "^(任务0|0 items)$"
+  },
+  "fonts": {
+    "latin": ["Arial"],
+    "cjk": ["Hiragino Sans GB", "Arial Unicode MS"],
+    "banned": ["Courier New", "LastResort"]
+  },
+  "docks": [{ "selector": "#dock", "against": [".card"] }],
+  "drag": {
+    "action": { "type": "drag", "selector": "#east", "dx": 100, "dy": 20 },
+    "target": "#east",
+    "undo": { "type": "click", "selector": "#undo" },
+    "markers": [[
+      { "selector": "#west-eyelet", "owner": "#west", "against": [".card", "#label"] },
+      { "selector": "#east-eyelet", "owner": "#east", "against": [".card", "#label"] }
+    ]],
+    "forbiddenWires": [".cross-board-wire"],
+    "labels": [{ "selector": "#label", "leader": "#leader", "against": [".card"] }]
+  },
+  "offline": true,
+  "images": ["#portrait"]
+}

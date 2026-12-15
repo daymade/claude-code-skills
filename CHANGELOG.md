@@ -8,6 +8,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 - **frontend-visual-qa** (`frontend-visual-qa` v1.22.32 → v1.23.0). Capture populated state matrices and native DPR-2 semantic crops. Gate delivery on browser physics, intact PNGs, and an isolated visual verdict.
+- **frontend-visual-qa** (`frontend-visual-qa` v1.23.0 → v1.24.0). Audit canvas camera stability, exclusion paint, topology, zoom disclosure, rendered type, and editing journeys from a browser contract.
+- **ui-designer** (`ui-designer` v1.0.0 → v1.1.0). Freeze interaction craft and browser acceptance before building a workbench or canvas.
+- **report-with-html** (`report-with-html` v1.7.15 → v1.7.16). Route interactive decision workbenches to the pre-build craft contract.
+- **data-visualization-discipline** (`data-visualization-discipline` v1.1.12 → v1.1.13). Route spatial topology and empty-count suppression to the craft contract.
+- **interaction-design-board** (`daymade-codex` v2.4.32 → v2.4.33). Apply the craft contract when freezing a workbench or canvas comparison.
 
 - **skill-governance** (`daymade-skill` v1.84.31 → v1.84.32). Recognize Codex catalog rows that contain just a name and a file locator. Report missing descriptions separately. Check the requested name and selected source together even when the direct entry is disabled.
 - **transcript-fixer** (`daymade-audio` v1.65.41 → v1.65.42). Remove the repeated guide opening and duplicate gain check from the advanced correction reference. Link directly to the shared service instructions in audio-router.

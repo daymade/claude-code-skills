@@ -346,6 +346,9 @@ For a promised continuous same-map overview-to-detail interaction, load
 [Continuous zoomable maps](references/journey-and-page-contracts.md#continuous-zoomable-maps)
 and exercise intermediate disclosure, reversal and the affected return paths.
 
+For a map or decision workbench with a frozen `craft.json`, run the
+[canvas craft audit](references/canvas-craft-audit.md) against the delivered browser entry.
+
 Load [references/history-derived-checklist.md](references/history-derived-checklist.md)
 for the core visual/responsive defect catalog and standards-backed checks,
 including complete multiline request, log and audit-table rows.
@@ -763,6 +766,10 @@ check the available agent tools can perform.
 ## Bundled Resources
 
 - [Review contract](scripts/visual_review_contract.mjs) and [zone probe](scripts/visual_review_zones.mjs) — shared evidence bindings and browser-side crop discovery.
+- scripts/canvas_craft_audit.mjs — action-driven craft audit for maps and workbenches.
+  See the [CLI reference](references/canvas-craft-audit.md) and
+  [example contract](assets/canvas-craft.example.json).
+
 - scripts/visual_layout_audit.mjs — Playwright-powered mechanical viewport,
   layout, and media-state sweep with screenshots and JSON evidence.
 - scripts/route_census.mjs — sitemap-derived whole-site structural census with
