@@ -7,6 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **git-safety-net** (v1.33.22 → v1.33.23). Trace staged residue to former checkout tips and verify the index, disk and affected local checks after synchronization.
 - **meme-creator** (v1.1.1 → v1.2.0). Require canonical original-template reuse for established static meme formats, preserve the video/GIF tracking route, and verify caption placement against the final rendered image.
 - **github-ops** (v1.20.33 → v1.20.34). Document private-repo Merge Queue plan gating (public or Enterprise Cloud only), explicit `strict_required_status_checks_policy` trade-offs, and preserving all existing rules on ruleset `PUT`.
 - **github-review-pr** (v1.4.12 → v1.4.13). Flag cross-PR semantic regressions hidden behind clean three-way merges and green typechecks: whole-module test mocks dropping newly added exports and hard-coded aggregate catalog counts.
