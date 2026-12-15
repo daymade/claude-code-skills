@@ -77,6 +77,8 @@ counterexample supplies evidence. Same-model agreement is not proof of independe
 | A validator rejects an unrecognized identity | Does it also accept a legitimate alias while still rejecting a wrong owner/path and missing identity? |
 | A route or endpoint responds | Does the actual caller resolve this route and reach the authorized capability with its real identity? |
 | A retry returns success | Are duplicate effects, partial state and subsequent reads consistent with the operation's contract? |
+| Clean three-way merge and green typecheck after a PR adds an export to a shared module | Do any tests on the merged tree replace that whole module with a manual mock (`vi.mock` / `jest.mock` without `importOriginal`) that omits the new export and throws at runtime? Search for whole-module mocks of modified exports and run those tests on the merged tree. |
+| Hard-coded aggregate catalog/matrix counts pass on the branch | Will a sibling PR adding another item collide or break on merge? Prefer counts derived from the source catalog plus sorted one-key-per-line snapshots so parallel additions diff cleanly without recomputing totals. |
 
 These are construction directions, not universal detectors. Replace them with the
 target's actual selectors, consumers and failure states; do not copy their answers.
