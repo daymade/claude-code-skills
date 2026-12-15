@@ -556,6 +556,8 @@ reuse or overlapping PR checks,
 enter [github-ops' CI demand workflow](github-ops/references/ci-demand-and-notifications.md).
 For missing PR checks, zero-job `startup_failure`, or fork runs awaiting approval, follow
 [the run-state diagnosis](github-ops/references/workflow_operations.md#resolve-missing-checks-and-fork-approval).
+Before retrying a failed prerequisite or reusing results from a later revision,
+[check what actually ran](github-ops/references/workflow_operations.md#diagnose-a-prerequisite-failure-before-rerunning).
 For self-hosted CI, see [queued jobs](github-ops/references/workflow_operations.md#monitoring-runs)
 and [failed steps](github-ops/references/workflow_operations.md#triaging-shared-self-hosted-runner-contention-and-transport-resets).
 For zero-step spending-limit/billing blocks or repo-wide zero-job `startup_failure` before
@@ -667,7 +669,7 @@ For source-audio export, identity and timeline pairing, follow
 and its [audio helper](daymade-audio/transcript-fixer/scripts/fetch_minute_audio.py).
 For verified local or already authorized SSH clip sources, enter
 [source clips](daymade-audio/transcript-fixer/references/source_clips.md).
-For batch audio checks, follow
+For batch clip checks, a quiet span or a second recognizer, follow the
 [queue-level clip cross-check](daymade-audio/transcript-fixer/references/advanced_correction_evidence.md#batch-pending-adjudication--queue-level-clip-cross-check).
 [verify_queue_audio.py](daymade-audio/transcript-fixer/scripts/verify_queue_audio.py)
 owns executable anchor, duration and attachment validation; keep its CLI and
@@ -976,14 +978,12 @@ For provider-pin changes or headless Claude permission/result failures, follow
 For affected executable entries before release and after source synchronization,
 follow [source location and activation](daymade-skill/skill-creator/references/source-location-and-activation.md).
 
-For installed-Skill and fresh-host acceptance, enter
-[skill-governance](daymade-skill/skill-governance/SKILL.md).
-
 For maintainer source-backed activation, source-watcher deployment, or authorized plugin-to-personal
 Skill conversion, follow
 [Local Source Sync Architecture](daymade-claude-code/claude-switch-models-setup/references/local-source-sync-architecture.md).
-For published-content adoption into a live canonical checkout with WIP, use its
-[adoption procedure](daymade-claude-code/claude-switch-models-setup/references/local-source-sync-architecture.md#adopt-published-content-into-a-canonical-checkout-with-wip); ordinary dry-run/apply does not replace host-scoped identity, writer handoff, backup/atomic-write or pre-apply drift controls. If HEAD must advance, use the guarded reconciliation route instead.
+If the canonical checkout must keep its current HEAD and has local edits, use
+[content adoption with writer handoff](daymade-claude-code/claude-switch-models-setup/references/local-source-sync-architecture.md#adopt-published-content-into-a-canonical-checkout-with-wip).
+If HEAD must move, use the guarded recovery procedure under Git Operations.
 For shared-helper or required-launch preparation changes, use its
 [fixture verification route](daymade-claude-code/claude-switch-models-setup/references/local-source-sync-architecture.md#verification-checklist).
 Intentional same-name source variants follow that owner's
@@ -991,9 +991,11 @@ Intentional same-name source variants follow that owner's
 For Skill authoring in an approved independent Fleet clone, follow the
 [leased-authoring owner procedure](daymade-claude-code/claude-switch-models-setup/references/local-source-sync-architecture.md#leased-fleet-authoring-clones).
 
-For requested local availability, follow
-[source-backed activation and consumed-bundle readback](daymade-skill/skill-governance/references/skill-surface-governance.md#5-reconcile-source-backed-activation)
-and the [fresh-host delivery gate](daymade-skill/skill-governance/references/skill-surface-governance.md#14-verify-a-newly-registered-skill).
+For requested local availability, use [skill-governance](daymade-skill/skill-governance/SKILL.md)
+to verify the [consumed distribution](daymade-skill/skill-governance/references/skill-surface-governance.md#5-reconcile-source-backed-activation)
+and [fresh host](daymade-skill/skill-governance/references/skill-surface-governance.md#14-verify-a-newly-registered-skill).
+For a compact Codex catalog or a same-name alias, use the
+[named-target verdict](daymade-skill/skill-governance/references/skill-surface-governance.md#named-target-verdict).
 When renaming a Skill while keeping a compatibility shim, follow
 [marketplace-dev's compatibility-shim checklist](daymade-claude-code/marketplace-dev/references/suite_consolidation_workflow.md#renaming-a-skill-while-keeping-a-compatibility-shim)
 for source, README, and cross-repo drift, then reconcile multi-host hook deduplication via
@@ -1001,8 +1003,6 @@ for source, README, and cross-repo drift, then reconcile multi-host hook dedupli
 Before upgrading a profile launcher or source-sync daemon linked to a pinned
 plugin copy, follow the
 [pin-update workflow](daymade-claude-code/claude-switch-models-setup/references/troubleshooting.md#advance-the-pin).
-For a named-target availability verdict, use the
-[target-verdict procedure](daymade-skill/skill-governance/references/skill-surface-governance.md#named-target-verdict).
 
 The syncer's managed marketplace identities, conventional checkout candidates,
 and generated watch paths are owned by `sync-local-skill-sources.py`; derive them
@@ -1020,17 +1020,13 @@ In Claude Code, use `/plugin ...` slash commands. In your terminal, use `claude 
 
 ### Source Location Guard for Skill Creation and Edits
 
-Load [skill-creator](daymade-skill/skill-creator/SKILL.md) and follow its canonical
-source preflight before the first write. Its shared source-contract checker owns
-repository identity, marketplace registration and project-local placement; use
-[skill-governance](daymade-skill/skill-governance/SKILL.md) for installation and
-fresh-host readback. Keep source, installed entry and private review archive distinct.
-A registered marketplace source does not prove the installed copy or current host advanced;
-follow the consumed-file checks in that governance reference before claiming activation.
+Follow skill-creator's canonical source preflight before the first write.
+The source-contract checker owns repository identity, marketplace registration
+and project-local placement. Keep private review archives separate.
 
-After committing, run `scripts/ci/validate_changed_skills.sh origin/main`; it checks
-the committed diff. A repository-level plugin validation does not replace per-Skill
-validation.
+Use an environment with the [validator dependencies](scripts/ci/requirements-validation.txt).
+After committing, run `scripts/ci/validate_changed_skills.sh origin/main` against
+the committed changes. Repository-level plugin validation does not replace this check.
 
 ### Repository Environment Repair
 
@@ -1052,8 +1048,6 @@ Before choosing a task checkout's storage location, follow its
 For a new authorized sparse worktree or an index/scope check, enter
 [sparse preparation](git-safety-net/references/prevention_practices.md#initialize-an-authorized-sparse-worktree).
 
-For already-authorized delivery in a shared checkout, enter
-[auto-repo-setup's scoped delivery route](auto-repo-setup/references/git_safety.md#authorized-shared-checkout-delivery).
 For staged-set inspection, deletions or entries outside this task, follow
 [commit-scope hygiene](git-safety-net/references/prevention_practices.md#commit-scope-hygiene-dont-sweep-unrelated-staged-work).
 
@@ -1069,6 +1063,8 @@ For repository recovery, a divergent local `main`, or convergence under concurre
 [git-safety-net's Outcome contract](git-safety-net/SKILL.md#outcome-contract--keep-the-safety-net-subordinate-to-the-users-job).
 For branch or ref retirement, follow
 [Preservation before retirement](git-safety-net/references/merge_verification.md#preservation-before-retirement).
+If `MERGE_HEAD` is present, [preserve the interrupted merge](git-safety-net/references/recovery_playbook.md#preserve-an-interrupted-merge)
+before changing the index or worktree.
 For unmerged historical branches or dirty worktrees, require per-item disposition under
 [Mode E](git-safety-net/SKILL.md#mode-e--retire-worktrees-stashes-and-branches-safely)
 instead of packing unresolved work into a catch-all offline backup.
@@ -1086,8 +1082,6 @@ For convergence closeout, follow
 [content delivery and resource verification](git-safety-net/references/merge_verification.md#5-prove-the-user-visible-terminal-state).
 When work survives only in a backup, use the
 [recovery-copy and report-delivery procedure](git-safety-net/references/merge_verification.md#6-retire-task-owned-temporary-recovery-artifacts).
-For a failed fast-forward, a partly synchronized checkout, or a shared-checkout sync blocked by dirty or diverged state, use its
-[guarded checkout recovery procedure](git-safety-net/references/prevention_practices.md#guarded-checkout-recovery).
 For local snapshot failures involving an index lock or commit-hook refusal, use its
 [snapshot recovery procedure](git-safety-net/references/recovery_playbook.md#blocked-local-snapshots).
 For missing LFS media or unexpected cache growth, start with the
@@ -1138,8 +1132,8 @@ For hosted-state writes through `gh`, follow its
 before using an operation recipe. For historical account or connector attribution,
 use the [identity-source contract](tibo-reset-codex/references/account-usage.md#区分身份来源与观察时刻).
 
-For closing an unmerged PR, retiring its head, merge-adjacent cleanup failures
-or a strict up-to-date refusal, follow
+For stacked or superseded PRs, closing an unmerged PR, retiring its head,
+a strict up-to-date refusal or cleanup after merging, follow
 [the branch retirement workflow](github-ops/references/pr_operations.md#converging-parallel-prs-and-retiring-remote-branches).
 For sensitive publication residuals, first enter `github-sensitive-data-cleanup`'s
 [surface selection](github-sensitive-data-cleanup/SKILL.md#step-05-bind-each-exposed-surface);
@@ -1149,13 +1143,9 @@ Keep detailed procedures and completion limits in those owners.
 
 ### Local `main` Is a Read-Only Mirror
 
-Squash-merged PRs rewrite commits under new SHAs, so every direct commit to
-local `main` guarantees divergence the moment its PR merges. These rules keep
-`main` clean:
-
-Before pushing shipped Skill changes, follow
-[skill release readiness](daymade-skill/skill-creator/references/release-readiness.md).
-The existing pre-push entry checks committed current-review evidence for the exact head.
+Keep local `main` as the runtime mirror. Never commit directly to `main`.
+Commit on a feature branch and land through a squash PR. Use [release readiness](daymade-skill/skill-creator/references/release-readiness.md)
+for review, publication admission and snapshot or tag checks.
 For releases that include local availability, follow the
 [installation target preflight](daymade-skill/skill-creator/references/release-readiness.md#preflight-the-local-installation-target)
 and [local adoption](daymade-skill/skill-creator/references/release-readiness.md#post-publication-local-adoption).
@@ -1170,9 +1160,8 @@ runtime paths or incomplete worktree evidence block the push. Activate this
 repository **from the canonical primary main checkout** with
 `git config core.hooksPath "$(pwd -P)/.githooks"`. The absolute path matters:
 `core.hooksPath` is shared by linked worktrees, so a relative path would let a
-stale feature worktree select its own stale dispatcher. CI and the GitHub main
-ruleset independently enforce version progression on PRs; private review
-evidence is checked locally by pre-push, as defined in the linked release SOP.
+stale feature worktree select its own stale dispatcher. Version progression
+also runs in CI. Private review evidence is checked locally when required.
 When initializing a sparse linked worktree (`git_prepare_sparse_worktree.py init`)
 in this repository, include the hook-closure paths (`scripts`, `.githooks`, and
 `daymade-skill/skill-creator`, plus `CHANGELOG.md` and `.claude-plugin/marketplace.json`
@@ -1183,44 +1172,22 @@ Push through the remote name so the repository guard can refresh current main.
 For per-invocation HTTPS transport without changing shared remote configuration,
 follow [the named-remote transport SOP](references/git-publication-transport.md).
 
-1. **Never commit directly to local `main`.** All work starts on a feature
-   branch (`git checkout -b <topic>`), ships via PR, and lands by squash merge.
-2. **After every merge, read the current branch before updating the checkout.**
-   If already on `main`, pull with `--ff-only` without another checkout. If the
-   shared checkout is on another session's branch, coordinate before moving it.
-   A failed pull is not proof of local-main commits: inspect its error and compare
-   the local and remote refs to distinguish divergence, changed files, and a
-   failed remote read. Do not merge or force-push `main` to bypass a refusal.
-3. **If switching your own feature checkout to `main` is refused** ("local
-   changes would be overwritten"): this is not
-   automatically the divergence case above. Check whether local `main` is
-   merely **stale** (nobody committed to it, it just never got its ref
-   updated after a previous merge) before assuming divergence — `git diff
-   HEAD origin/main -- <the-file>` from your feature branch; empty output
-   means your branch's committed content already matches `origin/main`
-   exactly, and the checkout conflict is purely local `main`'s ref being
-   behind. Fix without touching the working tree or any other session's
-   uncommitted changes: `git fetch origin main:main` (updates the ref
-   directly, no checkout needed), then retry `git checkout main`. Only fall
-   through to the divergence procedure below if the diff is non-empty.
+After a merge, verify the hosted commit and the checkout that actually serves
+the Skill. Run containment checks in the repository that owns the commits.
+Re-read the branch immediately before moving HEAD.
 
-4. **Treat `pull --ff-only` as a whole transaction, not a per-file one.** It
-   refuses when *any* file it would update carries local modifications — and
-   that file may belong to another session and be untouched by your branch.
-   One peer's uncommitted file therefore blocks the update of every other file
-   in the same pull, which is how a shared checkout stays behind `origin/main`
-   while every signal you checked still looks fine. Before assuming
-   divergence, list what the pull would touch and check each path:
-   `git diff --name-only main origin/main`, then
-   `git status --porcelain=v1 -- <that-path>`. When the blocking file is not
-   yours and is still being written, leave it alone and report the baseline
-   SHA, who was asked, and that the ff is still outstanding — do not stash,
-   `checkout --`, or `restore` it.
-
-For an already-authorized task with declared scoped tools, use the scoped delivery
-route above before treating another writer's unrelated changes as a reason to
-leave the task waiting. This does not permit overwriting that writer's files or
-claiming the whole checkout is current.
+- For a clean, owned `main`, follow [routine synchronization](auto-repo-setup/references/git_safety.md#routine-synchronization).
+  Fast-forward only. Never merge or force-push `main` to work around a refusal.
+- On another writer's branch, coordinate ownership first. For an authorized
+  scoped delivery, use [the shared-checkout procedure](auto-repo-setup/references/git_safety.md#authorized-shared-checkout-delivery).
+  Check every affected path. Do not stash, discard or overwrite another writer's edits. Report
+  the outstanding baseline and contacted owner if the shared update must wait.
+- If a switch or fast-forward is refused or partially applied, use
+  [guarded checkout recovery](git-safety-net/references/prevention_practices.md#guarded-checkout-recovery).
+  Compare branch ancestry separately from the index and working files.
+  An empty diff for one path cannot establish branch alignment.
+- If local use is required, complete [Testing Skills Locally](#testing-skills-locally)
+  before claiming the new release is active.
 
 For named linked-worktree retirement, including a materialized Git LFS file, follow the
 [worktree retirement procedure](git-safety-net/references/merge_verification.md#worktree-retirement--prove-the-checkout-is-disposable-before-removal)
@@ -1289,7 +1256,7 @@ If it fires, fix the issue — do NOT use `--no-verify` to bypass.
 ## Marketplace Configuration
 
 For marketplace metadata changes, use the [repository checker](scripts/ci/check_marketplace.py) and its [regression cases](scripts/ci/test_check_marketplace.py); the executable check sequence is in [CI](.github/workflows/ci.yml).
-For pure-stdlib active skill scripts (without `requires-python` >= 3.10 in `pyproject.toml` or PEP 723 metadata), maintain macOS `/usr/bin/python3` (3.9) compatibility (`from __future__ import annotations`, no runtime `isinstance(..., X | Y)`, no `match`/`case`) verified by [check_python39_stdlib_compat.py](scripts/ci/check_python39_stdlib_compat.py) and [test_check_python39_stdlib_compat.py](scripts/ci/test_check_python39_stdlib_compat.py) in [CI](.github/workflows/ci.yml); pre-existing exceptions live only in `LEGACY_ALLOWLIST` inside that checker (shrink-only).
+For pure-stdlib active skill scripts (without `requires-python` >= 3.10 in `pyproject.toml` or PEP 723 metadata), maintain macOS `/usr/bin/python3` (3.9) compatibility (`from __future__ import annotations`, no runtime `isinstance(..., X | Y)`, no `match`/`case`) verified by [check_python39_stdlib_compat.py](scripts/ci/check_python39_stdlib_compat.py) and [test_check_python39_stdlib_compat.py](scripts/ci/test_check_python39_stdlib_compat.py) in CI. Pre-existing exceptions live only in `LEGACY_ALLOWLIST` inside that checker (shrink-only).
 
 The marketplace is configured in `.claude-plugin/marketplace.json`:
 - Contains plugin entries: single-skill plugins point `source` directly at the skill directory (no `skills` field); any plugin entry with a non-empty `skills` array is a suite and uses those relative paths for multi-skill routing
@@ -1306,33 +1273,23 @@ The marketplace is configured in `.claude-plugin/marketplace.json`:
 
 ### ⚠️ Updating Existing Skills (MANDATORY)
 
-Use [skill-creator](daymade-skill/skill-creator/SKILL.md) to classify the change and
-[packaging_policy.py](daymade-skill/skill-creator/scripts/packaging_policy.py) to
-decide which changed files ship. Do not infer a separate member version from its directory.
+Read the plugin's version from the immutable base commit. A suite member
+uses its owning plugin's release identity. A staged or saved local manifest
+cannot establish the baseline.
 
-For pre-commit release progression, use the existing
-[version checker](scripts/ci/check_version_progression.py) through the
-[mainline guard](scripts/git-mainline-guard.mjs). That checker owns registered-plugin
-mapping and version-increment eligibility; package exclusion alone is not a version
-exemption. Select shipped-change review eligibility through
-[release readiness](daymade-skill/skill-creator/references/release-readiness.md).
+Use the [version checker](scripts/ci/check_version_progression.py) through
+the [mainline guard](scripts/git-mainline-guard.mjs) for plugin ownership
+and bump requirements. Record the plugin and shipped version in `CHANGELOG.md`
+for a required bump. Verify both versions in any arrow against the base and
+candidate manifests. The checker validates the starting version only for
+recognized arrows pointing to the shipped version.
+For CI discrepancies, check the [workflow event pair](.github/workflows/ci.yml).
 
-**Read the baseline version from an immutable ref, never from the working tree.**
-A shared checkout's `marketplace.json` may already carry another session's staged
-or saved version bump; that working copy cannot establish the baseline.
-
-Diagnose CI version comparisons through the
-[workflow's event-pair contract](.github/workflows/ci.yml). For source review,
-branch merge admission or snapshot/tag publication, follow
-[release readiness](daymade-skill/skill-creator/references/release-readiness.md).
-
-First-ship quick reference (all enforced mechanically, in this order): `main` is a
-read-only runtime mirror — commit on a feature branch and land via PR; a content
-change needs a `marketplace.json` version bump plus a `CHANGELOG.md` entry naming
-the plugin and the shipped version (the guard prints an example format; arrow
-endpoints are validated when present, not required); `push`
-needs a release receipt for the exact head from `release_readiness.py attest`,
-whose `--skill-path` values are repository-relative.
+Classify review separately under the
+[release dispatcher](daymade-skill/skill-creator/references/release-readiness.md#external-archive-helper-and-dispatcher).
+Package exclusions alone cannot decide version eligibility. For a required
+receipt, bind the exact source commit and repository-relative Skill roots
+using the [review archive procedure](daymade-skill/skill-creator/references/release-readiness.md#commit-the-current-review-first).
 
 ## Available Skills
 
