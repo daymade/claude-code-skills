@@ -84,6 +84,22 @@ the policy; otherwise update that exact rule, preserving unrelated settings. Rec
 JSON and rule ID for recovery. A new rule can be removed or disabled by an administrator;
 an update can be reversed by restoring its recorded previous policy.
 
+### Required checks vs. native Merge Queue on private repositories
+
+- **Check plan availability before proposing a native Merge Queue.** GitHub's native Merge Queue
+  is available on public repositories and Enterprise Cloud private repositories only; private
+  repositories under an organization Team plan cannot enable it. Verify plan eligibility via
+  `gh api orgs/ORG --jq '.plan.name'` rather than assuming the rule type is available.
+- **Choose `strict_required_status_checks_policy` explicitly.** Inside a `required_status_checks`
+  rule, setting `strict_required_status_checks_policy: false` blocks red PRs at merge time while
+  allowing parallel PRs to land without serializing every merge behind a full rebase-and-CI queue;
+  setting `true` trades throughput for up-to-date base verification. State that trade-off when
+  proposing the rule.
+- **`PUT /repos/OWNER/REPO/rulesets/RULESET_ID` replaces the entire `rules[]` array.** Read the
+  live ruleset first, preserve every existing rule object (`deletion`, `non_fast_forward`,
+  `pull_request`, etc.) alongside the newly appended `required_status_checks` entry, and confirm
+  the merged result through `GET /repos/OWNER/REPO/rules/branches/BRANCH`.
+
 ```bash
 gh api -X POST "repos/OWNER/REPO/rulesets" --input approved-ruleset.json
 # For an existing rule, use its verified ID:
