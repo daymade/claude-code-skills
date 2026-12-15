@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **claude-code-hooks** (`daymade-claude-code` v5.3.62). Test constructed shell arguments and replay relative paths against the call that issued them.
+
 - **github-ops** (v1.20.32 → v1.20.33). Check the author address chosen for a public squash merge and verify attribution on the landed commit.
 - **github-ops** (v1.20.31 → v1.20.32). Forbid memory-typed PR/issue numbers in mutations: read the number from a fresh list/search read at mutation time and verify the target title matches intent before any merge/close/edit (2026-12-15 incident: a memory-typed number merged an unrelated PR irreversibly).
 - **github-ops** (v1.20.30 → v1.20.31). Check example provenance before public pushes and verify anonymous access separately from retained permissions after a visibility change.
