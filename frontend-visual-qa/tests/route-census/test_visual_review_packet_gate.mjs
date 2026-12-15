@@ -164,9 +164,6 @@ test("full viewport geometry rejects a smaller Chromium PNG with matching proof"
   delete captured.device_scale_factor;
   captured.dpr = 2;
   await check(0);
-  captured.dpr = 0;
-  await check(2, "malformed_input");
-  captured.dpr = 2;
   const rect = large.crops[0].css_rect;
   const x = rect.x;
   rect.x = 800;
@@ -175,6 +172,18 @@ test("full viewport geometry rejects a smaller Chromium PNG with matching proof"
   large.full_shot = small.full_shot;
   assert.deepEqual(large.full_shot.pixel_size, { width: 1280, height: 960 });
   await check(1, "image_dimensions");
+
+  // Rescale the crop coordinates so all images agree with the false DPR.
+  large.crops = small.crops.map((crop) => ({
+    ...crop,
+    viewport: large.viewport,
+    css_rect: Object.fromEntries(Object.entries(crop.css_rect).map(([key, value]) => [key, value * 1.25])),
+  }));
+  captured.dpr = 1.6;
+  await check(1, "invalid_dpr");
+  delete captured.dpr;
+  captured.device_scale_factor = 1.6;
+  await check(1, "invalid_dpr");
 });
 
 test("complete image proof passes with or without an additional packet digest", async () => {

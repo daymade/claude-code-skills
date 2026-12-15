@@ -85,11 +85,11 @@ function verify(packet, verdict, directory, coverage) {
   assert(object(verdict) && typeof verdict.reviewer_context_isolated === "boolean"
     && ["pass", "fail"].includes(verdict.status) && Array.isArray(verdict.findings)
     && (verdict.packet_sha256 === undefined || digest(verdict.packet_sha256)), "invalid_verdict");
-  const scales = [packet.device_scale_factor, packet.dpr].filter((value) => value !== undefined);
-  const dpr = scales.length ? scales[0] : captureDpr;
-  assert(Number.isFinite(dpr) && dpr >= 1 && scales.every((value) => value === dpr), "invalid_dpr");
   const reasons = [];
   const add = (code, details = {}) => reasons.push({ code, ...details });
+  if ([packet.device_scale_factor, packet.dpr].some((scale) => scale !== undefined && scale !== captureDpr)) {
+    add("invalid_dpr");
+  }
   const images = packet.states.flatMap(stateImages);
   const ids = new Set(images.map(({ crop_id }) => crop_id));
   if (ids.size !== images.length) add("duplicate_image_id");
@@ -156,15 +156,15 @@ function verify(packet, verdict, directory, coverage) {
         }
         const isCrop = image !== state.full_shot;
         const rect = isCrop ? image.css_rect : viewport;
-        const tolerance = isCrop ? 2 : Number.isInteger(dpr) ? 0 : 1;
+        const tolerance = isCrop ? 2 : 0;
         const width = bytes.readUInt32BE(16);
         const height = bytes.readUInt32BE(20);
         if (isCrop && (rect.x + rect.width > viewport.width || rect.y + rect.height > viewport.height)) {
           add("crop_bounds", details);
         }
         if (width !== image.pixel_size.width || height !== image.pixel_size.height
-            || Math.abs(width - Math.round(rect.width * dpr)) > tolerance
-            || Math.abs(height - Math.round(rect.height * dpr)) > tolerance) {
+            || Math.abs(width - Math.round(rect.width * captureDpr)) > tolerance
+            || Math.abs(height - Math.round(rect.height * captureDpr)) > tolerance) {
           add("image_dimensions", details);
         }
       } catch {
