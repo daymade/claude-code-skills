@@ -740,6 +740,16 @@ evidence are satisfied:
    merged PR on `origin/main`. Back up only bytes not already recoverable from a ref or
    history (or keep a small patch backup when reconciling paths committed on another
    branch/PR); do not create a blanket stash or bundle.
+
+   If a batch of staged paths looks older than `OLD`, use this worktree's
+   `git reflog show HEAD` to find and pin former checkout tips. Compare each
+   stage-0 mode and blob (`git ls-files --stage -- <path>`) with the entry at a
+   pinned tip (`git ls-tree <sha> -- <path>`), and check the disk copy separately.
+   A match gives provenance. Confirm the older change was superseded and rule
+   out an intentional revert or active edit before treating it as residue.
+   A sync result of `OLD == TIP` leaves the index and disk unchecked. If the
+   affected files supply local checks, verify the running checks from this
+   checkout after alignment.
 2. Restore landed, superseded, or verified-committed-elsewhere overlapping source from the
    pinned ref (preserving disjoint dirty paths untouched and notifying any active peer
    owner), remove only logs proven reproducible, and leave `unknown` overlapping paths
