@@ -102,6 +102,8 @@ Check the effective author and committer emails before creating new public commi
 If a personal address would be exposed unintentionally, use the account's verified
 [GitHub noreply address](https://docs.github.com/en/account-and-profile/reference/email-addresses-reference)
 for the new commit. Preserve attribution and leave global Git settings unchanged.
+If the platform creates a new commit when merging, check
+[hosted authorship](pr_operations.md#merging-prs) separately.
 
 ## Edit, rename, archive, and change visibility
 

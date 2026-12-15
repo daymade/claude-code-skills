@@ -539,6 +539,20 @@ to merge, follow the [task-level exception case](ci-demand-and-notifications.md#
 Before a squash merge, follow the existing
 [reviewed-head and commit-message procedure](https://github.com/daymade/claude-code-skills/blob/main/github-review-pr/references/remediation_and_landing.md#merge-with-the-reviewed-head-guard).
 
+For public squash merges, check hosted authorship before choosing the write interface.
+The topic commit can use a private alias while the new squash commit uses a different
+[web commit address](https://docs.github.com/en/account-and-profile/how-tos/email-preferences/setting-your-commit-email-address).
+For your own single-author PR, if the account's confirmed noreply address is required,
+use a supported author selection such as [`--author-email`](https://cli.github.com/manual/gh_pr_merge)
+on the guarded direct merge below. Keep the reviewed head binding. Never substitute
+your identity for another contributor. If the method cannot honor the requirement,
+stop before merging. Do not retry with a default address or change account settings.
+
+Read back the author, committer and any attribution trailers on the **landed commit**.
+Report unexpected exposure privately without echoing the address. Matching file trees
+do not establish matching authorship. A metadata correction that rewrites published
+history needs separate authorization.
+
 Before merging, observe the checks required by the task/repository at the exact
 candidate. Use `gh pr checks NUMBER -R OWNER/REPO --required --watch --interval 15`
 and inspect its exit status. See [real-time monitoring](workflow_operations.md#real-time-monitoring)
