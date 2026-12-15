@@ -1024,9 +1024,9 @@ Follow skill-creator's canonical source preflight before the first write.
 The source-contract checker owns repository identity, marketplace registration
 and project-local placement. Keep private review archives separate.
 
-After committing, run `scripts/ci/validate_changed_skills.sh origin/main`; it checks
-the committed diff. A repository-level plugin validation does not replace per-Skill
-validation.
+Use an environment with the [validator dependencies](scripts/ci/requirements-validation.txt).
+After committing, run `scripts/ci/validate_changed_skills.sh origin/main` against
+the committed changes. Repository-level plugin validation does not replace this check.
 
 ### Repository Environment Repair
 
@@ -1280,7 +1280,9 @@ cannot establish the baseline.
 Use the [version checker](scripts/ci/check_version_progression.py) through
 the [mainline guard](scripts/git-mainline-guard.mjs) for plugin ownership
 and bump requirements. Record the plugin and shipped version in `CHANGELOG.md`
-for a required bump. If the entry includes an arrow, its endpoints are checked.
+for a required bump. Verify both versions in any arrow against the base and
+candidate manifests. The checker validates the starting version only for
+recognized arrows pointing to the shipped version.
 For CI discrepancies, check the [workflow event pair](.github/workflows/ci.yml).
 
 Classify review separately under the
