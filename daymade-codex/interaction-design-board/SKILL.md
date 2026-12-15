@@ -56,6 +56,9 @@ Before generating variants, write a compact contract in the session workspace:
 - **Interaction states:** the meaningful states the user must be able to exercise.
 - **Stop condition:** approved variant or explicit remix brief; no product edit yet.
 
+For workbenches, canvases, or client decision surfaces, also freeze the UI Designer
+[interaction craft contract](https://github.com/daymade/claude-code-skills/blob/main/ui-designer/references/interaction-craft-contract.md) before building.
+
 For an existing product, inspect its rendered page and implementation before
 writing the contract. Do not replace unknown facts with plausible sample data. Mark
 unknowns as unknown or omit them if they are not needed for the interaction choice.

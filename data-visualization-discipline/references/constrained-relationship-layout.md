@@ -10,6 +10,9 @@
 
 选择现有自动布局或约束式网格之前，写下必须保持的分组、端口侧、主干通道和阅读方向。让工具处理适合它的部分；局部参数化定位也可用，不把“用了算法”当正确证据。[ELK 的图模型](https://eclipse.dev/elk/documentation/tooldevelopers/graphdatastructure.html)区分节点、包含关系、端口和边；[端口约束](https://eclipse.dev/elk/reference/options/org-eclipse-elk-portConstraints.html)展示了固定侧、顺序和位置等选择。这里借用其表达能力，不指定所有任务必须采用 ELK。
 
+交付交互式关系画布前，按 UI Designer 的[交互验收契约](https://github.com/daymade/claude-code-skills/blob/main/ui-designer/references/interaction-craft-contract.md)
+锁定空间拓扑与空零值抑制，并将验收条件交给浏览器审计。
+
 ## 让线路和注记服从主线
 
 - 同一类跨区线路走固定通道，局部关系在所属区域展开；交叉无接点时不能看成汇合，标签不能压在线上。

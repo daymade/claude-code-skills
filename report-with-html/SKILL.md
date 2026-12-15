@@ -274,6 +274,9 @@ the named result is decided; do not add a reviewer merely because a small fix la
    step 9's first review, not after one returns findings — see `references/audience-triage.md`
    for why the ordering is load-bearing and how step 9 uses this list.
 
+   For an interactive decision workbench or canvas, freeze the UI Designer
+   [interaction craft contract](https://github.com/daymade/claude-code-skills/blob/main/ui-designer/references/interaction-craft-contract.md) before building.
+
    Resolve the actual reader and intended use from the original request, later corrections,
    and the current project contract. Distinguish a publication-ready draft from an actual
    external publication, and distinguish a **one-off static report** from a **recurring live
