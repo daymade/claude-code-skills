@@ -41,6 +41,16 @@ python3 "<git-safety-net-dir>/scripts/git_prepare_sparse_worktree.py" init \
   --path "<owned-directory>" --path "<another-owned-file>"
 ```
 
+The helper checks for shared `core.worktree` before registration. If refused,
+inspect `git config --show-scope --show-origin --get-all core.worktree`.
+Preserve any intentional main-directory mapping in the main worktree's
+`config.worktree` with `extensions.worktreeConfig` enabled. Verify the existing
+entry points before removing the shared value. The helper never edits those settings.
+
+After registration, Git's resolved root must match the new directory before
+each write. If it differs, stop and inspect the registration without retrying
+checkout or deleting either directory. A matching branch alone is insufficient.
+
 The helper creates the worktree with `--no-checkout`, seeds its **complete**
 baseline index with `read-tree`, applies literal sparse paths without a sparse
 index, and materializes the selection. It then checks the index against the
