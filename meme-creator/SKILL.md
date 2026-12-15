@@ -1,13 +1,18 @@
 ---
 name: meme-creator
 description: >-
-  Creates video/GIF memes by overlaying images (logos, avatars, stickers) onto moving objects in a
-  clip with frame-accurate tracking, then exports MP4 + GIF. Use whenever the user wants a meme, 梗图,
-  表情包, or reaction GIF from footage; to cover faces in a video; or asks to 把 logo/头像贴到视频里跟着动. Not
-  for transcript-driven editing, programmatic scene generation, or subtitle work.
+  Creates static image memes from recognizable original templates and video/GIF memes with
+  frame-accurate image overlays. Use for memes, 梗图, 表情包, reaction GIFs, captioning an
+  established template, covering faces in video, or 把 logo/头像贴到视频里跟着动. Reuse the canonical
+  static template; never substitute a lookalike redraw. Not for transcript editing, programmatic
+  scene generation, or subtitles.
 ---
 
 # Meme Creator
+
+For a static meme based on an established format, start with **Static template
+memes** below. The recognizable original template is the product: do not
+substitute a lookalike redraw when the user expects the shared meme reference.
 
 Turn a video clip into a meme: images (logos, avatars, stickers) glued onto
 moving objects so they follow the motion frame by frame, delivered as MP4 + GIF.
@@ -16,9 +21,36 @@ The failure mode that ruins this is not tracking drift — it is gluing the
 *wrong person's* avatar on screen because a name was bound to the first
 plausible account found. So step 0 is identity, not tooling.
 
-For a static image meme, skip tracking entirely: put one `manual_keys` entry
-per target (`[[1, [x, y, w, h]]]`) in the overlays config and render just that
-frame — `--tracks` is optional when every position comes from keys.
+For a static overlay on a source frame, skip tracking entirely: put one
+`manual_keys` entry per target (`[[1, [x, y, w, h]]]`) in the overlays config
+and render just that frame — `--tracks` is optional when every position comes
+from keys.
+
+## Static template memes
+
+Use this route when the joke depends on a format people already recognize, such
+as IQ Bell Curve / Midwit. Skip tracking and video encoding.
+
+1. **Bind the format before production.** Name the canonical visual elements
+   before choosing tools. For IQ Bell Curve / Midwit, verify the familiar
+   Brainlet, crying Midwit with glasses, and hooded Monk. A same-style drawing
+   is not the template.
+2. **Find the actual blank original.** Search local assets and reputable format
+   references first; use a format encyclopedia to identify the meme and a blank
+   template source or direct original-image URL to acquire it. Treat page titles
+   and search snippets only as locators — inspect the actual image before using
+   it. Never substitute a self-drawn approximation unless the user explicitly
+   asks for original artwork.
+3. **Change captions, not the canonical artwork.** Preserve the original
+   characters, chart, and proportions. Put text in existing whitespace; when
+   the blank template lacks caption room, reposition the captions into empty
+   areas or add a plain white caption margin rather than covering a face or the
+   chart. Keep repeated wording exactly identical where the joke requires it.
+4. **Verify the final recipient view.** Open the exported image, not just the
+   source URL or an intermediate draft. Check that the canonical figures are
+   immediately recognizable, all captions are exact and legible, no text covers
+   the artwork, and the two sides match when required. A successful download or
+   render does not establish meme identity or caption quality.
 
 ## Requirements
 
@@ -34,8 +66,8 @@ frame — `--tracks` is optional when every position comes from keys.
 
 ## Pipeline
 
-Work inside a scratch directory (`/tmp/<meme-name>/` or similar), deliver only
-the final MP4 + GIF.
+For the video/GIF route, work inside a scratch directory
+(`/tmp/<meme-name>/` or similar), deliver only the final MP4 + GIF.
 
 ### 0. Bind identities before fetching assets
 
@@ -137,6 +169,8 @@ their exact paths.
 
 | Symptom | Cause | Fix |
 |---|---|---|
+| User calls a static result a lookalike or illustration instead of the meme | self-drawn approximation replaced the shared template | restart at Static template memes step 1; fetch the recognizable blank original and change only its captions |
+| Caption covers a template character or chart | blank template lacks caption room | move the caption into empty space or add a plain white caption margin; never hide the canonical artwork |
 | yt-dlp: `Tunnel connection failed 503` on a domestic site | local HTTP proxy intercepting | add `--proxy ""` |
 | cairosvg/svglib crash: `no library called cairo` | missing system cairo | rasterize SVG via headless Chrome (asset-binding.md) |
 | Tracker dies exactly at a shot change | CSRT cannot cross cuts | new `segments` entry at the new shot's first frame |

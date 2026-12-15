@@ -1328,10 +1328,10 @@
     },
     {
       "name": "meme-creator",
-      "description": "Creates video/GIF memes by overlaying images (logos, avatars, stickers) onto moving objects in a clip with frame-accurate tracking, then exports MP4 + GIF. Use whenever the user wants a meme, 梗图, 表情包, or reaction GIF from footage; to cover faces in a video; or asks to 把 logo/头像贴到视频里跟着动. Not for transcript-driven editing, programmatic scene generation, or subtitle work.",
+      "description": "Creates static image memes from recognizable original templates and video/GIF memes with frame-accurate image overlays. Use for memes, 梗图, 表情包, reaction GIFs, captioning an established template, covering faces in video, or 把 logo/头像贴到视频里跟着动. Reuse the canonical static template; never substitute a lookalike redraw. Not for transcript editing, programmatic scene generation, or subtitles.",
       "source": "./meme-creator",
       "strict": false,
-      "version": "1.1.1",
+      "version": "1.2.0",
       "category": "media",
       "keywords": [
         "meme",
@@ -1343,7 +1343,10 @@
         "csrt",
         "sticker",
         "avatar",
-        "logo"
+        "logo",
+        "static-meme",
+        "meme-template",
+        "梗图模板"
       ]
     },
     {
