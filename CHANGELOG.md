@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **meme-creator** (v1.1.1 → v1.2.0). Require canonical original-template reuse for established static meme formats, preserve the video/GIF tracking route, and verify caption placement against the final rendered image.
+
 - **claude-code-hooks** (`daymade-claude-code` v5.3.62). Test constructed shell arguments and replay relative paths against the call that issued them.
 
 - **github-ops** (v1.20.32 → v1.20.33). Check the author address chosen for a public squash merge and verify attribution on the landed commit.
