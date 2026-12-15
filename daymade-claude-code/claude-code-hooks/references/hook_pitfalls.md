@@ -3778,6 +3778,15 @@ action, and a nonblocking fault must not be reported as a healthy no-match.
   `{"command": null, "patch": "..."}` payload (expect no fallback), and Codex
   rollout `Stop` fixtures covering unverified block, one-bite
   `stop_hook_active: true` pass, and verified pass.
+- **Shell events:** replay the tool names and payloads the active host emits
+  through the registered matcher and dispatcher. A passing `Bash` fixture
+  (`tool_input.command`) leaves `exec_command` and `functions.exec_command`
+  (`tool_input.cmd`) untested. For `exec` or `functions.exec` code envelopes,
+  inspect literal tool calls without executing the cell. For a size guard,
+  put a small and a large file with the same name in different directories.
+  Keep the relative command fixed and vary the call's `workdir` against the
+  event's `cwd`. Assert which rule fired, that the small case passed and
+  that the suggested alternative works. Report unresolved dynamic calls separately.
 
 ## 80. Inline long CJK arguments can fail a guard's request parsing — route the payload through a file
 
@@ -4288,6 +4297,10 @@ action, and a nonblocking fault must not be reported as a healthy no-match.
      `-k` patterns) instead of `"test_a or test_b"`, and verify that the run
      actually executed the expected tests (`Ran N tests` with `N >= expected`)
      rather than treating exit `0` alone as proof (#46).
+     If a test loads a second suite in-process, use a fresh `unittest.TestLoader()`
+     for that suite. The outer runner can leave its `-k` filter on
+     `defaultTestLoader`. Run with a filter matching only the parent and
+     assert the intended child test IDs still ran.
 
 ## 91. Git hooks inheriting `GIT_DIR` into temp `git init` corrupt parent repos into `core.bare = true`, and mocked CLI stubs hide format-template bugs
 
