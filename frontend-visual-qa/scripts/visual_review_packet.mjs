@@ -3,7 +3,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { createRequire } from "node:module";
 import { resolveBrowserPath } from "./browser_runtime.mjs";
-import { readJson, sha256, options, specCoverage, defaultViewports } from "./visual_review_contract.mjs";
+import { readJson, sha256, options, specCoverage, defaultViewports, captureDpr } from "./visual_review_contract.mjs";
 import { inspectViewport } from "./visual_review_zones.mjs";
 
 const actions = new Set(["click", "fill", "press", "waitForSelector", "waitMs"]);
@@ -59,7 +59,7 @@ async function capture(browser, state, viewport, index, out, storageState) {
   let context;
   try {
     result.error = "context";
-    context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 2, storageState });
+    context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: captureDpr, storageState });
     const page = await context.newPage();
     page.setDefaultTimeout(10000);
     page.on("console", (message) => { if (message.type() === "error") telemetry.console_errors++; });
@@ -83,7 +83,7 @@ async function capture(browser, state, viewport, index, out, storageState) {
       const bytes = await page.screenshot({ fullPage: false, scale: "device", clip: css_rect });
       const pixel_size = { width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20) };
       const expected = css_rect ?? { width, height };
-      if (pixel_size.width !== expected.width * 2 || pixel_size.height !== expected.height * 2) {
+      if (pixel_size.width !== expected.width * captureDpr || pixel_size.height !== expected.height * captureDpr) {
         throw new Error("Unexpected PNG dimensions");
       }
       await fs.writeFile(path.join(out, rel_path), bytes, { flag: "wx" });
@@ -137,7 +137,7 @@ async function writePacket(out, states, coverage) {
   const summary = { views: states.length, failed_views: states.filter((state) => state.error).length,
     crops: states.flatMap((state) => state.crops).length };
   await fs.writeFile(path.join(out, "review-packet.json"), JSON.stringify({
-    schema_version: 1, generated_at: new Date().toISOString(), ...coverage, states, summary,
+    schema_version: 1, device_scale_factor: captureDpr, generated_at: new Date().toISOString(), ...coverage, states, summary,
   }, null, 2) + "\n", { flag: "wx" });
 }
 

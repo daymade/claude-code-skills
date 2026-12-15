@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import fs from "node:fs";
 import path from "node:path";
-import { counts, imageProof, stateImages, specCoverage, viewKey, digestPattern, options, packetDigest, readJson, sha256 } from "./visual_review_contract.mjs";
+import { counts, imageProof, stateImages, specCoverage, viewKey, viewportSize, captureDpr, digestPattern, options, packetDigest, readJson, sha256 } from "./visual_review_contract.mjs";
 
 const object = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 const text = (value) => typeof value === "string" && value.length > 0;
@@ -19,7 +19,7 @@ function validatePacket(packet) {
   const files = new Set();
   const views = new Set();
   for (const state of packet.states) {
-    assert(object(state) && text(state.state_id) && text(state.viewport)
+    assert(object(state) && text(state.state_id) && viewportSize(state.viewport)
       && (state.error === null || text(state.error)) && Array.isArray(state.crops), "invalid_state");
     const view = viewKey(state.state_id, state.viewport);
     assert(!views.has(view), "duplicate_view");
@@ -34,9 +34,10 @@ function validatePacket(packet) {
       assert(object(state.full_shot), "invalid_full_shot");
     }
     for (const crop of state.crops) {
-      assert(object(crop) && crop.state_id === state.state_id && crop.viewport === state.viewport
+      assert(object(crop) && crop.state_id === state.state_id && viewportSize(crop.viewport) && viewKey(crop.state_id, crop.viewport) === view
         && text(crop.zone) && object(crop.css_rect)
-        && ["x", "y", "width", "height"].every((key) => count(crop.css_rect[key]))
+        && ["x", "y", "width", "height"].every((key) =>
+          Number.isFinite(crop.css_rect[key]) && crop.css_rect[key] >= 0)
         && crop.css_rect.width > 0 && crop.css_rect.height > 0, "invalid_crop");
     }
     for (const image of [state.full_shot, ...state.crops].filter((item) => item !== null)) {
@@ -52,7 +53,7 @@ function validatePacket(packet) {
 
 function verifyCoverage(states, { spec_views, spec_cardinality }, add) {
   assert(Array.isArray(spec_views) && spec_views.length && spec_views.every((view) =>
-    text(view?.state_id) && text(view.viewport)) && Array.isArray(spec_cardinality)
+    text(view?.state_id) && viewportSize(view.viewport)) && Array.isArray(spec_cardinality)
     && spec_cardinality.every((floor) => text(floor?.state_id) && text(floor.selector)
       && count(floor.min_count)), "invalid_spec_coverage");
   const views = new Map(states.map((state) => [viewKey(state.state_id, state.viewport), state]));
@@ -84,6 +85,9 @@ function verify(packet, verdict, directory, coverage) {
   assert(object(verdict) && typeof verdict.reviewer_context_isolated === "boolean"
     && ["pass", "fail"].includes(verdict.status) && Array.isArray(verdict.findings)
     && (verdict.packet_sha256 === undefined || digest(verdict.packet_sha256)), "invalid_verdict");
+  const scales = [packet.device_scale_factor, packet.dpr].filter((value) => value !== undefined);
+  const dpr = scales.length ? scales[0] : captureDpr;
+  assert(Number.isFinite(dpr) && dpr >= 1 && scales.every((value) => value === dpr), "invalid_dpr");
   const reasons = [];
   const add = (code, details = {}) => reasons.push({ code, ...details });
   const images = packet.states.flatMap(stateImages);
@@ -130,7 +134,8 @@ function verify(packet, verdict, directory, coverage) {
       const threshold = key === "horizontal_overflow_px" ? 1 : 0;
       if (state.physics?.[key] > threshold) add("physics", { ...view, metric: key });
     }
-    for (const image of [state.full_shot, ...state.crops].filter(Boolean)) {
+    const viewport = viewportSize(state.viewport);
+    for (const image of stateImages(state)) {
       const details = { rel_path: image.rel_path };
       try {
         const file = imageFile(directory, image.rel_path);
@@ -147,10 +152,19 @@ function verify(packet, verdict, directory, coverage) {
         if (bytes.length < 33 || bytes.subarray(0, 8).toString("hex") !== "89504e470d0a1a0a"
             || bytes.readUInt32BE(8) !== 13 || bytes.toString("ascii", 12, 16) !== "IHDR") {
           add("invalid_png", details);
-        } else if (bytes.readUInt32BE(16) !== image.pixel_size.width
-            || bytes.readUInt32BE(20) !== image.pixel_size.height
-            || (image.css_rect && (image.pixel_size.width !== image.css_rect.width * 2
-              || image.pixel_size.height !== image.css_rect.height * 2))) {
+          continue;
+        }
+        const isCrop = image !== state.full_shot;
+        const rect = isCrop ? image.css_rect : viewport;
+        const tolerance = isCrop ? 2 : Number.isInteger(dpr) ? 0 : 1;
+        const width = bytes.readUInt32BE(16);
+        const height = bytes.readUInt32BE(20);
+        if (isCrop && (rect.x + rect.width > viewport.width || rect.y + rect.height > viewport.height)) {
+          add("crop_bounds", details);
+        }
+        if (width !== image.pixel_size.width || height !== image.pixel_size.height
+            || Math.abs(width - Math.round(rect.width * dpr)) > tolerance
+            || Math.abs(height - Math.round(rect.height * dpr)) > tolerance) {
           add("image_dimensions", details);
         }
       } catch {

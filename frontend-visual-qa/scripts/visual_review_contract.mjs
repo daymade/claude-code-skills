@@ -18,7 +18,21 @@ function canonical(value) {
 
 export const packetDigest = (packet) => sha256(canonical(packet));
 export const defaultViewports = ["1440x900", "1280x800"];
-export const viewKey = (stateId, viewport) => JSON.stringify([stateId, viewport]);
+export const captureDpr = 2;
+
+export function viewportSize(viewport) {
+  let size = viewport;
+  if (typeof viewport === "string" && /^[1-9]\d*x[1-9]\d*$/.test(viewport)) {
+    const [width, height] = viewport.split("x").map(Number);
+    size = { width, height };
+  }
+  if (size && [size.width, size.height].every((value) => Number.isSafeInteger(value) && value > 0)) {
+    return { width: size.width, height: size.height };
+  }
+  return null;
+}
+
+export const viewKey = (stateId, viewport) => JSON.stringify([stateId, viewportSize(viewport)]);
 export const stateImages = (state) => [state.full_shot, ...state.crops].filter(Boolean);
 export const imageProof = ({ crop_id, sha256 }) => ({ image_id: crop_id, sha256 });
 
@@ -32,8 +46,8 @@ export function specCoverage(spec) {
   for (const state of spec.states) {
     const { id, viewports = defaultViewports, cardinality } = state ?? {};
     if (typeof id !== "string" || !id.trim() || ids.has(id) || !Array.isArray(viewports)
-        || !viewports.length || new Set(viewports).size !== viewports.length
-        || !viewports.every((view) => typeof view === "string" && /^[1-9]\d{0,3}x[1-9]\d{0,3}$/.test(view))) {
+        || !viewports.length || new Set(viewports.map((view) => viewKey(id, view))).size !== viewports.length
+        || !viewports.every(viewportSize)) {
       throw new Error("invalid_spec");
     }
     ids.add(id);

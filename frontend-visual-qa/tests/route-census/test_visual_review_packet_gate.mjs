@@ -139,12 +139,42 @@ test("capture default viewports, all semantic zones, and native PNGs", async () 
   }
 });
 
-test("quick capture accepts explicit viewport list", async () => {
+test("full viewport geometry rejects a smaller Chromium PNG with matching proof", async () => {
   const out = path.join(root, "quick");
-  const result = await run("packet", ["--url", origin, "--viewports", "800x600", "--out", out]);
+  const result = await run("packet", ["--url", origin, "--viewports", "800x600,640x480", "--out", out]);
   assert.equal(result.code, 0, result.stderr);
-  const { states } = await read(path.join(out, "review-packet.json"));
-  assert.deepEqual(states.map(({ viewport, error }) => [viewport, error]), [["800x600", null]]);
+  const file = path.join(out, "review-packet.json");
+  const captured = await read(file);
+  assert.equal(captured.device_scale_factor, 2);
+  assert.deepEqual(captured.states.map(({ viewport, error }) => [viewport, error]),
+    [["800x600", null], ["640x480", null]]);
+  const [large, small] = captured.states;
+  const spec = path.join(out, "matrix.json");
+  await json(spec, { schema_version: 1, states: [{ id: large.state_id,
+    viewports: [{ width: 800, height: 600 }] }] });
+  captured.states = [large];
+  large.viewport = { width: 800, height: 600 };
+  const check = async (code, reason) => {
+    await json(file, captured);
+    const reviewed_images = [large.full_shot, ...large.crops].map(({ crop_id, sha256 }) =>
+      ({ image_id: crop_id, sha256 }));
+    await verify({ reviewed_images }, code, reason, file, spec);
+  };
+  await check(0);
+  delete captured.device_scale_factor;
+  captured.dpr = 2;
+  await check(0);
+  captured.dpr = 0;
+  await check(2, "malformed_input");
+  captured.dpr = 2;
+  const rect = large.crops[0].css_rect;
+  const x = rect.x;
+  rect.x = 800;
+  await check(1, "crop_bounds");
+  rect.x = x;
+  large.full_shot = small.full_shot;
+  assert.deepEqual(large.full_shot.pixel_size, { width: 1280, height: 960 });
+  await check(1, "image_dimensions");
 });
 
 test("complete image proof passes with or without an additional packet digest", async () => {
