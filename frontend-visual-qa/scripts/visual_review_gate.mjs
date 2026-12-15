@@ -1,13 +1,13 @@
 #!/usr/bin/env node
 import fs from "node:fs";
 import path from "node:path";
-import { counts, cropProof, digestPattern, options, packetDigest, readJson, sha256 } from "./visual_review_contract.mjs";
+import { counts, imageProof, stateImages, specCoverage, viewKey, digestPattern, options, packetDigest, readJson, sha256 } from "./visual_review_contract.mjs";
 
 const object = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 const text = (value) => typeof value === "string" && value.length > 0;
 const count = (value) => Number.isSafeInteger(value) && value >= 0;
 const digest = (value) => typeof value === "string" && digestPattern.test(value);
-const proof = (value) => object(value) && text(value.crop_id) && digest(value.sha256);
+const proof = (value) => object(value) && text(value.image_id) && digest(value.sha256);
 
 function assert(condition, message) {
   if (!condition) throw new Error(message);
@@ -16,13 +16,12 @@ function assert(condition, message) {
 function validatePacket(packet) {
   assert(object(packet) && packet.schema_version === 1 && Array.isArray(packet.states)
     && packet.states.length, "invalid_packet");
-  const ids = new Set();
   const files = new Set();
   const views = new Set();
   for (const state of packet.states) {
     assert(object(state) && text(state.state_id) && text(state.viewport)
       && (state.error === null || text(state.error)) && Array.isArray(state.crops), "invalid_state");
-    const view = JSON.stringify([state.state_id, state.viewport]);
+    const view = viewKey(state.state_id, state.viewport);
     assert(!views.has(view), "duplicate_view");
     views.add(view);
     assert(state.cardinality === null || (object(state.cardinality)
@@ -35,57 +34,92 @@ function validatePacket(packet) {
       assert(object(state.full_shot), "invalid_full_shot");
     }
     for (const crop of state.crops) {
-      assert(proof(crop) && crop.state_id === state.state_id && crop.viewport === state.viewport
+      assert(object(crop) && crop.state_id === state.state_id && crop.viewport === state.viewport
         && text(crop.zone) && object(crop.css_rect)
         && ["x", "y", "width", "height"].every((key) => count(crop.css_rect[key]))
-        && crop.css_rect.width > 0 && crop.css_rect.height > 0
-        && crop.pixel_size?.width === 2 * crop.css_rect.width
-        && crop.pixel_size?.height === 2 * crop.css_rect.height, "invalid_crop");
+        && crop.css_rect.width > 0 && crop.css_rect.height > 0, "invalid_crop");
     }
     for (const image of [state.full_shot, ...state.crops].filter((item) => item !== null)) {
-      assert(object(image) && digest(image.sha256) && text(image.rel_path)
+      assert(object(image) && text(image.crop_id) && digest(image.sha256)
+        && count(image.pixel_size?.width) && image.pixel_size.width > 0
+        && count(image.pixel_size?.height) && image.pixel_size.height > 0 && text(image.rel_path)
         && /^[\w-]+(?:\/[\w-]+)*\.png$/.test(image.rel_path)
         && !files.has(image.rel_path), "invalid_image");
       files.add(image.rel_path);
     }
-    for (const crop of state.crops) {
-      assert(!ids.has(crop.crop_id), "duplicate_crop_id");
-      ids.add(crop.crop_id);
-    }
   }
 }
 
-function verify(packet, verdict, directory) {
+function verifyCoverage(states, { spec_views, spec_cardinality }, add) {
+  assert(Array.isArray(spec_views) && spec_views.length && spec_views.every((view) =>
+    text(view?.state_id) && text(view.viewport)) && Array.isArray(spec_cardinality)
+    && spec_cardinality.every((floor) => text(floor?.state_id) && text(floor.selector)
+      && count(floor.min_count)), "invalid_spec_coverage");
+  const views = new Map(states.map((state) => [viewKey(state.state_id, state.viewport), state]));
+  const floors = new Map(spec_cardinality.map((floor) => [floor.state_id, floor]));
+  assert(new Set(spec_views.map((view) => viewKey(view.state_id, view.viewport))).size === spec_views.length
+    && floors.size === spec_cardinality.length && spec_cardinality.every((floor) =>
+      spec_views.some((view) => view.state_id === floor.state_id)), "invalid_spec_coverage");
+  for (const view of spec_views) {
+    const state = views.get(viewKey(view.state_id, view.viewport));
+    const floor = floors.get(view.state_id);
+    if (!state) add("missing_spec_view", view);
+    else if (floor && (state.cardinality?.selector !== floor.selector
+      || state.cardinality.min_count !== floor.min_count
+      || state.cardinality.passed !== true
+      || state.cardinality.observed_count < floor.min_count)) add("spec_cardinality", view);
+  }
+}
+
+function imageFile(directory, relative) {
+  let file = directory;
+  for (const part of relative.split("/")) {
+    file = path.join(file, part);
+    if (fs.lstatSync(file).isSymbolicLink()) return null;
+  }
+  return file;
+}
+
+function verify(packet, verdict, directory, coverage) {
   assert(object(verdict) && typeof verdict.reviewer_context_isolated === "boolean"
     && ["pass", "fail"].includes(verdict.status) && Array.isArray(verdict.findings)
-    && verdict.findings.every((item) => object(item) && text(item.severity))
-    && (verdict.packet_sha256 === undefined || digest(verdict.packet_sha256))
-    && (verdict.reviewed_crops === undefined || (Array.isArray(verdict.reviewed_crops)
-      && verdict.reviewed_crops.every(proof))), "invalid_verdict");
+    && (verdict.packet_sha256 === undefined || digest(verdict.packet_sha256)), "invalid_verdict");
   const reasons = [];
   const add = (code, details = {}) => reasons.push({ code, ...details });
-  const crops = packet.states.flatMap((state) => state.crops);
+  const images = packet.states.flatMap(stateImages);
+  const ids = new Set(images.map(({ crop_id }) => crop_id));
+  if (ids.size !== images.length) add("duplicate_image_id");
+  if (packet.spec_views !== undefined || packet.spec_cardinality !== undefined) {
+    verifyCoverage(packet.states, packet, add);
+  }
+  if (coverage) verifyCoverage(packet.states, coverage, add);
   if (verdict.schema_version !== 1) add("verdict_schema");
   if (!verdict.reviewer_context_isolated) add("reviewer_context");
   if (verdict.packet_sha256 !== undefined && verdict.packet_sha256 !== packetDigest(packet)) {
     add("packet_digest");
   }
-  if (verdict.reviewed_crops !== undefined) {
-    const reviewed = new Map(verdict.reviewed_crops.map(({ crop_id, sha256 }) => [crop_id, sha256]));
-    if (reviewed.size !== crops.length || verdict.reviewed_crops.length !== crops.length) {
-      add("crop_coverage");
+  const proofs = verdict.reviewed_images;
+  if (!Array.isArray(proofs) || !proofs.every(proof)) add("image_coverage");
+  else {
+    const reviewed = new Map(proofs.map(({ image_id, sha256 }) => [image_id, sha256]));
+    if (reviewed.size !== images.length || proofs.length !== images.length) add("image_coverage");
+    for (const image of images) {
+      if (reviewed.get(image.crop_id) !== image.sha256) add("image_proof", { image_id: image.crop_id });
     }
-    for (const crop of crops) {
-      if (reviewed.get(crop.crop_id) !== crop.sha256) add("crop_proof", { crop_id: crop.crop_id });
-    }
-  } else if (verdict.packet_sha256 === undefined) add("missing_review_proof");
+  }
 
   if (verdict.status !== "pass") add("verdict_status");
   for (const finding of verdict.findings) {
-    const severity = finding.severity.toUpperCase();
-    if (severity !== "P2") add(["P0", "P1"].includes(severity) ? "blocking_finding" : "unknown_severity");
+    const severity = typeof finding?.severity === "string" ? finding.severity.toUpperCase() : "";
+    if (!["P0", "P1", "P2"].includes(severity)) add("unknown_severity");
+    else if (severity !== "P2") add("blocking_finding");
+    if (!object(finding) || !ids.has(finding.image_id ?? finding.crop_id)
+        || typeof finding.description !== "string" || finding.description.trim().length < 4) {
+      add("invalid_finding");
+    }
   }
 
+  const inodes = new Set();
   for (const state of packet.states) {
     const view = { state_id: state.state_id, viewport: state.viewport };
     if (state.error !== null) add("state_failed", view);
@@ -97,17 +131,27 @@ function verify(packet, verdict, directory) {
       if (state.physics?.[key] > threshold) add("physics", { ...view, metric: key });
     }
     for (const image of [state.full_shot, ...state.crops].filter(Boolean)) {
-      const file = path.join(directory, image.rel_path);
       const details = { rel_path: image.rel_path };
       try {
-        const real = fs.realpathSync(file);
-        if (!real.startsWith(directory + path.sep) || !fs.statSync(real).isFile()) {
+        const file = imageFile(directory, image.rel_path);
+        const stat = file ? fs.statSync(file, { bigint: true }) : null;
+        if (!stat?.isFile()) {
           add("invalid_image_path", details);
-        } else {
-          const bytes = fs.readFileSync(real);
-          if (sha256(bytes) !== image.sha256 || bytes.subarray(0, 8).toString("hex") !== "89504e470d0a1a0a") {
-            add("image_digest", details);
-          }
+          continue;
+        }
+        const inode = `${stat.dev}:${stat.ino}`;
+        if (inodes.has(inode)) add("duplicate_image_file", details);
+        inodes.add(inode);
+        const bytes = fs.readFileSync(file);
+        if (sha256(bytes) !== image.sha256) add("image_digest", details);
+        if (bytes.length < 33 || bytes.subarray(0, 8).toString("hex") !== "89504e470d0a1a0a"
+            || bytes.readUInt32BE(8) !== 13 || bytes.toString("ascii", 12, 16) !== "IHDR") {
+          add("invalid_png", details);
+        } else if (bytes.readUInt32BE(16) !== image.pixel_size.width
+            || bytes.readUInt32BE(20) !== image.pixel_size.height
+            || (image.css_rect && (image.pixel_size.width !== image.css_rect.width * 2
+              || image.pixel_size.height !== image.css_rect.height * 2))) {
+          add("image_dimensions", details);
         }
       } catch {
         add("image_unreadable", details);
@@ -120,7 +164,7 @@ function verify(packet, verdict, directory) {
 try {
   const [command, ...args] = process.argv.slice(2);
   const flags = options(args, command === "template" ? { "--packet": true }
-    : { "--packet": true, "--verdict": true, "--json": false });
+    : { "--packet": true, "--verdict": true, "--spec": true, "--json": false });
   assert(flags["--packet"] && (command === "template" || (command === "verify" && flags["--verdict"])),
     "invalid_arguments");
   const packet = readJson(flags["--packet"]);
@@ -128,11 +172,12 @@ try {
   if (command === "template") {
     console.log(JSON.stringify({
       schema_version: 1, reviewer_context_isolated: false, packet_sha256: packetDigest(packet),
-      status: "fail", reviewed_crops: cropProof(packet.states.flatMap((state) => state.crops)), findings: [],
+      status: "fail", reviewed_images: packet.states.flatMap(stateImages).map(imageProof), findings: [],
     }, null, 2));
   } else {
     const reasons = verify(packet, readJson(flags["--verdict"]),
-      fs.realpathSync(path.dirname(path.resolve(flags["--packet"]))));
+      fs.realpathSync(path.dirname(path.resolve(flags["--packet"]))),
+      flags["--spec"] ? specCoverage(readJson(flags["--spec"])) : undefined);
     console.log(JSON.stringify({ passed: !reasons.length, reasons }, null, flags["--json"] ? 0 : 2));
     process.exitCode = reasons.length ? 1 : 0;
   }

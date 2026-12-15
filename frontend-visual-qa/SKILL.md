@@ -314,6 +314,8 @@ as the primary craft check. Capture populated routes and overlays with
 [visual_review_packet.mjs](scripts/visual_review_packet.mjs), give an isolated
 reviewer the blind brief and PNGs, and require a passing
 [visual_review_gate.mjs](scripts/visual_review_gate.mjs) result before delivery.
+Verify matrix captures with the original `--spec` and a verdict that binds every
+full viewport and zone crop.
 
 Capture the whole visible composition before zooming into the defect, then the
 affected component, relevant responsive widths, and lower sections. Open every

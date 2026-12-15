@@ -12,7 +12,7 @@ Run from that project and use an empty output directory.
 
 ```sh
 node <skill-root>/scripts/visual_review_packet.mjs --spec matrix.json --out review
-node <skill-root>/scripts/visual_review_gate.mjs verify --packet review/review-packet.json --verdict blind-critique-verdict.json --json
+node <skill-root>/scripts/visual_review_gate.mjs verify --spec matrix.json --packet review/review-packet.json --verdict blind-critique-verdict.json --json
 ```
 
 Use the gate exit status for acceptance. Exit 0 passes, exit 1 blocks with
@@ -52,10 +52,13 @@ application data. Inspect screenshots for visible sensitive content before
 sharing. Keep author rationale, source, diffs, matrix, and contact sheet out of
 the reviewer context. The isolation flag records the reviewer's attestation.
 
-Require exact crop ID and digest coverage for blind verdicts. The gate also
-accepts a canonical packet digest as the sole binding. When a verdict supplies
-both proofs, require both to match. The gate reads every referenced PNG and
-checks the state result, density floor, physics, and finding severity.
+Include every full viewport and zone crop in `reviewed_images` with its image
+ID and exact SHA-256. Attach each finding to an image ID and describe the
+visible defect in at least four characters. The gate checks image integrity,
+state results, physics, and findings. Matrix captures record the expected
+state and viewport pairs and density floors. Supply the original `--spec` to
+verify those requirements independently of the packet metadata. For a quick
+single-page capture, omit `--spec` from verification.
 
 ## Symptom-heuristic freeze policy
 

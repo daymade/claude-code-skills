@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { sha256 } from "../../scripts/visual_review_contract.mjs";
 
 const script = (name) => fileURLToPath(new URL(`../../scripts/visual_review_${name}.mjs`, import.meta.url));
-const html = (rows, overflow, broken, faults) => `<!doctype html><style>
+const html = (rows, overflow, broken, faults, density) => `<!doctype html><style>
 body{margin:0;font:16px system-ui} header{height:56px;background:#dde4ee}
 .subbar{height:48px;background:#eef0f4} aside{position:fixed;top:104px;bottom:0;width:150px}
 main{margin-left:160px} footer{position:fixed;bottom:0;width:100%;background:#ddd;height:32px}
@@ -17,7 +17,9 @@ main{margin-left:160px} footer{position:fixed;bottom:0;width:100%;background:#dd
 </style><header>Workspace</header><div role="toolbar" class="subbar">
 <button onclick="document.querySelector('[role=menu]').hidden=false">Open</button>
 <input aria-label="Filter"></div><aside>Navigation</aside>
-<main><h1>Records</h1><ul>${Array.from({ length: rows }, (_, i) => `<li>Record ${i + 1}</li>`).join("")}</ul>
+<main><h1>Records</h1>
+${density ? '<span class="density" style="display:block;width:0;height:0"></span><span class="density" style="display:block;margin-top:950px">Record</span><span class="below">Second record</span><span class="density" style="opacity:0">Invisible</span><span class="density" style="visibility:hidden">Hidden</span><span class="density" style="display:none">None</span>' : ""}
+<ul>${Array.from({ length: rows }, (_, i) => `<li>Record ${i + 1}</li>`).join("")}</ul>
 ${overflow ? '<div style="width:2000px">Wide content</div>' : ""}
 ${broken ? '<img src="/missing">' : ""}
 ${faults ? '<script>console.error("Fixture error"); fetch("/missing"); throw Error("Fixture");</script>' : ""}
@@ -35,7 +37,7 @@ function run(name, args) {
   });
 }
 
-let root, server, good, bad, packet, template, origin;
+let root, server, good, bad, packet, template, origin, goodSpec;
 const json = async (file, value) => fs.writeFile(file, JSON.stringify(value));
 const read = async (file) => JSON.parse(await fs.readFile(file, "utf8"));
 
@@ -47,7 +49,7 @@ before(async () => {
       return;
     }
     res.writeHead(200, { "Content-Type": "text/html" }).end(html(
-      req.url === "/toy" ? 2 : 12, req.url === "/wide", req.url === "/broken", req.url === "/faults",
+      req.url === "/toy" ? 2 : 12, req.url === "/wide", req.url === "/broken", req.url === "/faults", req.url === "/density",
     ));
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -67,17 +69,21 @@ before(async () => {
   }] });
   for (const [name, states] of [
     ["good", [populated, overlay]],
-    ["bad", [populated, overlay, ...["toy", "wide", "broken", "faults", "action"].map((id) => ({
+    ["bad", [populated, overlay, ...[".density", ".density,.below"].map((selector, index) => ({
+      ...populated, id: `density-${index}`, path: "/density", viewports: ["1280x800"], extra_zones: [],
+      cardinality: { selector, min_count: 2, label: "Density" },
+    })), ...["toy", "wide", "broken", "faults", "action"].map((id) => ({
       ...populated, id, path: `/${id}`, viewports: ["1280x800"],
       actions: id === "action" ? [{ type: "click", selector: ".absent" }] : [],
     }))]],
   ]) {
-    const spec = path.join(root, "matrix.json");
+    const spec = path.join(root, `${name}-matrix.json`);
     await json(spec, { schema_version: 1, storage_state: storage, states });
     const out = path.join(root, name);
     const capture = await run("packet", ["--spec", spec, "--out", out]);
     assert.equal(capture.code, 0, capture.stderr);
   }
+  goodSpec = path.join(root, "good-matrix.json");
   good = path.join(root, "good", "review-packet.json");
   bad = path.join(root, "bad", "review-packet.json");
   packet = await read(good);
@@ -91,11 +97,11 @@ after(async () => {
   if (root) await fs.rm(root, { recursive: true, force: true });
 });
 
-async function verify(verdict, code, reason, packetFile = good) {
+async function verify(verdict, code, reason, packetFile = good, spec) {
   const { packet_sha256, ...base } = template;
   const verdictFile = path.join(root, "verdict.json");
   await json(verdictFile, { ...base, status: "pass", reviewer_context_isolated: true, ...verdict });
-  const result = await run("gate", ["verify", "--packet", packetFile, "--verdict", verdictFile, "--json"]);
+  const result = await run("gate", ["verify", "--packet", packetFile, "--verdict", verdictFile, "--json", ...(spec ? ["--spec", spec] : [])]);
   assert.equal(result.code, code, result.stdout + result.stderr);
   const report = JSON.parse(result.stdout);
   assert.equal(report.passed, code === 0);
@@ -141,18 +147,23 @@ test("quick capture accepts explicit viewport list", async () => {
   assert.deepEqual(states.map(({ viewport, error }) => [viewport, error]), [["800x600", null]]);
 });
 
-test("complete proof and packet digest each pass", async () => {
+test("complete image proof passes with or without an additional packet digest", async () => {
   await verify({}, 0);
-  await verify({ packet_sha256: template.packet_sha256, reviewed_crops: undefined }, 0);
+  await verify({ packet_sha256: template.packet_sha256 }, 0, undefined, good, goodSpec);
+  await verify({ packet_sha256: template.packet_sha256, reviewed_images: undefined }, 1, "image_coverage");
 });
 
 test("missing, duplicated, stale crop proof and stale packet digest block", async () => {
-  const [first, ...rest] = template.reviewed_crops;
-  await verify({ reviewed_crops: rest }, 1, "crop_coverage");
-  await verify({ reviewed_crops: [rest[0], ...rest] }, 1, "crop_coverage");
-  await verify({ reviewed_crops: [{ ...first, sha256: "0".repeat(64) }, ...rest] }, 1, "crop_proof");
+  const [first, ...rest] = template.reviewed_images;
+  assert.equal(first.image_id, packet.states[0].full_shot.crop_id);
+  assert.equal(first.sha256, packet.states[0].full_shot.sha256);
+  const missingCrop = template.reviewed_images.filter(({ image_id }) => image_id !== packet.states[0].crops[0].crop_id);
+  await verify({ reviewed_images: missingCrop }, 1, "image_coverage");
+  await verify({ reviewed_images: rest }, 1, "image_coverage");
+  await verify({ reviewed_images: [rest[0], ...rest] }, 1, "image_coverage");
+  await verify({ reviewed_images: [{ ...first, sha256: "0".repeat(64) }, ...rest] }, 1, "image_proof");
   await verify({ packet_sha256: "0".repeat(64) }, 1, "packet_digest");
-  await verify({ reviewed_crops: rest, packet_sha256: template.packet_sha256 }, 1, "crop_coverage");
+  await verify({ reviewed_images: rest, packet_sha256: template.packet_sha256 }, 1, "image_coverage");
 });
 
 test("live byte drift and missing files block for crops and full views", async () => {
@@ -175,9 +186,14 @@ test("live byte drift and missing files block for crops and full views", async (
 test("review isolation, status and severity are fail-closed", async () => {
   await verify({ reviewer_context_isolated: false }, 1, "reviewer_context");
   await verify({ status: "fail" }, 1, "verdict_status");
-  for (const severity of ["P0", "p1"]) await verify({ findings: [{ severity }] }, 1, "blocking_finding");
-  await verify({ findings: [{ severity: "P3" }] }, 1, "unknown_severity");
-  await verify({ findings: [{ severity: "p2" }] }, 0);
+  const finding = { image_id: template.reviewed_images[0].image_id, description: "Uneven spacing" };
+  for (const severity of ["P0", "p1"]) await verify({ findings: [{ ...finding, severity }] }, 1, "blocking_finding");
+  await verify({ findings: [{ ...finding, severity: "P3" }] }, 1, "unknown_severity");
+  await verify({ findings: [{ ...finding, severity: "p2" }] }, 0);
+  for (const incomplete of [{ severity: "P2" }, { ...finding, image_id: "unknown", severity: "P2" },
+    { ...finding, description: "  no  ", severity: "P2" }]) {
+    await verify({ findings: [incomplete] }, 1, "invalid_finding");
+  }
   await verify({ findings: null }, 2, "malformed_input");
   await verify({ schema_version: 2 }, 1, "verdict_schema");
 });
@@ -188,6 +204,10 @@ test("capture failures, cardinality and browser physics block independently of t
   assert.equal(state("toy").cardinality.observed_count, 2);
   assert.equal(state("toy").cardinality.min_count, 10);
   assert.equal(state("toy").error, "cardinality");
+  assert.equal(state("density-0").cardinality.observed_count, 1);
+  assert.equal(state("density-0").error, "cardinality");
+  assert.equal(state("density-1").cardinality.observed_count, 2);
+  assert.equal(state("density-1").error, null);
   assert.equal(state("action").error, "actions");
   assert.ok(state("wide").physics.horizontal_overflow_px > 1);
   assert.equal(state("broken").physics.broken_images, 1);
@@ -201,4 +221,66 @@ test("capture failures, cardinality and browser physics block independently of t
   assert.deepEqual(new Set(report.reasons.filter(({ code }) => code === "physics").map(({ metric }) => metric)),
     new Set(["horizontal_overflow_px", "broken_images", "console_errors", "page_errors", "failed_requests"]));
   assert.ok(report.reasons.some(({ code, state_id }) => code === "state_failed" && state_id === "action"));
+});
+
+async function verifyModified(modify, reason, spec) {
+  const altered = structuredClone(packet);
+  modify(altered);
+  const file = path.join(path.dirname(good), "altered.json");
+  await json(file, altered);
+  const reviewed_images = altered.states.flatMap((state) => [state.full_shot, ...state.crops])
+    .map(({ crop_id, sha256 }) => ({ image_id: crop_id, sha256 }));
+  await verify({ reviewed_images }, 1, reason, file, spec);
+}
+
+test("embedded and external matrix each bind every viewport and floor", async () => {
+  assert.equal(packet.spec_views.length, 4);
+  assert.equal(packet.spec_cardinality[0].selector, "li");
+  for (const mutation of [
+    [({ states }) => states.pop(), "missing_spec_view"],
+    [({ states }) => { states[0].cardinality = null; }, "spec_cardinality"],
+    [({ states }) => { states[0].cardinality.selector = "ul"; }, "spec_cardinality"],
+    [({ states }) => { states[0].cardinality.min_count--; }, "spec_cardinality"],
+  ]) {
+    const [modify, reason] = mutation;
+    await verifyModified(modify, reason);
+    await verifyModified((altered) => {
+      delete altered.spec_views;
+      delete altered.spec_cardinality;
+      modify(altered);
+    }, reason, goodSpec);
+  }
+});
+
+test("PNG geometry and image IDs are verified independently of verdict coverage", async () => {
+  await verifyModified(({ states }) => { states[0].full_shot.pixel_size.width++; }, "image_dimensions");
+  await verifyModified(({ states }) => {
+    states[0].full_shot.crop_id = states[0].crops[0].crop_id;
+  }, "duplicate_image_id");
+});
+
+test("symlinked images, symlinked directories and hardlinked aliases block", async () => {
+  const [state] = packet.states;
+  const dir = path.dirname(good);
+  const source = path.join(dir, state.crops[0].rel_path);
+  for (const [method, reason] of [["symlink", "invalid_image_path"], ["link", "duplicate_image_file"]]) {
+    const relative = `images/${method}.png`;
+    const target = path.join(dir, relative);
+    await fs[method](source, target);
+    try {
+      await verifyModified(({ states }) => {
+        states[0].full_shot = { ...states[0].crops[0], crop_id: state.full_shot.crop_id, rel_path: relative };
+      }, reason);
+    } finally {
+      await fs.unlink(target);
+    }
+  }
+  await fs.symlink(path.join(dir, "images"), path.join(dir, "alias"));
+  try {
+    await verifyModified(({ states }) => {
+      states[0].full_shot.rel_path = `alias/${path.basename(state.full_shot.rel_path)}`;
+    }, "invalid_image_path");
+  } finally {
+    await fs.unlink(path.join(dir, "alias"));
+  }
 });

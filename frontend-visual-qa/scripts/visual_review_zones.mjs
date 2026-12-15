@@ -63,12 +63,16 @@ export function inspectViewport({ cardinality, extra_zones }) {
     for (const { rect } of matches) add(name, rect, pad);
   }
 
-  const observed = cardinality ? nodes(cardinality.selector).filter((element) =>
-    element.checkVisibility({ opacityProperty: true, visibilityProperty: true })
-    && element.getClientRects().length).length : null;
+  const observed = cardinality ? nodes(cardinality.selector).filter((element) => {
+    const rect = element.getBoundingClientRect();
+    const style = getComputedStyle(element);
+    return rect.width > 0 && rect.height > 0 && style.display !== "none"
+      && style.visibility !== "hidden" && Number.parseFloat(style.opacity) > 0
+      && element.checkVisibility({ opacityProperty: true, visibilityProperty: true });
+  }).length : null;
   return {
     cardinality: cardinality ? {
-      label: cardinality.label, observed_count: observed, min_count: cardinality.min_count,
+      label: cardinality.label, selector: cardinality.selector, observed_count: observed, min_count: cardinality.min_count,
       passed: observed >= cardinality.min_count,
     } : null,
     physics: {

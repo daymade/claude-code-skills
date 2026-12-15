@@ -3,10 +3,9 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { createRequire } from "node:module";
 import { resolveBrowserPath } from "./browser_runtime.mjs";
-import { readJson, sha256, options } from "./visual_review_contract.mjs";
+import { readJson, sha256, options, specCoverage, defaultViewports } from "./visual_review_contract.mjs";
 import { inspectViewport } from "./visual_review_zones.mjs";
 
-const defaults = ["1440x900", "1280x800"];
 const actions = new Set(["click", "fill", "press", "waitForSelector", "waitMs"]);
 const text = (value) => typeof value === "string" && value.trim().length > 0;
 const integer = (value) => Number.isSafeInteger(value) && value >= 0;
@@ -20,7 +19,7 @@ function readSpec(flags) {
       || (spec.storage_state !== undefined && !text(spec.storage_state))) throw new Error("Invalid matrix");
   const ids = new Set();
   const states = spec.states.map((state) => {
-    const { id, label, cardinality, actions: steps = [], extra_zones = [], viewports = defaults } = state;
+    const { id, label, cardinality, actions: steps = [], extra_zones = [], viewports = defaultViewports } = state;
     const url = new URL(state.url ?? state.path, state.baseUrl ?? spec.baseUrl);
     if (!text(id) || !text(label) || ids.has(id) || !["http:", "https:"].includes(url.protocol)
         || !Array.isArray(viewports) || !viewports.length || new Set(viewports).size !== viewports.length
@@ -38,7 +37,7 @@ function readSpec(flags) {
   });
   const storageState = spec.storage_state
     ? path.resolve(path.dirname(path.resolve(file)), spec.storage_state) : undefined;
-  return { states, storageState };
+  return { states, storageState, coverage: file ? specCoverage(spec) : {} };
 }
 
 async function perform(page, step) {
@@ -113,7 +112,7 @@ const images = (state) => [state.full_shot, ...state.crops].filter(Boolean);
 
 const imageProof = ({ rel_path, crop_id, sha256 }) => `- ${rel_path} | ${crop_id} | ${sha256}`;
 
-async function writePacket(out, states) {
+async function writePacket(out, states, coverage) {
   const prompt = [
     "# Blind visual critique",
     "Inspect every PNG at native resolution. Use only these images. Be adversarial about visible defects and cite their crop IDs.",
@@ -123,8 +122,8 @@ async function writePacket(out, states) {
     "- Visual Hierarchy & Noise: detect competing emphasis and redundant visual signals.",
     "- State & Overlay Polish: detect awkward anchoring, obscured controls, and incomplete states.",
     "- Data Density & Readability: detect illegible text, inefficient density, and weak scanning structure.",
-    'Return only blind-critique-verdict.json: {"schema_version":1,"reviewer_context_isolated":true,"status":"pass|fail","reviewed_crops":[{"crop_id":"<crop ID>","sha256":"<SHA-256>"}],"findings":[{"severity":"P0|P1|P2","crop_id":"<image ID>","description":"<observable defect>"}]}.',
-    "Echo every zone crop proof from the Zone crops list. Inspect full views for context. Set isolation true only when you received only this brief and the PNGs. Fail for P0 (blocking) or P1 (major) defects. Use P2 for advisory findings.",
+    'Return only blind-critique-verdict.json: {"schema_version":1,"reviewer_context_isolated":true,"status":"pass|fail","reviewed_images":[{"image_id":"<image ID>","sha256":"<SHA-256>"}],"findings":[{"severity":"P0|P1|P2","image_id":"<image ID>","description":"<observable defect>"}]}.',
+    "Echo the ID and SHA-256 of every full view and zone crop. Give each finding a description of at least four characters. Set isolation true only when you received only this brief and the PNGs. Fail for P0 (blocking) or P1 (major) defects. Use P2 for advisory findings.",
     "", "## Full views",
     ...states.flatMap(({ full_shot }) => full_shot ? [imageProof(full_shot)] : []),
     "", "## Zone crops",
@@ -138,7 +137,7 @@ async function writePacket(out, states) {
   const summary = { views: states.length, failed_views: states.filter((state) => state.error).length,
     crops: states.flatMap((state) => state.crops).length };
   await fs.writeFile(path.join(out, "review-packet.json"), JSON.stringify({
-    schema_version: 1, generated_at: new Date().toISOString(), states, summary,
+    schema_version: 1, generated_at: new Date().toISOString(), ...coverage, states, summary,
   }, null, 2) + "\n", { flag: "wx" });
 }
 
@@ -147,7 +146,7 @@ async function main() {
   const out = flags["--out"];
   if (!out || Boolean(flags["--spec"]) === Boolean(flags["--url"])
       || (flags["--spec"] && flags["--viewports"])) throw new Error("Invalid capture arguments");
-  const { states, storageState } = readSpec(flags);
+  const { states, storageState, coverage } = readSpec(flags);
   const require = createRequire(path.join(process.cwd(), "package.json"));
   const { chromium } = require("playwright");
   await fs.mkdir(out, { recursive: true });
@@ -164,7 +163,7 @@ async function main() {
   } finally {
     await browser.close();
   }
-  await writePacket(out, results);
+  await writePacket(out, results, coverage);
 }
 
 main().catch(() => {
