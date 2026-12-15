@@ -1,11 +1,14 @@
 # Task-scoped speaker inference
 
-Load this branch only when the user explicitly authorizes inferring speaker
-identities for a named transcript or task. The executing agent checks the grant
-and produces the artifacts below; no script turns a confidence judgment into
-identity authority. A request to fix names, clean a transcript, or make it readable
-does not supply that grant. If the target is ambiguous, keep speaker labels while
-continuing ordinary correction; resolve only the missing authorization scope.
+Inference-capable by default: the executing agent may infer speaker identities
+from convergent evidence in ordinary correction (2026-12-15 user ruling lifted
+the former "explicit grant required" gate — it was a false-block rule). This
+branch remains the home for the isolation artifacts (separate derived reader,
+raw-byte preservation, provenance recording) whenever a task wants that rigor or
+a scoped grant exists. A request to fix names, clean a transcript, or make it readable
+does not create identity authority by itself; no script turns a confidence judgment into
+identity authority. If the target is ambiguous, keep speaker labels while
+continuing ordinary correction; resolve only the missing evidence scope.
 
 ## Keep correction and assignment separate
 

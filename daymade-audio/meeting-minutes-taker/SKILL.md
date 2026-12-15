@@ -170,7 +170,7 @@ When user provides a project context file (e.g., `context.md`):
 
 #### Phase C: Confirmation Before Proceeding
 
-**CRITICAL**: Never silently assume speaker identity.
+**CRITICAL**: Do not silently assume speaker identity. The executing agent may infer identity from convergent evidence (text referents, forms of address, call structure, system naming, series precedents — 2026-12-15 user ruling lifted the former hard ban); record the basis and mark it as agent inference, never as human confirmation or voiceprint verification; when evidence does not converge, keep the anonymous label and enqueue.
 
 Present analysis summary to user:
 ```
