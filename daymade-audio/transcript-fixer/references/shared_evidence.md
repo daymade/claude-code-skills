@@ -51,7 +51,7 @@ The original people-roster parser reads shared ASR variants; local roster entrie
 win a conflict. The original context parser reads traps from both the pinned
 shared context and local domain file, retaining local vetoes. Stage 2 receives
 only the selected domains' actual context text with pinned source references.
-Names, context text and source claims do not confirm a speaker identity.
+Names, context text and source claims are evidence classes for speaker-identity inference when they converge with other occurrence evidence (2026-12-15 user ruling lifted the former hard ban); record provenance and mark agent inference — never present it as human confirmation or voiceprint verification; non-convergent cases stay anonymous.
 
 `source_publisher` is optional and separate from the reader. It appends
 `dictionary <native-path> --source-key <configured-owner-key>` and optional

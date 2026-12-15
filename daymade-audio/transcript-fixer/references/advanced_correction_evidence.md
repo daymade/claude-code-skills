@@ -523,7 +523,7 @@ recoverable from acoustics.
 checks queue rows only; it is not a completeness claim about the transcript
 (that stays with the full-file path above), and it never overrides the
 person-name gate: a name the engine spells differently still walks the roster
-ladder, and speaker identity is never settled from audio by an agent.
+ladder, and an agent may settle speaker identity from convergent evidence (2026-12-15 user ruling lifted the hard audio/text-inference ban) with recorded provenance — never presented as human confirmation or voiceprint verification; non-convergent cases stay anonymous.
 
 ### In-room artifacts are another independent engine (whiteboard and slide photos)
 

@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **transcript-fixer** (`daymade-audio` v1.65.42 → v1.65.43). Lift the hard text-inference ban on speaker identity (2026-12-15 user ruling: former rule was a false-block); default posture is evidence-based inference with recorded provenance, never presented as human confirmation; non-convergent cases stay anonymous.
+
 - **frontend-visual-qa** (`frontend-visual-qa` v1.22.32 → v1.23.0). Capture populated state matrices and native DPR-2 semantic crops. Gate delivery on browser physics, intact PNGs, and an isolated visual verdict.
 - **frontend-visual-qa** (`frontend-visual-qa` v1.23.0 → v1.24.0). Audit canvas camera stability, exclusion paint, topology, zoom disclosure, rendered type, and editing journeys from a browser contract.
 - **ui-designer** (`ui-designer` v1.0.0 → v1.1.0). Freeze interaction craft and browser acceptance before building a workbench or canvas.
