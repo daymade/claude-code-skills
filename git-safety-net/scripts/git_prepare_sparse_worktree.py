@@ -154,9 +154,10 @@ def linked_write(target: Path, common: Path, *args: str,
     root, admin, shared, index = (Path(os.fsdecode(row)) for row in rows)
     require(root.samefile(target) and target.resolve(strict=True) == target,
             "Git's worktree root differs from the new destination")
-    require(shared.resolve(strict=True) == common
-            and admin.resolve(strict=True).parent == common / "worktrees"
-            and index == admin / "index" and not index.is_symlink(),
+    registrations = common / "worktrees"
+    require(shared.samefile(common) and not registrations.is_symlink()
+            and not admin.is_symlink() and admin.resolve(strict=True).parent.samefile(registrations)
+            and index.name == "index" and index.parent.samefile(admin) and not index.is_symlink(),
             "Expected a private linked worktree and index in the source repository")
     link = target / ".git"
     backlink = (admin / "gitdir").read_bytes().removesuffix(b"\n")
@@ -227,6 +228,8 @@ def initialize(args: argparse.Namespace) -> dict:
     if not common.is_absolute():
         common = source / common
     common = common.resolve(strict=True)
+    require(not (common / "worktrees").is_symlink(),
+            "Refusing redirected Git worktree registration storage")
     # resolve() can retain caller spelling on case-insensitive filesystems.
     require(not any(parent.samefile(common) for parent in target.parents),
             "Do not place a worktree inside Git administrative storage")

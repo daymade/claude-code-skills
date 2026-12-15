@@ -281,10 +281,23 @@ class SparseWorktreeTests(unittest.TestCase):
         self.assertFalse(under_admin.exists())
         self.assertFalse(self.git(self.repo, "branch", "--list", "task/blocked"))
         self.target = alias(parent) / "linked"
-        self.initialize()
+        self.helper("init", "--repo", alias(self.repo), "--base", self.base,
+                    "--worktree", self.target, "--branch", "task/test", "--path", "owned")
         self.assertTrue((parent / "linked/owned/one.txt").is_file())
         self.assertEqual(self.check()["status"], "verified")
         self.assertEqual(self.snapshot(self.repo), before)
+
+    def test_registration_storage_symlink_is_refused_before_writing(self):
+        other = self.root / "elsewhere"
+        other.mkdir()
+        (self.repo / ".git/worktrees").symlink_to(other, target_is_directory=True)
+        result = self.helper("init", "--repo", self.repo, "--base", self.base,
+                             "--worktree", self.target, "--branch", "task/test",
+                             "--path", "owned", expected=1)
+        self.assertIn("registration storage", result["reason"])
+        self.assertFalse(self.target.exists())
+        self.assertFalse(list(other.iterdir()))
+        self.assertFalse(self.git(self.repo, "branch", "--list", "task/test"))
 
     def test_distribution_symlink_from_another_directory(self):
         entry = self.root / "installed bundle with spaces"
