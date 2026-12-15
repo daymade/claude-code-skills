@@ -281,12 +281,11 @@ ${faults ? '<script>console.error("Fixture error"); fetch("/missing"); throw Err
 
 function projectHasPlaywright() {
   const require = createRequire(path.join(process.cwd(), "package.json"));
-  for (const name of ["playwright", "@playwright/test", "playwright-core"]) {
-    try {
-      if (require(name)?.chromium) return true;
-    } catch { /* try the next installed layout */ }
+  try {
+    return Boolean(require("playwright")?.chromium);
+  } catch {
+    return false;
   }
-  return false;
 }
 
 describe("Chromium packet capture", () => {
