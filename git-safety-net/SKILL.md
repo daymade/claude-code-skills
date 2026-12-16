@@ -723,7 +723,9 @@ coordination to prove quiescence and transfer exclusive ownership through final 
 reference adds the moving-ref inventory, dirty-WIP preservation, immutable-candidate, duplicate-PR,
 and final branch-count gates that a single-branch retirement does not need.
 
-**Mixed WIP convergence — one shared checkout, several residue types.** Use this recipe only
+### Mixed WIP convergence
+
+Use this recipe only
 after [Mode E](#mode-e--retire-worktrees-stashes-and-branches-safely) authority and per-path
 evidence are satisfied:
 
@@ -750,15 +752,15 @@ evidence are satisfied:
    A sync result of `OLD == TIP` leaves the index and disk unchecked. If the
    affected files supply local checks, verify the running checks from this
    checkout after alignment.
-2. Restore landed, superseded, or verified-committed-elsewhere overlapping source from the
-   pinned ref (preserving disjoint dirty paths untouched and notifying any active peer
-   owner), remove only logs proven reproducible, and leave `unknown` overlapping paths
-   untouched and blocking.
+2. Identify overlapping source proven landed, superseded, or committed elsewhere before
+   selecting paths for reconciliation. Leave disjoint dirty paths untouched and notify active
+   owners. Unknown overlapping paths block reconciliation. Remove only logs proven reproducible.
 3. Resolve the exact external `sync-main-to-origin.sh`, read its source/usage, and verify the
    `<repo> <pinned-origin/main>` interface plus plan/exit contract before running it; stop if the
    helper is absent or differs. It is not bundled here. For content-only checkout alignment, use
    [git_align_checkout.sh](scripts/git_align_checkout.sh) under its own contract, not as a substitute
-   for ref synchronization.
+   for ref synchronization. If the helper refuses a path, use the repository's documented
+   recovery procedure before replacing any index entry or disk file.
 4. Verify local `main` equals a freshly read remote SHA,
    `git status --porcelain=v1 --untracked-files=all` is empty — or, when Step 2 preserved
    disjoint collaborator dirty paths, contains only those explicitly attributed disjoint
