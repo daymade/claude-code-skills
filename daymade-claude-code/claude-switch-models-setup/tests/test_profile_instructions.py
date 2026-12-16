@@ -1,0 +1,218 @@
+from __future__ import annotations
+
+import os
+from pathlib import Path
+import shlex
+import subprocess
+import tempfile
+import unittest
+
+
+SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "claude-profiles.sh"
+IMPORT = "@~/.claude/CLAUDE.md"
+
+
+class ProfileInstructionTests(unittest.TestCase):
+    def setUp(self) -> None:
+        temporary = tempfile.TemporaryDirectory(prefix="profile-instructions-")
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name).resolve()
+        self.home = self.root / "home with spaces"
+        self.base = self.home / ".claude"
+        self.profiles = self.home / ".claude-profiles"
+        self.settings = self.base / "settings"
+        self.settings.mkdir(parents=True)
+        (self.base / "rules").mkdir()
+        self.main_instructions = self.base / "CLAUDE.md"
+        self.main_instructions.write_text("# global sentinel\n", encoding="utf-8")
+        self.env = {
+            "HOME": str(self.home),
+            "PATH": os.environ["PATH"],
+            "ZDOTDIR": str(self.home),
+            "CLAUDE_BASE_DIR": str(self.base),
+            "CLAUDE_PROFILES_DIR": str(self.profiles),
+            "CLAUDE_PROFILES_CONFIG_DIR": str(self.root / "no-helpers"),
+        }
+
+    def add_profile(self, name: str, content: str | None = None) -> Path:
+        (self.settings / f"{name}.json").write_text("{}\n", encoding="utf-8")
+        directory = self.profiles / name
+        directory.mkdir(parents=True)
+        if content is not None:
+            (directory / "CLAUDE.md").write_text(content, encoding="utf-8")
+        return directory
+
+    def run_profile(self, command: str, *, shell: str = "/bin/bash", stdin: str = "") -> subprocess.CompletedProcess[str]:
+        code = f"source {shlex.quote(str(SCRIPT))}\n{command}"
+        return subprocess.run(
+            [shell, "-c", code],
+            env=self.env,
+            input=stdin,
+            text=True,
+            capture_output=True,
+            timeout=20,
+            check=False,
+        )
+
+    def test_init_creates_and_preserves_imports_idempotently(self) -> None:
+        for shell in ("/bin/bash", "/bin/zsh"):
+            with self.subTest(shell=shell):
+                if not Path(shell).exists():
+                    continue
+                self.setUp()
+                missing = self.add_profile("missing")
+                custom_text = "# local constraints\n- preserve this line\n"
+                custom = self.add_profile("custom", custom_text)
+                already = self.add_profile("already", IMPORT + "\n")
+
+                first = self.run_profile("claude-profiles-init", shell=shell)
+                self.assertEqual(first.returncode, 0, first.stderr + first.stdout)
+                self.assertEqual((missing / "CLAUDE.md").read_text(), IMPORT + "\n")
+                self.assertEqual(
+                    (custom / "CLAUDE.md").read_text(),
+                    IMPORT + "\n\n" + custom_text,
+                )
+                already_before = (already / "CLAUDE.md").read_bytes()
+                self.assertTrue((missing / "rules").is_symlink())
+                self.assertEqual((missing / "rules").resolve(), (self.base / "rules").resolve())
+
+                second = self.run_profile("claude-profiles-init", shell=shell)
+                self.assertEqual(second.returncode, 0, second.stderr + second.stdout)
+                self.assertEqual((already / "CLAUDE.md").read_bytes(), already_before)
+                self.assertEqual((custom / "CLAUDE.md").read_text().count(IMPORT), 1)
+                self.assertEqual(self.main_instructions.read_text(), "# global sentinel\n")
+
+                doctor = self.run_profile("claude-profiles-doctor", shell=shell)
+                self.assertEqual(doctor.returncode, 0, doctor.stderr + doctor.stdout)
+                self.assertNotIn("Unexpected real file: CLAUDE.md", doctor.stdout)
+
+    def test_init_leaves_main_symlink_and_missing_main_untouched(self) -> None:
+        linked = self.add_profile("linked")
+        (linked / "CLAUDE.md").symlink_to(self.main_instructions)
+        result = self.run_profile("claude-profiles-init")
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        self.assertTrue((linked / "CLAUDE.md").is_symlink())
+        self.assertEqual(self.main_instructions.read_text(), "# global sentinel\n")
+
+        self.add_profile("no-global")
+        self.main_instructions.unlink()
+        result = self.run_profile("claude-profiles-init")
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        self.assertFalse((self.profiles / "no-global" / "CLAUDE.md").exists())
+
+    def test_init_rejects_unsafe_instruction_targets_without_overwriting(self) -> None:
+        external = self.root / "external.md"
+        external.write_text("# external local file\n", encoding="utf-8")
+        linked = self.add_profile("foreign-link")
+        (linked / "CLAUDE.md").symlink_to(external)
+        directory = self.add_profile("directory-target")
+        (directory / "CLAUDE.md").mkdir()
+        healthy = self.add_profile("healthy")
+
+        result = self.run_profile("claude-profiles-init")
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertEqual(external.read_text(), "# external local file\n")
+        self.assertTrue((directory / "CLAUDE.md").is_dir())
+        self.assertEqual((healthy / "CLAUDE.md").read_text(), IMPORT + "\n")
+        self.assertIn("foreign-link", result.stderr)
+        self.assertIn("directory-target", result.stderr)
+
+    def test_doctor_reports_missing_import_until_init_repairs_it(self) -> None:
+        directory = self.add_profile("drifted", "# local only\n")
+        (directory / ".claude.json").write_text("{}\n", encoding="utf-8")
+
+        doctor = self.run_profile("claude-profiles-doctor")
+        self.assertNotEqual(doctor.returncode, 0, doctor.stdout)
+        self.assertIn("CLAUDE.md", doctor.stdout + doctor.stderr)
+
+        repaired = self.run_profile("claude-profiles-init")
+        self.assertEqual(repaired.returncode, 0, repaired.stderr + repaired.stdout)
+        doctor = self.run_profile("claude-profiles-doctor")
+        self.assertEqual(doctor.returncode, 0, doctor.stderr + doctor.stdout)
+
+    def test_custom_base_with_spaces_uses_escaped_import(self) -> None:
+        custom_base = self.root / "custom base with spaces"
+        custom_settings = custom_base / "settings"
+        custom_settings.mkdir(parents=True)
+        main = custom_base / "CLAUDE.md"
+        main.write_text("# custom global\n", encoding="utf-8")
+        (custom_settings / "custom.json").write_text("{}\n", encoding="utf-8")
+        (custom_settings / "raw.json").write_text("{}\n", encoding="utf-8")
+        directory = self.profiles / "custom"
+        raw_directory = self.profiles / "raw"
+        raw_directory.mkdir(parents=True)
+        raw_import = "@" + str(main)
+        (raw_directory / "CLAUDE.md").write_text(raw_import + "\n", encoding="utf-8")
+        (raw_directory / ".claude.json").write_text("{}\n", encoding="utf-8")
+        self.env["CLAUDE_BASE_DIR"] = str(custom_base)
+        expected_import = "@" + str(main).replace(" ", "\\ ")
+
+        doctor = self.run_profile("claude-profiles-doctor")
+        self.assertNotEqual(doctor.returncode, 0, doctor.stdout)
+        self.assertIn("[raw] ERROR: CLAUDE.md must import", doctor.stdout + doctor.stderr)
+
+        initialized = self.run_profile("claude-profiles-init")
+        self.assertEqual(initialized.returncode, 0, initialized.stderr + initialized.stdout)
+        self.assertEqual((directory / "CLAUDE.md").read_text(), expected_import + "\n")
+        self.assertEqual((raw_directory / "CLAUDE.md").read_text(), expected_import + "\n\n" + raw_import + "\n")
+        doctor = self.run_profile("claude-profiles-doctor")
+        self.assertEqual(doctor.returncode, 0, doctor.stderr + doctor.stdout)
+
+        before = (directory / "CLAUDE.md").read_bytes()
+        raw_before = (raw_directory / "CLAUDE.md").read_bytes()
+        repeated = self.run_profile("claude-profiles-init")
+        self.assertEqual(repeated.returncode, 0, repeated.stderr + repeated.stdout)
+        self.assertEqual((directory / "CLAUDE.md").read_bytes(), before)
+        self.assertEqual((raw_directory / "CLAUDE.md").read_bytes(), raw_before)
+
+    def test_code_examples_do_not_count_as_imports(self) -> None:
+        examples = {
+            "fenced": f"```markdown\n{IMPORT}\n```\n",
+            "tilde-fenced": f"~~~text\n{IMPORT}\n~~~\n",
+            "inline": f"`{IMPORT}`\n",
+            "multiline-inline": f"`opening\n{IMPORT}\nclosing`\n",
+        }
+        originals = {}
+        for name, content in examples.items():
+            directory = self.add_profile(name, content)
+            (directory / ".claude.json").write_text("{}\n", encoding="utf-8")
+            originals[name] = content
+        healthy = self.add_profile("healthy", f"`unterminated\n{IMPORT}\n")
+        (healthy / ".claude.json").write_text("{}\n", encoding="utf-8")
+        healthy_before = (healthy / "CLAUDE.md").read_bytes()
+
+        doctor = self.run_profile("claude-profiles-doctor")
+        self.assertNotEqual(doctor.returncode, 0, doctor.stdout)
+        for name in examples:
+            self.assertIn(f"[{name}] ERROR: CLAUDE.md must import", doctor.stdout + doctor.stderr)
+        self.assertNotIn("[healthy] ERROR: CLAUDE.md must import", doctor.stdout + doctor.stderr)
+
+        initialized = self.run_profile("claude-profiles-init")
+        self.assertEqual(initialized.returncode, 0, initialized.stderr + initialized.stdout)
+        for name, original in originals.items():
+            target = self.profiles / name / "CLAUDE.md"
+            self.assertEqual(target.read_text(), IMPORT + "\n\n" + original)
+        self.assertEqual((healthy / "CLAUDE.md").read_bytes(), healthy_before)
+        doctor = self.run_profile("claude-profiles-doctor")
+        self.assertEqual(doctor.returncode, 0, doctor.stderr + doctor.stdout)
+
+        before = {name: (self.profiles / name / "CLAUDE.md").read_bytes() for name in examples}
+        repeated = self.run_profile("claude-profiles-init")
+        self.assertEqual(repeated.returncode, 0, repeated.stderr + repeated.stdout)
+        for name in examples:
+            self.assertEqual((self.profiles / name / "CLAUDE.md").read_bytes(), before[name])
+
+    def test_remove_reaches_confirmation_with_profile_instructions_present(self) -> None:
+        directory = self.add_profile("custom", IMPORT + "\n\n# local only\n")
+        (directory / ".claude.json").write_text("{}\n", encoding="utf-8")
+
+        result = self.run_profile("claude-profile-rm custom", stdin="n\n")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("Profile directory contents", result.stdout)
+        self.assertIn("Cancelled.", result.stdout + result.stderr)
+        self.assertNotIn("Unexpected real file found: CLAUDE.md", result.stdout)
+        self.assertTrue((directory / "CLAUDE.md").exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

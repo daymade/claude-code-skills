@@ -28,6 +28,7 @@ reversible server suppression, and fresh-process acceptance.
 - `CLAUDE_CONFIG_DIR` tells Claude Code CLI which directory to use as its config root.
 - Each profile lives in `~/.claude-profiles/<name>/` with an isolated `.claude.json`.
 - Content directories (`skills/`, `projects/`, `hooks/`, `agents/`, `settings/`) are symlinked back to the main `~/.claude/` directory so you only maintain one copy. Note this shares hook **scripts**, not hook **registration** — registration lives in each profile's own `settings.json` (next bullet).
+- **User instructions — `CLAUDE.md`:** `claude-profiles-init` ensures each profile imports `@~/.claude/CLAUDE.md` while preserving every profile-local instruction. If the main `rules/` directory exists, the shared-directory pass links it into the profile as well. Keep profile-specific constraints in the profile's own file below the import; do not copy the main file or replace a profile-local symlink.
 - **Config layer — `settings.json`:** each profile has its own `settings.json` (Claude Code treats it as config-dir-local), so everything stored there — hook registration, `extraKnownMarketplaces`, `enabledPlugins`, `env` feature flags, `permissions`, behavior preferences — silently drifts the moment it changes in the default profile (measured 2026-07-18: 9/9 real profiles had zero hook registrations). `sync-profile-settings.py` is the converger: registered as a SessionStart hook, it copies every key from the default profile's `settings.json` into **every** profile's, except identity keys (top-level `model` and `advisorModel` — the latter is Anthropic-model routing a third-party endpoint can't serve; and env vars that carry provider routing or Anthropic-native isolation — `ANTHROPIC_*`, `CLAUDE_CODE_SUBAGENT_MODEL`, `ENABLE_TOOL_SEARCH`, `DISABLE_GROWTHBOOK/TELEMETRY/AUTOUPDATER` — which the provider settings file deliberately sets differently). Within `env`, convergence is two-way for non-identity keys: main's keys overwrite the profile's, and a non-identity key main no longer carries is **deleted** from the profile and reported (identity keys are exempt — main never carries them, so their absence is not deletion evidence). Profile-only **top-level** keys are preserved; nested collections inside a key main also has (e.g. `permissions.allow`, `enabledPlugins`) converge wholesale to main's value, and any profile-only nested entries dropped that way are listed (count on write, detail under `--check`) so the loss is visible rather than silent. This is what makes "everything except the model works in every profile" actually hold.
   - **Scope is every profile, in every invocation.** No argument-free, `--all`, or `--check` run ever covers a subset: all of `~/.claude-profiles/*` plus `$CLAUDE_CONFIG_DIR`, every time. A run prints one line **per profile it actually changed** and nothing when there is no drift — so drift shows up in the session-start output instead of hiding, and a silent session start means converged. A `$CLAUDE_CONFIG_DIR` that is unset, empty, or not a profile directory is skipped, never created.
   - **Exit codes:** the argument-free run exits 0 unconditionally — it is a session-start hook and never blocks a session, including when a main file is corrupt (it warns, converges nothing, and exits 0, because a corrupt main reads as empty and converging toward empty would strip hooks from every profile). `--check` exits 1 on drift and 2 on a corrupt main file or a profile it could not read; `--all` writes and exits 2 on those same two failures — the difference between them is that `--check` writes nothing, not which failures return 2. `--check --all` is the same audit as `--check`. One unreadable profile is reported and skipped — it never cancels convergence for the others.
@@ -470,6 +471,17 @@ python3 ~/.config/claude-switch-models-setup/claude-plugins-sync.py
 ```
 
 Then restart the affected Claude Code window.
+
+### Claude Code warns that `~/.claude` instructions no longer load
+
+Claude Code 2.1.347 stopped loading the default profile's instructions implicitly when `CLAUDE_CONFIG_DIR` is set. Run:
+
+```bash
+claude-profiles-init
+claude-profiles-doctor
+```
+
+The init pass adds the global import without duplicating it or overwriting profile-local constraints; the shared-directory pass links `rules/` when the main profile has one. Restart the affected Claude Code window after the doctor passes. The import contract is defined under **How It Works** above.
 
 ### Local source edits do not show up in Claude Code or Codex
 
