@@ -110,6 +110,14 @@ Treat “unsupported” as a hypothesis and investigate alternative documented p
   [knowledge grounding and document alignment](references/knowledge-skill-grounding.md).
   Update directly affected examples/help/docstrings before the first freeze;
   live, replay and synthetic evidence support different claims.
+- For any new domain/workflow Skill or substantial redesign, follow
+  [evidence-first skill design](references/evidence-first-skill-design.md)
+  end-to-end: Composition Verdict → Empirical Ground-Truth & Failure Archaeology
+  (North Star vs. proxy metrics, Invariant Core vs. Surface Variables) → Pre-Code
+  Cross-Rule Conflict Resolution → Thin Prose (~80–150 lines) + Deterministic
+  Stdlib Gates → Independent Bidirectional Adversarial Probe (healthy FP + bypass
+  FN) → Mandatory Real-Task Dogfooding, and clear its 6-point Pre-Ship Anti-Trap
+  Checklist before merging.
 - When an affected job depends on another Skill/tool, required data or permission,
   installation, account setup, a service or a human step, follow
   [first use and recovery](references/first-use-and-resume.md) before drafting.
