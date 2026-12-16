@@ -1,12 +1,15 @@
 #!/usr/bin/env python3
 """Exercise real Git indexes/worktrees in small synthetic repositories."""
 
+from argparse import Namespace
+import importlib.util
 import json
 import os
 from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+from unittest.mock import patch
 
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts/git_prepare_sparse_worktree.py"
@@ -187,6 +190,114 @@ class SparseWorktreeTests(unittest.TestCase):
                              "--path", "../owned", expected=1)
         self.assertIn("repository-relative", result["reason"])
         self.assertFalse(self.target.exists())
+
+    def test_shared_worktree_is_refused_before_registration(self):
+        self.git(self.repo, "config", "extensions.worktreeConfig", "true")
+        included = self.root / "common path"
+        self.git(self.repo, "config", "--file", str(included), "core.worktree",
+                 str(self.repo.resolve()))
+        self.git(self.repo, "config", "include.path", str(included))
+        before = self.snapshot(self.repo)
+        result = self.helper("init", "--repo", self.repo, "--base", self.base,
+                             "--worktree", self.target, "--branch", "task/test",
+                             "--path", "owned", expected=1)
+        self.assertIn("core.worktree", result["reason"])
+        self.assertFalse(self.target.exists())
+        self.assertEqual(self.git(self.repo, "branch", "--list", "task/test"), b"")
+        self.assertEqual(self.snapshot(self.repo), before)
+
+    def test_main_only_worktree_path_does_not_redirect_linked_writes(self):
+        self.git(self.repo, "config", "extensions.worktreeConfig", "true")
+        self.git(self.repo, "config", "--worktree", "core.worktree",
+                 str(self.repo.resolve()))
+        before = self.snapshot(self.repo)
+        self.initialize()
+        self.git(self.target, "sparse-checkout", "set", "--no-cone", "/owned/one.txt")
+        self.assertTrue((self.target / "owned/one.txt").is_file())
+        self.assertFalse((self.target / "owned/two.txt").exists())
+        self.assertEqual(self.snapshot(self.repo), before)
+
+    def test_redirect_after_registration_stops_before_each_write(self):
+        spec = importlib.util.spec_from_file_location("prepare_sparse", SCRIPT)
+        tool = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(tool)
+        self.git(self.repo, "config", "extensions.worktreeConfig", "true")
+        before = self.snapshot(self.repo)
+        original = tool.git
+        stages = ("add", "read-tree", "sparse-checkout", "checkout-index")
+        for num, stage in enumerate(stages[:-1]):
+            target = self.root / f"redirected {num}"
+            calls = []
+
+            def intercept(repo, *args, **kwargs):
+                result = original(repo, *args, **kwargs)
+                step = next((arg for arg in args if arg in stages), None)
+                if step:
+                    calls.append(step)
+                if step == stage:
+                    self.git(target, "config", "--worktree", "core.worktree",
+                             str(self.repo.resolve()))
+                return result
+
+            args = Namespace(repo=self.repo, worktree=target, path=["owned"],
+                             base=self.base, branch=f"test/redirect-{num}")
+            with self.subTest(stage=stage), patch.object(tool, "git", intercept):
+                with self.assertRaisesRegex(tool.Unsafe, "worktree root"):
+                    tool.initialize(args)
+                self.assertEqual(calls, list(stages[:num + 1]))
+                self.assertEqual(self.snapshot(self.repo), before)
+                if stage == "add":
+                    self.assertFalse(self.index_path(target).exists())
+
+    def test_wrong_registration_is_refused_with_an_empty_destination(self):
+        spec = importlib.util.spec_from_file_location("prepare_sparse", SCRIPT)
+        tool = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(tool)
+        self.git(self.repo, "worktree", "add", "--no-checkout", "-b", "test/backlink",
+                 str(self.target), self.base)
+        admin = self.index_path(self.target).parent
+        (admin / "gitdir").write_text(str(self.repo.resolve() / ".git") + "\n")
+        target = self.target.resolve()
+        with self.assertRaisesRegex(tool.Unsafe, "registration"):
+            tool.linked_write(target, self.repo.resolve() / ".git", "read-tree", self.base)
+        self.assertFalse((admin / "index").exists())
+
+    def test_parent_aliases_use_directory_identity(self):
+        parent = self.root / "parent"
+        parent.mkdir()
+        def alias(directory):
+            alternate = directory.with_name(directory.name.upper())
+            if not alternate.exists():
+                alternate.symlink_to(directory, target_is_directory=True)
+            self.assertTrue(directory.samefile(alternate))
+            return alternate
+
+        before = self.snapshot(self.repo)
+        under_admin = alias(self.repo / ".git") / "unsafe"
+        result = self.helper("init", "--repo", self.repo, "--base", self.base,
+                             "--worktree", under_admin, "--branch", "task/blocked",
+                             "--path", "owned", expected=1)
+        self.assertIn("administrative storage", result["reason"])
+        self.assertFalse(under_admin.exists())
+        self.assertFalse(self.git(self.repo, "branch", "--list", "task/blocked"))
+        self.target = alias(parent) / "linked"
+        self.helper("init", "--repo", alias(self.repo), "--base", self.base,
+                    "--worktree", self.target, "--branch", "task/test", "--path", "owned")
+        self.assertTrue((parent / "linked/owned/one.txt").is_file())
+        self.assertEqual(self.check()["status"], "verified")
+        self.assertEqual(self.snapshot(self.repo), before)
+
+    def test_registration_storage_symlink_is_refused_before_writing(self):
+        other = self.root / "elsewhere"
+        other.mkdir()
+        (self.repo / ".git/worktrees").symlink_to(other, target_is_directory=True)
+        result = self.helper("init", "--repo", self.repo, "--base", self.base,
+                             "--worktree", self.target, "--branch", "task/test",
+                             "--path", "owned", expected=1)
+        self.assertIn("registration storage", result["reason"])
+        self.assertFalse(self.target.exists())
+        self.assertFalse(list(other.iterdir()))
+        self.assertFalse(self.git(self.repo, "branch", "--list", "task/test"))
 
     def test_distribution_symlink_from_another_directory(self):
         entry = self.root / "installed bundle with spaces"

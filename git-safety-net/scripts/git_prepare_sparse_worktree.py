@@ -129,9 +129,56 @@ def changes(repo: Path, args: list[str]) -> list[dict[str, str]]:
             for i in range(0, len(fields), 2)]
 
 
+def check_worktree_config(repo: Path) -> None:
+    # Sparse checkout may enable worktreeConfig. A previously main-only
+    # core.worktree in the common config can then redirect a linked checkout.
+    fields = git(repo, "config", "--includes", "--show-scope", "--name-only",
+                 "--null", "--list").split(b"\0")
+    require(fields.pop() == b"" and len(fields) % 2 == 0,
+            "Cannot determine Git configuration scopes")
+    for scope, key in zip(fields[::2], fields[1::2]):
+        require(key != b"core.worktree" or scope == b"worktree",
+                "Shared core.worktree can redirect a linked checkout. "
+                "Resolve its scope in the owning repository before initialization.")
+
+
+def linked_write(target: Path, common: Path, *args: str,
+                 data: bytes | None = None) -> None:
+    # A correct branch, private index and -C directory do not prove where
+    # Git will write files. Recheck after each change to the checkout state.
+    raw = git(target, "rev-parse", "--path-format=absolute", "--show-toplevel",
+              "--absolute-git-dir", "--git-common-dir", "--git-path", "index")
+    rows = raw.removesuffix(b"\n").split(b"\n")
+    require(len(rows) == 4 and all(os.path.isabs(row) for row in rows),
+            "Cannot establish linked worktree paths")
+    root, admin, shared, index = (Path(os.fsdecode(row)) for row in rows)
+    require(root.samefile(target) and target.resolve(strict=True) == target,
+            "Git's worktree root differs from the new destination")
+    registrations = common / "worktrees"
+    require(shared.samefile(common) and not registrations.is_symlink()
+            and not admin.is_symlink() and admin.resolve(strict=True).parent.samefile(registrations)
+            and index.name == "index" and index.parent.samefile(admin) and not index.is_symlink(),
+            "Expected a private linked worktree and index in the source repository")
+    link = target / ".git"
+    backlink = (admin / "gitdir").read_bytes().removesuffix(b"\n")
+    recorded = (admin / os.fsdecode(backlink)).resolve()
+    require(link.is_file() and not link.is_symlink() and recorded.name == ".git"
+            and recorded.parent.samefile(target),
+            "Linked worktree registration does not point back to the new destination")
+    if args[0] == "read-tree":
+        require(not index.exists(), "New worktree already has an index; initialization stopped")
+    else:
+        require(index.is_file(), "Linked worktree index disappeared")
+    # Pin both paths on the write itself, even if configuration changes
+    # between the preceding query and this invocation.
+    git(target, "--git-dir=" + str(admin), "--work-tree=" + str(target),
+        *args, data=data)
+
+
 def verify(repo: Path, base: str, allowed: list[str]) -> dict:
     repo = repo.resolve(strict=True)
-    require(Path(text(repo, "rev-parse", "--show-toplevel")).resolve() == repo,
+    top = git(repo, "rev-parse", "--show-toplevel").removesuffix(b"\n")
+    require(os.path.isabs(top) and Path(os.fsdecode(top)).samefile(repo),
             "--repo must be the worktree root")
     commit(repo, base)
     # Without an index, Git interprets the baseline as staged deletions. Do not
@@ -180,8 +227,13 @@ def initialize(args: argparse.Namespace) -> dict:
     common = Path(text(source, "rev-parse", "--git-common-dir"))
     if not common.is_absolute():
         common = source / common
-    require(not target.is_relative_to(common.resolve()),
+    common = common.resolve(strict=True)
+    require(not (common / "worktrees").is_symlink(),
+            "Refusing redirected Git worktree registration storage")
+    # resolve() can retain caller spelling on case-insensitive filesystems.
+    require(not any(parent.samefile(common) for parent in target.parents),
             "Do not place a worktree inside Git administrative storage")
+    check_worktree_config(source)
     git(source, "check-ref-format", "--branch", args.branch)
     refs = text(source, "for-each-ref", "--format=%(refname)",
                 "refs/heads/" + args.branch).splitlines()
@@ -211,16 +263,12 @@ def initialize(args: argparse.Namespace) -> dict:
         str(target), args.base)
     require(not any(item.name != ".git" for item in target.iterdir()),
             "New worktree unexpectedly contains files; initialization stopped")
-    index = Path(text(target, "rev-parse", "--git-path", "index"))
-    if not index.is_absolute():
-        index = target / index
-    require(not index.exists(), "New worktree already has an index; initialization stopped")
-    git(target, "read-tree", args.base)
+    linked_write(target, common, "read-tree", args.base)
     require(not changes(target, ["--cached", args.base, "--"]),
             "Seeded index differs from the complete baseline")
-    git(target, "sparse-checkout", "set", "--no-cone", "--no-sparse-index", "--stdin",
-        data=("\n".join(patterns) + "\n").encode())
-    git(target, "checkout-index", "--all")
+    linked_write(target, common, "sparse-checkout", "set", "--no-cone",
+                 "--no-sparse-index", "--stdin", data=("\n".join(patterns) + "\n").encode())
+    linked_write(target, common, "checkout-index", "--all")
     result = verify(target, args.base, [])
     for path in paths:
         require((target / path).exists() or (target / path).is_symlink(),
