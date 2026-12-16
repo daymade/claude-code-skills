@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **claude-switch-models-setup** (`daymade-claude-code` v5.3.62 → v5.3.63). Restore global `CLAUDE.md` loading for isolated profiles after Claude Code 2.1.347, preserve profile-local instructions, and reject unsafe import targets.
+
 - **git-safety-net** (v1.33.24 → v1.33.25). Route stale checkout contents to mixed-WIP recovery and clarify the stop when guarded synchronization refuses a path.
 - **git-safety-net** (v1.33.23 → v1.33.24). Refuse shared worktree redirects and verify the destination before each sparse checkout write.
 - **git-safety-net** (v1.33.22 → v1.33.23). Trace staged residue to former checkout tips and verify the index, disk and affected local checks after synchronization.

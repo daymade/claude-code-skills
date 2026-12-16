@@ -59,6 +59,171 @@ _is_profile_name_valid() {
     [[ "$profile" =~ ^[a-zA-Z0-9_-]+$ ]]
 }
 
+# Keep each profile's local constraints while importing the default profile's
+# user instructions. Claude Code 2.1.347 stopped loading ~/.claude instructions
+# implicitly whenever CLAUDE_CONFIG_DIR selects one of these isolated profiles.
+_profile_instructions() {
+    local action="$1"
+    local profile="$2"
+    local profile_dir="$3"
+    local main_instructions="$CLAUDE_BASE_DIR/CLAUDE.md"
+
+    [ -f "$main_instructions" ] || return 0
+    if ! command -v python3 >/dev/null 2>&1; then
+        echo "[WARN] $profile: python3 is required to verify CLAUDE.md imports" >&2
+        return 1
+    fi
+
+    python3 - "$action" "$profile" "$main_instructions" "$profile_dir/CLAUDE.md" "$HOME/.claude/CLAUDE.md" <<'PY'
+import os
+from pathlib import Path
+import re
+import stat
+import sys
+import tempfile
+
+action, profile, main_arg, target_arg, default_main_arg = sys.argv[1:]
+main = Path(main_arg)
+target = Path(target_arg)
+
+
+def escape_import_path(path):
+    # Claude's import grammar ends an unescaped path at its first space.
+    return path.replace(" ", "\\ ")
+
+
+import_line = "@~/.claude/CLAUDE.md" if main_arg == default_main_arg else "@" + escape_import_path(main_arg)
+allowed = {import_line, "@" + escape_import_path(main_arg)}
+allowed_bytes = {line.encode("utf-8") for line in allowed}
+
+
+def warn(message):
+    print(f"[WARN] {profile}: {message}", file=sys.stderr)
+
+
+def mask_non_newlines(line):
+    return bytes(char if char in (10, 13) else 32 for char in line)
+
+
+def without_fenced_code(content):
+    result = []
+    fence = None
+    for line in content.splitlines(keepends=True):
+        if fence is not None:
+            char, length = fence
+            closing = re.match(
+                rb"^ {0,3}" + re.escape(bytes([char])) + b"{" + str(length).encode() + rb",}[ \t]*(?:\r?\n)?$",
+                line,
+            )
+            result.append(mask_non_newlines(line))
+            if closing:
+                fence = None
+            continue
+
+        opening = re.match(rb"^ {0,3}(`{3,}|~{3,})([^\r\n]*)", line)
+        if opening:
+            marker = opening.group(1)
+            # Backtick fences cannot have a backtick in their info string.
+            if marker[0] != 96 or b"`" not in opening.group(2):
+                fence = (marker[0], len(marker))
+                result.append(mask_non_newlines(line))
+                continue
+        result.append(line)
+    return b"".join(result)
+
+
+def without_code_spans(content):
+    masked = bytearray(content)
+    index = 0
+    while index < len(content):
+        if content[index] != 96:
+            index += 1
+            continue
+        opening_end = index + 1
+        while opening_end < len(content) and content[opening_end] == 96:
+            opening_end += 1
+        width = opening_end - index
+        search = opening_end
+        closing_end = None
+        while search < len(content):
+            if content[search] != 96:
+                search += 1
+                continue
+            run_end = search + 1
+            while run_end < len(content) and content[run_end] == 96:
+                run_end += 1
+            if run_end - search == width:
+                closing_end = run_end
+                break
+            search = run_end
+        if closing_end is None:
+            index = opening_end
+            continue
+        for position in range(index, closing_end):
+            if masked[position] not in (10, 13):
+                masked[position] = 32
+        index = closing_end
+    return bytes(masked)
+
+
+def has_import():
+    if not target.is_file():
+        return False
+    content = target.read_bytes()
+    active = without_code_spans(without_fenced_code(content))
+    return any(line.strip() in allowed_bytes for line in active.splitlines())
+
+
+try:
+    # A link or hardlink to the main file already loads it directly. Never add
+    # an import to that main file itself: it would become a self-import.
+    if target.exists() and target.samefile(main):
+        raise SystemExit(0)
+
+    # Do not write through a profile-local symlink. An external file can stay
+    # when it already imports the main instructions; otherwise leave it intact
+    # and require an explicit owner decision.
+    if target.is_symlink():
+        if has_import():
+            raise SystemExit(0)
+        warn(f"refusing to modify symlinked CLAUDE.md; add {import_line} to its target explicitly")
+        raise SystemExit(1)
+
+    if target.exists() and not target.is_file():
+        warn("refusing to replace CLAUDE.md because it is not a regular file")
+        raise SystemExit(1)
+
+    if has_import():
+        raise SystemExit(0)
+
+    if action == "check":
+        print(f"[{profile}] ERROR: CLAUDE.md must import {import_line}; run: claude-profiles-init")
+        raise SystemExit(1)
+
+    original = target.read_bytes() if target.exists() else b""
+    mode = stat.S_IMODE(target.stat().st_mode) if target.exists() else 0o600
+    payload = import_line.encode("utf-8") + (b"\n" if not original else b"\n\n" + original)
+    fd, temporary = tempfile.mkstemp(prefix=".CLAUDE.md.", dir=target.parent)
+    try:
+        with os.fdopen(fd, "wb") as stream:
+            stream.write(payload)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.chmod(temporary, mode)
+        os.replace(temporary, target)
+    except BaseException:
+        try:
+            os.unlink(temporary)
+        except FileNotFoundError:
+            pass
+        raise
+    print(f"[INIT] {profile}: ensured CLAUDE.md imports {import_line}")
+except OSError as error:
+    warn(f"could not verify CLAUDE.md: {error}")
+    raise SystemExit(1)
+PY
+}
+
 # ---------------------------------------------------------------------------
 # Initialize all profiles (idempotent)
 # ---------------------------------------------------------------------------
@@ -84,6 +249,7 @@ claude-profiles-init() {
     local count=0
     local skipped=0
     local repaired=0
+    local instruction_issues=0
 
     for settings_file in "$CLAUDE_BASE_DIR/$SETTINGS_DIR"/*.json; do
         [ -f "$settings_file" ] || continue
@@ -112,6 +278,10 @@ claude-profiles-init() {
             echo '{}' > "$profile_dir/$CLAUDE_JSON"
             echo "[INIT] $profile: created $CLAUDE_JSON"
             count=$((count + 1))
+        fi
+
+        if ! _profile_instructions ensure "$profile" "$profile_dir"; then
+            instruction_issues=$((instruction_issues + 1))
         fi
 
         # Symlink every subdirectory of ~/.claude except settings/
@@ -271,6 +441,10 @@ with open(p, 'w') as f:
     if [ "$repaired" -gt 0 ] 2>/dev/null; then
         echo "Re-run claude-profiles-doctor to confirm no drift remains."
     fi
+    if [ "$instruction_issues" -gt 0 ]; then
+        echo "Found $instruction_issues CLAUDE.md import issue(s); resolve the warnings above and re-run claude-profiles-init." >&2
+        return 1
+    fi
 }
 
 # ---------------------------------------------------------------------------
@@ -414,6 +588,10 @@ claude-profiles-doctor() {
             profile_issues=$((profile_issues + 1))
         fi
 
+        if ! _profile_instructions check "$profile" "$profile_dir"; then
+            profile_issues=$((profile_issues + 1))
+        fi
+
         for link in "$profile_dir"/*; do
             [ -L "$link" ] || continue
             if [ ! -e "$link" ]; then
@@ -459,7 +637,7 @@ claude-profiles-doctor() {
                 # Expected real files: per-profile state + Claude Code runtime +
                 # backups written by this skill's own sync scripts.
                 case "$name" in
-                    "$CLAUDE_JSON"|claude.json|settings.json|history.jsonl|daemon.log|daemon.lock|daemon.status.json|stats-cache.json|gh-pr-status-cache.json|mcp-needs-auth-cache.json|.last-cleanup|.last-update-result.json|.claude.claude.json.bak-*|settings.json.bak*|settings.json.sync-backup)
+                    "$CLAUDE_JSON"|claude.json|settings.json|CLAUDE.md|history.jsonl|daemon.log|daemon.lock|daemon.status.json|stats-cache.json|gh-pr-status-cache.json|mcp-needs-auth-cache.json|.last-cleanup|.last-update-result.json|.claude.claude.json.bak-*|settings.json.bak*|settings.json.sync-backup)
                         continue
                         ;;
                 esac
@@ -520,7 +698,8 @@ claude-profile-rm() {
         # Real files/dirs the per-profile structure legitimately creates:
         #   plugins/      — content symlinks + independent known_marketplaces.json (rebuildable)
         #   settings.json — per-profile statusLine, written by init
-        if [ "$name" = "plugins" ] || [ "$name" = "settings.json" ]; then
+        #   CLAUDE.md     — global import plus optional profile-local constraints
+        if [ "$name" = "plugins" ] || [ "$name" = "settings.json" ] || [ "$name" = "CLAUDE.md" ]; then
             continue
         fi
         # pre-sync backups hold a profile's salvaged old real plugins dir — allowed, but
