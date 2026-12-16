@@ -1061,6 +1061,8 @@ Before sending the candidate, follow
 
 For repository recovery, a divergent local `main`, or convergence under concurrent work, enter
 [git-safety-net's Outcome contract](git-safety-net/SKILL.md#outcome-contract--keep-the-safety-net-subordinate-to-the-users-job).
+If staged or on-disk files still look stale after the ref is aligned, follow
+[mixed WIP convergence](git-safety-net/SKILL.md#mixed-wip-convergence).
 For branch or ref retirement, follow
 [Preservation before retirement](git-safety-net/references/merge_verification.md#preservation-before-retirement).
 If `MERGE_HEAD` is present, [preserve the interrupted merge](git-safety-net/references/recovery_playbook.md#preserve-an-interrupted-merge)
