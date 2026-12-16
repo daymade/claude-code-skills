@@ -304,9 +304,8 @@ instead because shared extents and multi-child activity need separate handling:
 ```
 
 Canonicalize the target path before interpreting `lsof`. Reserve `lsof +D` for
-narrow leaf directories; on a high-inode volume root (millions of entries),
-`lsof +D` can hang traversing the full tree—use mountpoint-level
-`/usr/sbin/lsof "<mountpoint>"` or a filtered `lsof -nP` scan instead. Any output record
+narrow leaf directories; for high-inode volume roots, follow the mountpoint
+fallback in [whole-volume diagnosis](whole-volume-diagnosis.md#choose-one-broad-discovery-pass). Any output record
 naming the target or one of its descendants proves it is in use. Exit 1 with
 empty stdout/stderr is the no-open-files result. The bundled `lsof` 4.91
 observed during validation also returned 1 while printing valid `+D` matches,
