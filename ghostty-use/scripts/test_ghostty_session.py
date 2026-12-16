@@ -665,10 +665,13 @@ class RecoveryWorkflowTest(unittest.TestCase):
                                         layout_tree(recorded), layout_tree(recorded)]), \
                 mock.patch('ghostty_windows.subprocess.run',
                            return_value=subprocess.CompletedProcess([], 0, stdout='', stderr='')) as run, \
+                mock.patch('ghostty_windows.select_tab',
+                           return_value={'selected': True, 'unchanged': False, 'reason': None}) as select, \
                 redirect_stdout(io.StringIO()):
             self.assertEqual(gs.cmd_restore(self.args(snapshot=path)), 0)
             self.assertEqual(gs.cmd_restore(self.args(snapshot=path)), 0)
         paste.assert_not_called()
+        select.assert_called_once()
         run.assert_called_once()
         self.assertIn('move_tab:-1', run.call_args.args[0][-1])
 
