@@ -470,7 +470,15 @@ def apply_tab_title_overrides(windows, titles, timeout=15):
 
 
 def apply_recorded_tab_order(windows, order, timeout=15):
-    """Move selected existing tabs into recorded order without moving other tabs."""
+    """Move selected existing tabs into recorded order without moving other tabs.
+
+    Emits only nonpositive ``move_tab`` deltas: Ghostty 1.4 misreads every
+    positive ``move_tab:+N`` delta as "move the tab to the end" while still
+    returning success (verified 2026-12-16 on Ghostty 1.4.0), so a plan with
+    positive deltas corrupts the order without any osascript error. Each step
+    selects its own tab before moving, because the action applies to the
+    currently focused tab regardless of the AppleScript target.
+    """
     result = {"applied": 0, "missing": [], "error": None}
     try:
         if len(set(order)) != len(order):
@@ -505,48 +513,56 @@ def apply_recorded_tab_order(windows, order, timeout=15):
         if len(slots) != len(order):
             result["error"] = "current order mapping is not unambiguous"
             return result
-        desired = list(tabs)
-        for slot, sid in zip(slots, order):
-            desired[slot] = by_sid[sid]
         current = [tab["tab_id"] for tab in tabs]
         if len(set(current)) != len(current):
             result["error"] = "duplicate native tab IDs"
             return result
         target_ids = {tab["tab_id"] for tab in by_sid.values()}
+        # Selection sort by left moves only. Pulling order[k] left onto the
+        # k-th selected slot reproduces any recorded relative order while
+        # keeping bystander tabs out of the operations entirely, and it can
+        # never emit a positive delta that Ghostty 1.4 executes as "move to
+        # the end".
         operations = []
-        for index, tab in enumerate(desired):
-            target_id = tab["tab_id"]
-            while current[index] != target_id:
-                target_index = current.index(target_id, index + 1)
-                if target_id in target_ids:
-                    source, destination = target_index, index
-                else:
-                    # Bring a bystander into position by moving only selected tabs past it.
-                    source, destination = index, target_index
-                operations.append((current[source], destination - source))
-                current.insert(destination, current.pop(source))
+        for k, sid in enumerate(order):
+            tid = by_sid[sid]["tab_id"]
+            slot = [index for index, row in enumerate(current)
+                    if row in target_ids][k]
+            p = current.index(tid)
+            if p == slot:
+                continue
+            operations.append((tid, -(p - slot)))
+            current.insert(slot, current.pop(p))
     except (KeyError, TypeError, AttributeError, ValueError) as error:
         result["error"] = f"invalid current window layout: {error}"
         return result
     if not operations:
         return result
-    lines = ['tell application "Ghostty"']
+    # Ghostty 1.4 applies `move_tab` to the currently focused tab regardless
+    # of the AppleScript target, and every positive delta lands the tab at
+    # the end of the window, so each plan step must select its own tab first
+    # and then send one nonpositive delta in a dedicated osascript
+    # (verified 2026-12-16 on Ghostty 1.4.0).
     for tab_id, delta in operations:
-        lines += ["  repeat with w in windows", "    repeat with t in tabs of w",
-                  f"      if id of t is {_applescript_quote(tab_id)} then",
-                  f"        set action_result to perform action {_applescript_quote('move_tab:' + str(delta))} on (focused terminal of t)",
-                  '        if action_result is false then error "move_tab rejected"',
-                  "      end if", "    end repeat", "  end repeat"]
-    lines.append("end tell")
-    try:
-        completed = subprocess.run([OSASCRIPT, "-e", "\n".join(lines)],
-                                   capture_output=True, text=True, timeout=timeout)
-    except (OSError, subprocess.SubprocessError, UnicodeDecodeError) as error:
-        result["error"] = f"osascript failed: {error}"
-        return result
-    if completed.returncode:
-        result["error"] = _applescript_error(completed, "native tab movement failed")
-        return result
+        selection = select_tab(tab_id, timeout=timeout)
+        if not selection.get("selected"):
+            result["error"] = f"select before move failed: {selection.get('reason', 'unknown')}"
+            return result
+        lines = ['tell application "Ghostty"',
+                 "  repeat with w in windows", "    repeat with t in tabs of w",
+                 f"      if id of t is {_applescript_quote(tab_id)} then",
+                 f"        set action_result to perform action {_applescript_quote('move_tab:' + str(delta))} on (focused terminal of t)",
+                 '        if action_result is false then error "move_tab rejected"',
+                 "      end if", "    end repeat", "  end repeat", "end tell"]
+        try:
+            completed = subprocess.run([OSASCRIPT, "-e", "\n".join(lines)],
+                                       capture_output=True, text=True, timeout=timeout)
+        except (OSError, subprocess.SubprocessError, UnicodeDecodeError) as error:
+            result["error"] = f"osascript failed: {error}"
+            return result
+        if completed.returncode:
+            result["error"] = _applescript_error(completed, "native tab movement failed")
+            return result
     result["applied"] = len(operations)
     return result
 

@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **ghostty-use** (v1.20.8 → v1.20.9). Make `apply_recorded_tab_order` survive Ghostty 1.4 `move_tab` semantics (verified 2026-12-16 on Ghostty 1.4.0): plan selection sort with nonpositive deltas only — every `+N` lands the tab at the end of the window — and select each target tab before its dedicated single-move osascript, because the action applies to the focused tab regardless of the AppleScript target.
+
 - **claude-switch-models-setup** (`daymade-claude-code` v5.3.62 → v5.3.63). Restore global `CLAUDE.md` loading for isolated profiles after Claude Code 2.1.347, preserve profile-local instructions, and reject unsafe import targets.
 
 - **skill-creator** (`daymade-skill` v1.84.32 → v1.85.0). Add the domain-agnostic 6-gate evidence-first skill design reference (`references/evidence-first-skill-design.md`) and 30-second Pre-Ship Anti-Trap Checklist (Composition Verdict, Empirical Ground-Truth & Failure Archaeology, Pre-Code Cross-Rule Conflict Resolution, Thin Prose + Deterministic Stdlib Gates, Independent Bidirectional Adversarial Probe, and Mandatory Real-Task Dogfooding).

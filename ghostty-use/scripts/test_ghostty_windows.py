@@ -5,6 +5,7 @@ Fixtures are synthetic; real captured tab titles never enter the repository.
 """
 
 import copy
+import re
 import subprocess
 import unittest
 from unittest import mock
@@ -292,15 +293,57 @@ class LayoutProjectionTests(unittest.TestCase):
         block['windows'][0]['tabs'] = [first, bystander, second]
         block['windows'].append({'id': 'other-window', 'tabs': [
             {'tab_id': 'other-shell', 'index': 1, 'terminals': [{'session': None}]}]})
-        with mock.patch.object(gw.subprocess, 'run',
+        with mock.patch.object(gw, 'select_tab',
+                               return_value={'selected': True, 'unchanged': False, 'reason': None}) as sel, \
+             mock.patch.object(gw.subprocess, 'run',
                                return_value=subprocess.CompletedProcess([], 0, stdout='', stderr='')) as run:
             result = gw.apply_recorded_tab_order(block, ['s2', 's1'])
-        self.assertEqual(result, {'applied': 2, 'missing': [], 'error': None})
+        # One left move suffices: tab-b (s2) is pulled onto the first slot.
+        self.assertEqual(result, {'applied': 1, 'missing': [], 'error': None})
+        sel.assert_called_once_with('tab-b', timeout=15)
         script = run.call_args.args[0][-1]
         self.assertIn('move_tab:-2', script)
-        self.assertIn('move_tab:1', script)
         self.assertNotIn('plain-shell', script)
         self.assertNotIn('other-shell', script)
+
+    def test_order_writer_never_emits_positive_deltas(self):
+        # Ghostty 1.4 executes every positive `move_tab:+N` delta as "move
+        # the tab to the end" while reporting success (verified 2026-12-16),
+        # so the plan must contain only nonpositive deltas and still land
+        # the recorded relative order.
+        sids = ['s1', 's2', 's3', 's4']
+        tabs = [{'tab_id': f'tab-{i}', 'index': i,
+                 'terminals': [{'session': {'sid': sid}}]}
+                for i, sid in enumerate(sids, 1)]
+        block = {'captured': True, 'coverage': {}, 'windows': [
+            {'id': 'win-1', 'tabs': tabs}]}
+        recorded_order = list(reversed(sids))
+        with mock.patch.object(gw, 'select_tab',
+                               return_value={'selected': True, 'unchanged': False, 'reason': None}), \
+             mock.patch.object(gw.subprocess, 'run',
+                               return_value=subprocess.CompletedProcess([], 0, stdout='', stderr='')) as run:
+            result = gw.apply_recorded_tab_order(block, recorded_order)
+        self.assertIsNone(result['error'])
+        self.assertEqual(result['applied'], len(run.call_args_list))
+        scripts = [call.args[0][-1] for call in run.call_args_list]
+        deltas = []
+        for script in scripts:
+            deltas += re.findall(r'move_tab:(-?\d+)', script)
+        self.assertTrue(deltas, 'expected at least one move_tab operation')
+        self.assertTrue(all(delta.startswith('-') for delta in deltas),
+                        f'positive delta emitted: {deltas}')
+        # Simulate the emitted left moves and confirm the final order.
+        pairs = []
+        for script in scripts:
+            pairs += re.findall(r'if id of t is "(tab-\d+)" then.*?move_tab:(-?\d+)', script, re.S)
+        self.assertEqual(len(pairs), len(deltas))
+        layout = [tab['tab_id'] for tab in tabs]
+        tab_of_sid = {f's{i}': f'tab-{i}' for i in range(1, 5)}
+        current = list(layout)
+        for tab_id, delta in pairs:
+            p = current.index(tab_id)
+            current.insert(p + int(delta), current.pop(p))
+        self.assertEqual(current, [tab_of_sid[sid] for sid in recorded_order])
 
     def test_title_writer_targets_tab_override_by_joined_sid(self):
         block = joined_layout()
@@ -324,7 +367,9 @@ class LayoutProjectionTests(unittest.TestCase):
 
     def test_order_writer_moves_existing_tab_by_joined_sid(self):
         block = joined_layout()
-        with mock.patch.object(gw.subprocess, 'run',
+        with mock.patch.object(gw, 'select_tab',
+                               return_value={'selected': True, 'unchanged': False, 'reason': None}), \
+             mock.patch.object(gw.subprocess, 'run',
                                return_value=subprocess.CompletedProcess([], 0, stdout='', stderr='')) as run:
             result = gw.apply_recorded_tab_order(block, ['s2', 's1'])
         self.assertEqual(result, {'applied': 1, 'missing': [], 'error': None})
@@ -335,13 +380,16 @@ class LayoutProjectionTests(unittest.TestCase):
 
     def test_order_writer_noop_and_missing_target_send_no_action(self):
         block = joined_layout()
-        with mock.patch.object(gw.subprocess, 'run') as run:
+        with mock.patch.object(gw, 'select_tab',
+                               return_value={'selected': True, 'unchanged': False, 'reason': None}) as sel, \
+             mock.patch.object(gw.subprocess, 'run') as run:
             self.assertEqual(gw.apply_recorded_tab_order(block, ['s1', 's2']),
                              {'applied': 0, 'missing': [], 'error': None})
             missing = gw.apply_recorded_tab_order(block, ['s1', 'absent'])
         self.assertEqual(missing['missing'], ['absent'])
         self.assertIn('missing', missing['error'])
         run.assert_not_called()
+        sel.assert_not_called()
 
 
 class CaptureDegradationTests(unittest.TestCase):
