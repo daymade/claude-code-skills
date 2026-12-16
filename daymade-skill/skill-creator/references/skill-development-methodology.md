@@ -10,7 +10,7 @@
 - Phase 6 Counter Review（6.1 按失败轴增配 reviewer / 6.2 final gate / 6.3 常见发现 / 6.4 findings 过滤 / 6.5 多层验证）
 - Phase 7 & 8 Description + Packaging · Phase 9 实战案例库 · 来源
 
-以 SKILL.md 的决策点为入口，按需读取其链接的执行指南；本文补充方法与战例，不另定义第二套流程。具体操作分别由 [authoring-and-reuse.md](authoring-and-reuse.md)、[change-verification.md](change-verification.md)、[existing-skill-migration.md](existing-skill-migration.md)、[paired-evaluation.md](paired-evaluation.md)、[description-triggering.md](description-triggering.md) 和 [publishing-and-packaging.md](publishing-and-packaging.md) 承载。
+以 SKILL.md 的决策点为入口，按需读取其链接的执行指南；本文补充方法与战例，不另定义第二套流程。具体操作分别由 [evidence-first-skill-design.md](evidence-first-skill-design.md)（新领域 Skill/重构的 6 道防坑闸门与 30 秒发版前自检）、[authoring-and-reuse.md](authoring-and-reuse.md)、[change-verification.md](change-verification.md)、[existing-skill-migration.md](existing-skill-migration.md)、[paired-evaluation.md](paired-evaluation.md)、[description-triggering.md](description-triggering.md) 和 [publishing-and-packaging.md](publishing-and-packaging.md) 承载。
 
 ## Phase 1: 先手动解决问题，不要上来就建 skill
 
