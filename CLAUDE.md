@@ -1045,8 +1045,12 @@ For cross-runtime staged-content validation or isolated task-copy setup, enter
 [auto-repo-setup's Git safety reference](auto-repo-setup/references/git_safety.md).
 Before choosing a task checkout's storage location, follow its
 [isolated checkout preparation](auto-repo-setup/references/git_safety.md#isolated-checkout-preparation).
-For a new authorized sparse worktree or an index/scope check, enter
-[sparse preparation](git-safety-net/references/prevention_practices.md#initialize-an-authorized-sparse-worktree).
+For an authorized sparse worktree, a shared `core.worktree` warning or an
+unexpected checkout root, follow [sparse preparation](git-safety-net/references/prevention_practices.md#initialize-an-authorized-sparse-worktree)
+before writing. If initialization stops, preserve both directories for inspection.
+For this repository, include `scripts`, `.githooks` and `daymade-skill/skill-creator`
+so the publication hooks can run. For plugin changes also select `CHANGELOG.md`
+and `.claude-plugin/marketplace.json`. Use the same procedure to verify index scope.
 
 For staged-set inspection, deletions or entries outside this task, follow
 [commit-scope hygiene](git-safety-net/references/prevention_practices.md#commit-scope-hygiene-dont-sweep-unrelated-staged-work).
@@ -1162,11 +1166,6 @@ repository **from the canonical primary main checkout** with
 `core.hooksPath` is shared by linked worktrees, so a relative path would let a
 stale feature worktree select its own stale dispatcher. Version progression
 also runs in CI. Private review evidence is checked locally when required.
-When initializing a sparse linked worktree (`git_prepare_sparse_worktree.py init`)
-in this repository, include the hook-closure paths (`scripts`, `.githooks`, and
-`daymade-skill/skill-creator`, plus `CHANGELOG.md` and `.claude-plugin/marketplace.json`
-when bumping plugins) so native `pre-commit` and `pre-push` hooks execute without
-missing-module errors.
 
 Push through the remote name so the repository guard can refresh current main.
 For per-invocation HTTPS transport without changing shared remote configuration,
