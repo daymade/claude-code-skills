@@ -44,6 +44,21 @@ proposed relay. To exercise fallback, use only an explicitly authorized isolated
 client and its existing preparation workflow; do not disable the working
 production path or enroll another node merely to obtain a relay result.
 
+### Custom / private DERP rollout acceptance
+
+When activating a newly added custom DERP region (`derpMap`), do not stop at
+`tailscale netcheck` reporting the new region as `Nearest DERP`:
+
+- **Already-connected peers can stay pinned to their previous Home DERP** until
+  periodic re-election or a `tailscaled` restart, causing `tailscale ping` to
+  keep traversing the old high-latency DERP even while `netcheck` reports single-digit
+  latency to the new region.
+- Verify the active home relay on the target node (`tailscale status --json`
+  `.Self.Relay`) and run `tailscale ping <peer>` from an authorized client to
+  confirm the observed relay label (`via DERP(<code>)`) and latency before
+  declaring the rollout active. Restarting `tailscaled` on a node that joined
+  before the `derpMap` save forces immediate home-DERP re-election.
+
 The official [connection types](https://tailscale.com/docs/reference/connection-types)
 and [Peer Relay observation](https://tailscale.com/docs/features/peer-relay#step-3-observe-peer-relay-traffic)
 describe the labels and probes. Resolve current flags from the installed CLI
