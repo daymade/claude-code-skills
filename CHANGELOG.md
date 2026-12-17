@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **frontend-visual-qa** (v1.24.1 → v1.24.2). Check rendered decision panels against backing records before verifying data-backed interfaces.
+
 - **cloudflare-troubleshooting** (v1.1.2 → v1.1.3). Document R2 custom-domain `HTTP 403` / error `1010` Browser Integrity Check rejections on bare `Python-urllib/*` probes in `references/common_issues.md`, with UA comparison and probe-header configuration before weakening zone-wide protection.
 
 - **tunnel-doctor** (v1.18.32 → v1.18.33). Add custom/private DERP rollout acceptance in `references/tailscale_peer_relay_acceptance.md`: distinguish `tailscale netcheck` nearest-DERP latency from active `Self.Relay` / `tailscale ping` relay paths when already-connected peers stay pinned to an older Home DERP until `tailscaled` re-elects or restarts.
