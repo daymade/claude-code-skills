@@ -468,6 +468,13 @@ When the host registers a shared dispatcher, follow
   `-c core.quotepath=false` non-ASCII Git hook path matching, and fully
   isolated hook test environments, see
   [Pitfall 93](references/hook_pitfalls.md#93-multi-host-parity-verifiers-report-fake-green-from-stale-snapshots-while-git-hooks-miss-octal-escaped-non-ascii-paths-and-unisolated-tests-pollute-home).
+  For high-impact bulk-egress and data-gravity guards (removing self-signed
+  `# *-allow:` comment bypasses in favor of `UserPromptSubmit` consent tokens
+  or `PostToolUse` local-first dedupe receipts, closing `Write`/script
+  indirection for looped SDK/HTTP downloads and `subprocess ssh` pipes,
+  covering `100.64.0.0/10` CGNAT proxy bulk pulls, and excluding multi-GB
+  cross-network pulls from `Stop` completion judges), see
+  [Pitfall 94](references/hook_pitfalls.md#94-self-signed-comment-bypasses-script-indirected-bulk-transfers-and-cgnat-proxy-endpoints-evade-egress-and-data-gravity-guards).
 - **If the guard needs a release valve, make it a *human* gate, not an env var.**
   A static `GUARD_OK=1` escape hatch is no gate — the model can set the env var
   itself. Use a native macOS dialog (`osascript` — the model can't click);
