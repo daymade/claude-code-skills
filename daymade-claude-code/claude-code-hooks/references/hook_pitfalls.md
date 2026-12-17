@@ -4461,3 +4461,49 @@ action, and a nonblocking fault must not be reported as a healthy no-match.
      explicit non-interactive decline overrides, and assert against
      unconditionally blocked patterns (such as variable-expanded `pkill -9
      '$TARGET'`) instead of host-dependent system daemons.
+
+## 94. Self-signed comment bypasses, script-indirected bulk transfers, and CGNAT proxy endpoints evade egress and data-gravity guards
+
+- **Failure:** three gaps let bulk cross-network downloads slip past egress and
+  data-gravity `PreToolUse` guards even when shell CLI rules are armed:
+  1. **Self-signed comment escape hatches (`# <guard>-allow: <reason>`):**
+     letting a generated script disable a bulk-egress or data-gravity guard via
+     an inline comment gives the model a unilateral bypass equivalent to a
+     static env-var escape (Rule 4).
+  2. **Script-indirection and `100.64.0.0/10` proxy blindspots:** guards that
+     match only shell CLIs (`rsync`, `scp`, `ossutil`) or public cloud storage
+     endpoints miss scripts written via `Write`/`Edit` and launched via
+     `python3 <script.py>` or `bash <wrapper.sh>` that run looped/pooled
+     downloads (`oss2`, `requests`, `httpx`) or `subprocess` `ssh` stdin-piped
+     bulk transfers (`ssh ... cat`/`tar`/`python3`), as well as bulk pulls
+     routed through private overlay/Tailscale CGNAT (`100.64.0.0/10`) proxy
+     endpoints (which still saturate fixed-bandwidth production hubs and
+     trigger provider fair-use shaping).
+  3. **Stop-judge scope creep:** a `Stop` completion judge that treats multi-GB
+     cross-network pulls or batch media transcodes as lightweight local
+     self-verification can push an agent into starting unverified bulk pulls
+     without checking local/LAN copies first.
+- **Fix:**
+  1. **Replace self-signed comment bypasses with verifiable receipts on bulk
+     paths:** reject unconditional `# *-allow:` comments whenever a script or
+     command performs bulk/looped transfers (loops, `ThreadPoolExecutor` /
+     `ProcessPoolExecutor`, bucket iterators, or multi-object downloads).
+     Require either a `UserPromptSubmit`-minted session consent token tied to
+     an explicit user prompt, or a verifiable local-first deduplication receipt
+     recorded by `PostToolUse` proving local/edge storage was queried first.
+     Keep `0%` false positives on single small metadata/config reads
+     (`head_object`, single manifest `get_object`, `put_object`, test fixtures)
+     and fail open on empty or malformed stdin.
+  2. **Inspect scripts on both write and execute boundaries, including
+     `100.64.0.0/10` proxies:** inspect both `Write`/`Edit` payloads and
+     `python3 <path>` / `bash <wrapper.sh>` targets (with a bounded read cap
+     such as `<= 256 KiB` and fail-open on missing/unparseable files) for
+     looped/pooled SDK or HTTP bulk downloads, `subprocess` `ssh` stdin-piped
+     bulk transfers (while allowing plain admin `ssh host "systemctl status"`),
+     and bulk pulls via `100.64.0.0/10` CGNAT proxy endpoints — prompting the
+     agent to verify local/edge deduplication, active producers, and proxy
+     fair-use limits before transferring.
+  3. **Keep multi-GB cross-network pulls out of `Stop` completion judges:**
+     explicitly exclude multi-GB cross-network pulls, batch media transcodes,
+     and operations requiring local deduplication or production storage/DB
+     backfills from lightweight local self-testable wrap-up scope.
