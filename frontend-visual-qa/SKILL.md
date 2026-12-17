@@ -143,6 +143,20 @@ Use the actor's task as the success target. “The chart exists” or “the tab
 switches” is not enough when the user needs to decide severity, finish a review,
 or recover from an error.
 
+**Populated decision panel truth check.** Treat passing layout, console, craft,
+and latency checks as necessary hygiene. Before marking a data-backed dashboard,
+workbench, or review tool `verified`, compare its rendered decision panels with
+the actual backing records. Fail the audit if any of these conditions hold.
+
+- A primary panel shows an empty or fallback state despite relevant records such
+  as free-text review notes or event logs.
+- Headline totals or pass rates disagree across views without an explicit scope
+  label explaining the difference.
+- A comparison or diff defaults to unrelated entities instead of a meaningful
+  pair from the same cohort or parent.
+- Raw database enums, synthetic IDs, or internal table keys appear in
+  user-facing insight cards or filters.
+
 Freeze the user's requirements separately from the implementation. A complaint
 about clutter, redundant explanation or wasted space identifies a failure class,
 not just the circled element. Inspect that class across the declared full surface.
