@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **cloudflare-troubleshooting** (v1.1.2 → v1.1.3). Document R2 custom-domain `HTTP 403` / error `1010` Browser Integrity Check rejections on bare `Python-urllib/*` probes in `references/common_issues.md`, with UA comparison and probe-header configuration before weakening zone-wide protection.
+
+- **tunnel-doctor** (v1.18.32 → v1.18.33). Add custom/private DERP rollout acceptance in `references/tailscale_peer_relay_acceptance.md`: distinguish `tailscale netcheck` nearest-DERP latency from active `Self.Relay` / `tailscale ping` relay paths when already-connected peers stay pinned to an older Home DERP until `tailscaled` re-elects or restarts.
+
 - **macos-cleaner** (`daymade-macos` v1.36.14 → v1.36.15). Deduplicate the high-inode volume `lsof` fallback by keeping the canonical rule in `references/whole-volume-diagnosis.md` and linking to it from `references/cleanup_targets.md`.
 
 - **macos-cleaner** (`daymade-macos` v1.36.13 → v1.36.14). Document high-inode volume guardrails in `references/whole-volume-diagnosis.md` and `references/cleanup_targets.md`: avoid recursive `lsof +D` across an entire high-inode volume root (prefer mountpoint-level `lsof <mountpoint>` or filtered `lsof -nP`) and use bounded parallel per-child `du -x -k -s` when a single-threaded `du -d 1` times out.

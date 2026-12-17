@@ -175,10 +175,12 @@ Slow page load times despite using Cloudflare
 - Check Rate Limiting rules
 - Adjust thresholds if legitimate traffic is blocked
 
-#### 3. Browser Integrity Check
+#### 3. Browser Integrity Check (including R2 Custom Domain `403` / Error `1010`)
+**Symptom:** Automated probes using bare `Python-urllib/*` (or uptime monitors without a browser `User-Agent`) receive `HTTP 403` with Cloudflare error code `1010` on a proxied site or R2 custom domain, while browsers, `curl`, and PowerShell (`Invoke-WebRequest`) receive `HTTP 200`.
 **Solution:**
-- Disable "Browser Integrity Check" if needed
-- Found in: Security → Settings
+- First compare the exact URL with a standard browser `User-Agent` header (`curl -I -A "Mozilla/5.0 ..." <url>`) to separate a UA-triggered Browser Integrity Check block from a bucket/origin permission error.
+- Prefer configuring the probe or monitor (for example, Uptime Kuma `requestHeaders`) to send a standard `User-Agent` instead of disabling Browser Integrity Check zone-wide.
+- Disable "Browser Integrity Check" (Security → Settings) only when uncontrolled third-party clients cannot set headers.
 
 ---
 
