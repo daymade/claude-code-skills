@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **claude-switch-models-setup** (`daymade-claude-code` v5.3.64 → v5.3.65). Document dual-marketplace Skill retirement in `references/local-source-sync-architecture.md`: remove stale `source_preferences[<skill>]` and add `<skill>` to `exclude_skills` for Codex, disable the surviving marketplace plugin in `enabledPlugins` and unlink any pre-existing `<claude-dir>/skills/<skill>` direct symlink before `sync-local-skill-sources.py --apply`, and verify readback on both host roots.
+
 - **claude-code-hooks** (`daymade-claude-code` v5.3.63 → v5.3.64). Add Pitfall #94 in `references/hook_pitfalls.md` (linked from `SKILL.md` Rule 4) covering replacing self-signed `# *-allow:` comment bypasses with `UserPromptSubmit` session consent tokens or `PostToolUse` local-first dedupe receipts, closing `Write`/script-execution indirection for looped SDK/HTTP downloads and `subprocess ssh` pipes, guarding `100.64.0.0/10` CGNAT proxy bulk pulls, and excluding multi-GB cross-network pulls from `Stop` completion judges.
 
 - **frontend-visual-qa** (v1.24.1 → v1.24.2). Check rendered decision panels against backing records before verifying data-backed interfaces.

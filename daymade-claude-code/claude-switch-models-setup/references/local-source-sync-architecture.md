@@ -395,6 +395,32 @@ reader continues accepting schema 1/2 without preferences; older readers reject
 schema 3 instead of silently ignoring the choice. This is host-local policy:
 never put a maintainer's source choices in the empty installation template.
 
+### Retire a dual-marketplace Skill cleanly
+
+When two managed marketplaces previously registered the same Skill name (resolved
+by `source_preferences[<skill>]`) and the preferred bundle is later removed from
+its marketplace while another managed marketplace still registers that name,
+update **both** hosts' deactivation state before running
+`sync-local-skill-sources.py --apply`:
+
+1. **Clear the stale preference and exclude Codex activation** in
+   `~/.config/claude-switch-models-setup/codex-active-skills.json`: delete
+   `source_preferences[<skill>]` (otherwise the syncer aborts on candidate-set
+   mismatch because `prefer` + `over` no longer matches the observed candidates)
+   and add `<skill>` to `exclude_skills` so `~/.agents/skills/<skill>` is pruned.
+2. **Disable the surviving marketplace route for Claude Code**: `exclude_skills`
+   only governs `~/.agents/skills/`. If the surviving marketplace is listed in
+   `claude_active_marketplaces`, `sync-local-skill-sources.py --apply` will
+   otherwise re-link the surviving copy into `<claude-dir>/skills/<skill>`. Set
+   `enabledPlugins["<plugin>@<remaining-marketplace>"] = false` in
+   `<claude-dir>/settings.json` (or run `claude plugin disable`), **and** unlink
+   any pre-existing direct symlink at `<claude-dir>/skills/<skill>` (a
+   pre-existing direct link remains independent of a disabled plugin).
+3. **Run full-inventory sync and read back both roots**: run
+   `sync-local-skill-sources.py` (dry-run, discovering all managed marketplaces
+   rather than a single `--repo`), then `--apply`, and verify neither
+   `~/.agents/skills/<skill>` nor `<claude-dir>/skills/<skill>` was re-created.
+
 ### Leased Fleet authoring clones
 
 For an approved Fleet pool, the operator enrolls its exact physical root in
