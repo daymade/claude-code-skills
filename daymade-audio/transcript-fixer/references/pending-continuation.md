@@ -53,7 +53,12 @@ to settle it.
    `accepted` for the stored suggestion, `overridden` for a different confirmed
    form, or `kept_original` when the original was right. For `accepted` or
    `overridden`, append `--ledger-entry` in the same verdict transaction when
-   the file has a correction ledger. Use `kept_original` without that option.
+   the file has a correction ledger (it must already be a single-line frontmatter
+   `asr_note`; the CLI refuses otherwise). For batch resolves, export each
+   `--ledger-entry` programmatically from the queue JSON — each entry must start
+   with the row's actual `original→resolved` pair, and hand-typed loop data is
+   exactly where direction flips and token corruption come from. Use
+   `kept_original` without that option.
    Preserve historical entries rather than rewriting old pending wording.
 3. Inspect the command's exit status and exact row/file readback. On refusal,
    follow the stated re-anchor or recovery path; do not bypass it with a separate
