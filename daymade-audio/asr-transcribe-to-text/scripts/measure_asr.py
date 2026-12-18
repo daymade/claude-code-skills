@@ -77,11 +77,18 @@ def run(args):
         raise ValueError("argv must be a nonempty JSON list of nonempty strings")
     command = [part.replace("{source}", str(source)).replace("{text}", str(text_path))
                for part in command]
+    timeout = getattr(args, "timeout", 3600)
+    if (isinstance(timeout, bool) or not isinstance(timeout, (int, float))
+            or not math.isfinite(timeout) or timeout <= 0):
+        raise ValueError("timeout must be a finite positive number")
     before = sha256(source)
     started = time.monotonic()
     # Inherit stdout/stderr so existing progress, checkpoints and device signals
     # remain visible. The caller's ASR runner owns its interruption/cleanup.
-    process = subprocess.run(command, stdin=subprocess.DEVNULL, check=False)
+    try:
+        process = subprocess.run(command, stdin=subprocess.DEVNULL, check=False, timeout=timeout)
+    except subprocess.TimeoutExpired as exc:
+        raise RuntimeError(f"ASR command timed out after {timeout}s") from exc
     elapsed = time.monotonic() - started
     if sha256(source) != before:
         raise RuntimeError("source changed during measurement")
@@ -165,6 +172,8 @@ def main():
     runner.add_argument("--reference", type=Path)
     runner.add_argument("--anchors", type=Path)
     runner.add_argument("--max-cer", type=float)
+    runner.add_argument("--timeout", type=float, default=3600,
+                        help="ASR command timeout in seconds (default 3600)")
     comparison = modes.add_parser("compare")
     comparison.add_argument("observations", type=Path, nargs="+")
     args = parser.parse_args()

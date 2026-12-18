@@ -38,44 +38,90 @@ Outputs (under OUTPUT_DIR):
 import argparse
 import csv
 import json
+import os
+import re
 import subprocess
 import sys
 from pathlib import Path
 
-import torch
-from pyannote.audio import Pipeline
+os.environ["PYANNOTE_METRICS_ENABLED"] = "false"
+os.environ["PYTORCH_ENABLE_MPS_FALLBACK"] = "0"
 
 HERE = Path(__file__).resolve().parent
 MLX_SCRIPT = HERE / "transcribe_local_mlx.py"
+GPU_DEVICE_RE = re.compile(r"^(?:cuda|mps)(?::\d+)?$")
+CPU_DEVICE_RE = re.compile(r"^cpu(?::\d+)?$")
 
 
 def log(msg):
     print(msg, file=sys.stderr, flush=True)
 
 
-def pick_device(device):
-    if device:
-        return device
-    if torch.cuda.is_available():
+def _torch_module():
+    import torch
+
+    return torch
+
+
+def validate_gpu_device_arg(device):
+    """Validate an explicit --device argument; refuse CPU and non-GPU values."""
+    if device is None:
+        return None
+    normalized = str(device).strip().lower()
+    if CPU_DEVICE_RE.fullmatch(normalized):
+        raise ValueError(
+            f"CPU inference is refused (--device {device!r}); "
+            "use a GPU accelerator (cuda or mps)"
+        )
+    if not GPU_DEVICE_RE.fullmatch(normalized):
+        raise ValueError(
+            f"Unsupported device {device!r}; only GPU accelerators (cuda or mps) "
+            "are supported and CPU inference is refused"
+        )
+    return normalized
+
+
+def pick_device(device=None, torch_module=None):
+    """Select an available GPU accelerator (cuda > mps); never fall back to CPU."""
+    torch = torch_module or _torch_module()
+    mps_backend = getattr(getattr(torch, "backends", None), "mps", None)
+    mps_available = bool(mps_backend is not None and mps_backend.is_available())
+    cuda_available = bool(torch.cuda.is_available())
+    if device is not None:
+        try:
+            normalized = validate_gpu_device_arg(device)
+        except ValueError as exc:
+            raise RuntimeError(str(exc)) from exc
+        if normalized.startswith("cuda") and not cuda_available:
+            raise RuntimeError(
+                f"Requested device {normalized!r} is unavailable (CUDA not available); "
+                "CPU fallback is refused"
+            )
+        if normalized.startswith("mps") and not mps_available:
+            raise RuntimeError(
+                f"Requested device {normalized!r} is unavailable (MPS not available); "
+                "CPU fallback is refused"
+            )
+        return normalized
+    if cuda_available:
         return "cuda"
-    if torch.backends.mps.is_available():
+    if mps_available:
         return "mps"
-    return "cpu"
+    raise RuntimeError(
+        "No GPU accelerator available (CUDA and MPS are unavailable); "
+        "CPU inference is refused"
+    )
 
 
-def diarize(wav, device):
-    """pyannote 3.1 segments. CPU is a per-file fallback only, never primary."""
-    pipeline = Pipeline.from_pretrained("pyannote/speaker-diarization-3.1")
-    pipeline.to(torch.device(device))
-    try:
-        result = pipeline(str(wav))
-    except RuntimeError as e:
-        if device != "cpu":
-            log(f"{device} failed ({e}); retrying on cpu")
-            pipeline.to(torch.device("cpu"))
-            result = pipeline(str(wav))
-        else:
-            raise
+def diarize(wav, device, *, torch_module=None, pipeline_cls=None):
+    """Run pyannote 3.1 on GPU only; never fall back to CPU."""
+    torch = torch_module or _torch_module()
+    resolved_device = pick_device(device, torch_module=torch)
+    if pipeline_cls is None:
+        from pyannote.audio import Pipeline as pipeline_cls
+    pipeline = pipeline_cls.from_pretrained("pyannote/speaker-diarization-3.1")
+    pipeline.to(torch.device(resolved_device))
+    result = pipeline(str(wav))
     diar = result.exclusive_speaker_diarization
     segs = [{"start": round(s.start, 3), "end": round(s.end, 3), "speaker": lbl}
             for s, _, lbl in diar.itertracks(yield_label=True)]
@@ -106,7 +152,7 @@ def merge_turns(segments, max_gap=2.0):
     return turns
 
 
-def slice_and_transcribe(wav, turns, seg_dir, language="Chinese", timeout=600):
+def slice_and_transcribe(wav, turns, seg_dir, language="Chinese", timeout=600, ffmpeg_timeout=120):
     """Cut each turn's audio and transcribe the slices in one batched MLX call."""
     seg_dir.mkdir(parents=True, exist_ok=True)
     paths = []
@@ -117,7 +163,8 @@ def slice_and_transcribe(wav, turns, seg_dir, language="Chinese", timeout=600):
                 ["ffmpeg", "-y", "-i", str(wav), "-vn", "-acodec", "pcm_s16le",
                  "-ar", "16000", "-ac", "1", "-ss", f"{t['start']:.3f}",
                  "-to", f"{t['end']:.3f}", str(p)],
-                check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+                check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+                timeout=ffmpeg_timeout)
         paths.append(p)
     if paths:
         log(f"Transcribing {len(paths)} turns (Qwen3-ASR MLX)...")
@@ -156,12 +203,20 @@ def main():
     ap = argparse.ArgumentParser(description="Multi-speaker transcription pipeline")
     ap.add_argument("wav", type=Path, help="16kHz mono WAV")
     ap.add_argument("out_dir", type=Path)
-    ap.add_argument("--device", default=None, help="mps / cuda / cpu (default: auto)")
+    ap.add_argument("--device", default=None, help="mps / cuda (default: auto GPU; cpu is refused)")
     ap.add_argument("--max-gap", type=float, default=2.0, help="merge same-speaker gap (s)")
     ap.add_argument("--language", default="Chinese")
     args = ap.parse_args()
 
-    device = pick_device(args.device)
+    try:
+        validated_device = validate_gpu_device_arg(args.device)
+    except ValueError as exc:
+        ap.error(str(exc))
+
+    try:
+        device = pick_device(validated_device)
+    except RuntimeError as exc:
+        ap.exit(1, f"ERROR: {exc}\n")
     log(f"Device: {device}")
     args.out_dir.mkdir(parents=True, exist_ok=True)
     stem = args.wav.stem

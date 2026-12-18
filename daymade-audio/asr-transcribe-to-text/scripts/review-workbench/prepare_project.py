@@ -23,6 +23,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 
 
 CSV_FIELDS = ("file", "start", "end", "duration", "speaker", "text")
@@ -175,9 +176,13 @@ class _PeakCollector:
         return [round(peak / 32768, 6) for peak in peaks]
 
 
-def _waveform(audio, duration, executable):
+DEFAULT_WAVEFORM_TIMEOUT_S = 600
+
+
+def _waveform(audio, duration, executable, timeout=DEFAULT_WAVEFORM_TIMEOUT_S):
     window = max(MIN_WINDOW_SAMPLES, math.ceil(duration * SAMPLE_RATE / MAX_PEAKS))
     collector = _PeakCollector(window)
+    timed_out = threading.Event()
     try:
         with tempfile.TemporaryFile() as errors:
             process = subprocess.Popen(
@@ -187,6 +192,15 @@ def _waveform(audio, duration, executable):
                  "-f", "s16le", "-acodec", "pcm_s16le", "pipe:1"],
                 stdout=subprocess.PIPE, stderr=errors,
             )
+
+            def _kill_on_timeout():
+                timed_out.set()
+                if process.poll() is None:
+                    process.kill()
+
+            timer = threading.Timer(timeout, _kill_on_timeout)
+            timer.daemon = True
+            timer.start()
             try:
                 remainder = b""
                 with process.stdout:
@@ -200,15 +214,27 @@ def _waveform(audio, duration, executable):
                         if samples:
                             collector.feed(samples)
                         remainder = chunk[usable:]
-                returncode = process.wait()
+                returncode = process.wait(timeout=min(60, timeout))
+            except subprocess.TimeoutExpired as exc:
+                process.kill()
+                process.wait(timeout=10)
+                raise PrepareError(f"ffmpeg waveform decoding timed out after {timeout}s") from exc
             except BaseException:
                 # This process belongs to this import; never touch other jobs.
                 if process.poll() is None:
                     process.terminate()
-                process.wait()
+                try:
+                    process.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.wait(timeout=5)
                 raise
+            finally:
+                timer.cancel()
     except OSError as exc:
         raise PrepareError("ffmpeg could not start audio decoding") from exc
+    if timed_out.is_set():
+        raise PrepareError(f"ffmpeg waveform decoding timed out after {timeout}s")
     if returncode or remainder or not collector.sample_count:
         raise PrepareError("ffmpeg could not decode a complete, nonempty audio stream")
     return collector.finish()

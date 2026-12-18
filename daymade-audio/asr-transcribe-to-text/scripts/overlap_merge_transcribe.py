@@ -22,11 +22,11 @@ import sys
 import tempfile
 
 
-def get_duration(audio_path: str) -> float:
+def get_duration(audio_path: str, timeout: int = 30) -> float:
     result = subprocess.run(
         ["ffprobe", "-v", "error", "-show_entries", "format=duration",
          "-of", "default=noprint_wrappers=1:nokey=1", audio_path],
-        capture_output=True, text=True
+        capture_output=True, text=True, timeout=timeout
     )
     # Without this check a failed ffprobe reaches float('') and raises
     # "could not convert string to float", which sends you looking at parsing
@@ -39,7 +39,7 @@ def get_duration(audio_path: str) -> float:
     return float(result.stdout.strip())
 
 
-def split_audio(audio_path: str, chunk_dir: str, chunk_duration: int, overlap: int) -> list[tuple[int, int, str]]:
+def split_audio(audio_path: str, chunk_dir: str, chunk_duration: int, overlap: int, timeout: int = 300) -> list[tuple[int, int, str]]:
     """Split audio into overlapping chunks. Returns list of (start_sec, duration_sec, chunk_path)."""
     total = int(get_duration(audio_path))
     chunks = []
@@ -57,7 +57,7 @@ def split_audio(audio_path: str, chunk_dir: str, chunk_duration: int, overlap: i
         result = subprocess.run(
             ["ffmpeg", "-nostdin", "-i", audio_path, "-ss", str(start), "-t", str(duration),
              "-acodec", "copy", chunk_path, "-y"],
-            capture_output=True
+            capture_output=True, timeout=timeout
         )
         if result.returncode != 0 or not os.path.exists(chunk_path) or os.path.getsize(chunk_path) == 0:
             raise RuntimeError(
@@ -76,16 +76,16 @@ def split_audio(audio_path: str, chunk_dir: str, chunk_duration: int, overlap: i
     return chunks
 
 
-def transcribe(audio_path: str, endpoint: str, model: str, noproxy: bool = True) -> str:
+def transcribe(audio_path: str, endpoint: str, model: str, noproxy: bool = True, timeout: int = 600) -> str:
     """Send audio to ASR endpoint and return text."""
     noproxy_args = ["--noproxy", "*"] if noproxy else []
     result = subprocess.run(
-        ["curl", "-s", "--max-time", "600"] + noproxy_args + [
+        ["curl", "-s", "--max-time", str(timeout)] + noproxy_args + [
             endpoint,
             "-F", f"file=@{audio_path}",
             "-F", f"model={model}"
         ],
-        capture_output=True, text=True
+        capture_output=True, text=True, timeout=timeout + 30
     )
     data = json.loads(result.stdout)
     return data["text"]

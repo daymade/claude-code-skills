@@ -27,15 +27,20 @@ CONTRACT = {"schema": asr.GPU_SCHEMA, "upstream_commit": asr.GPU_UPSTREAM_COMMIT
             "version": "1.9.1"}
 
 
-def checked(argv, cwd=None, log_path=None):
-    if log_path:
-        with log_path.open("ab") as stream:
-            result = subprocess.run(argv, cwd=cwd, stdin=subprocess.DEVNULL,
-                                    stdout=stream, stderr=subprocess.STDOUT)
-        if result.returncode:
-            raise RuntimeError(f"command exited {result.returncode}; inspect {log_path}")
-        return b""
-    result = subprocess.run(argv, cwd=cwd, stdin=subprocess.DEVNULL, capture_output=True)
+def checked(argv, cwd=None, log_path=None, timeout=600):
+    try:
+        if log_path:
+            with log_path.open("ab") as stream:
+                result = subprocess.run(argv, cwd=cwd, stdin=subprocess.DEVNULL,
+                                        stdout=stream, stderr=subprocess.STDOUT,
+                                        timeout=timeout)
+            if result.returncode:
+                raise RuntimeError(f"command exited {result.returncode}; inspect {log_path}")
+            return b""
+        result = subprocess.run(argv, cwd=cwd, stdin=subprocess.DEVNULL,
+                                capture_output=True, timeout=timeout)
+    except subprocess.TimeoutExpired as exc:
+        raise RuntimeError(f"command timed out after {timeout}s: {argv[0]}") from exc
     if result.returncode:
         raise RuntimeError(f"command failed ({result.returncode}): "
                            + result.stderr.decode("utf-8", errors="replace")[-1500:])
@@ -85,13 +90,13 @@ def build(source, output, cmake, jobs):
              "-DBUILD_SHARED_LIBS=OFF", "-DWHISPER_BUILD_TESTS=OFF",
              "-DGGML_METAL=ON", "-DGGML_METAL_EMBED_LIBRARY=ON",
              "-DGGML_BLAS=OFF", "-DGGML_CPU_ALL_VARIANTS=OFF",
-             "-DCMAKE_BUILD_TYPE=Release"], log_path=log_path)
+             "-DCMAKE_BUILD_TYPE=Release"], log_path=log_path, timeout=300)
     checked([str(cmake), "--build", str(build_dir), "--target", "whisper-cli",
-             "whisper-vad-speech-segments", "-j", str(jobs)], log_path=log_path)
+             "whisper-vad-speech-segments", "-j", str(jobs)], log_path=log_path, timeout=1800)
     binaries = {}
     for name in ("whisper-cli", "whisper-vad-speech-segments"):
         binary = build_dir / "bin" / name
-        if json.loads(checked([str(binary), "--asr-gpu-contract"])) != CONTRACT:
+        if json.loads(checked([str(binary), "--asr-gpu-contract"], timeout=30)) != CONTRACT:
             raise RuntimeError(f"built {name} does not expose the required native policy")
         binaries[name] = asr.file_contract(binary)
     asr.atomic_write_json(receipt, {"contract": CONTRACT,

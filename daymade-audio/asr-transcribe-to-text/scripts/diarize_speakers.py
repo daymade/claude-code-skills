@@ -27,6 +27,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -44,6 +45,9 @@ os.environ["PYTORCH_ENABLE_MPS_FALLBACK"] = "0"
 
 PIPELINE_MODEL_ID = "pyannote/speaker-diarization-3.1"
 PIPELINE_MODEL_REVISION = "84fd25912480287da0247647c3d2b4853cb3ee5d"
+GPU_DEVICE_RE = re.compile(r"^(?:cuda|mps)(?::\d+)?$")
+CPU_DEVICE_RE = re.compile(r"^cpu(?::\d+)?$")
+DEFAULT_FFMPEG_DECODE_TIMEOUT_S = 600
 
 
 class PyannoteAccessError(RuntimeError):
@@ -56,16 +60,54 @@ def _torch_module():
     return torch
 
 
+def validate_gpu_device_arg(device):
+    """Validate an explicit --device argument; refuse CPU and non-GPU values."""
+    if device is None:
+        return None
+    normalized = str(device).strip().lower()
+    if CPU_DEVICE_RE.fullmatch(normalized):
+        raise ValueError(
+            f"CPU inference is refused (--device {device!r}); "
+            "use a GPU accelerator (cuda or mps)"
+        )
+    if not GPU_DEVICE_RE.fullmatch(normalized):
+        raise ValueError(
+            f"Unsupported device {device!r}; only GPU accelerators (cuda or mps) "
+            "are supported and CPU inference is refused"
+        )
+    return normalized
+
+
 def pick_device(device=None, torch_module=None):
-    """Auto-pick cuda > mps > cpu; explicit requests are never rewritten."""
-    if device:
-        return device
+    """Auto-pick cuda > mps; refuse CPU fallback and unavailable accelerators."""
     torch = torch_module or _torch_module()
-    if torch.cuda.is_available():
+    cuda_available = bool(torch.cuda.is_available())
+    mps_backend = getattr(getattr(torch, "backends", None), "mps", None)
+    mps_available = bool(mps_backend is not None and mps_backend.is_available())
+    if device is not None:
+        try:
+            normalized = validate_gpu_device_arg(device)
+        except ValueError as exc:
+            raise RuntimeError(str(exc)) from exc
+        if normalized.startswith("cuda") and not cuda_available:
+            raise RuntimeError(
+                f"Requested device {normalized!r} is unavailable (CUDA not available); "
+                "CPU fallback is refused"
+            )
+        if normalized.startswith("mps") and not mps_available:
+            raise RuntimeError(
+                f"Requested device {normalized!r} is unavailable (MPS not available); "
+                "CPU fallback is refused"
+            )
+        return normalized
+    if cuda_available:
         return "cuda"
-    if torch.backends.mps.is_available():
+    if mps_available:
         return "mps"
-    return "cpu"
+    raise RuntimeError(
+        "No GPU accelerator available (CUDA and MPS are unavailable); "
+        "CPU inference is refused"
+    )
 
 
 def load_pipeline(device=None):
@@ -228,6 +270,7 @@ def load_audio_from_ffmpeg(
     ffmpeg_path=None,
     torch_module=None,
     run_command=subprocess.run,
+    decode_timeout=DEFAULT_FFMPEG_DECODE_TIMEOUT_S,
 ):
     """Decode through an explicit FFmpeg process and return pyannote waveform input.
 
@@ -239,28 +282,34 @@ def load_audio_from_ffmpeg(
     executable = resolve_ffmpeg(ffmpeg_path)
     with tempfile.TemporaryDirectory(prefix="tinkle_pyannote_decode_") as tmp:
         pcm_path = Path(tmp) / "audio.f32"
-        completed = run_command(
-            [
-                str(executable),
-                "-nostdin",
-                "-v",
-                "error",
-                "-y",
-                "-i",
-                str(audio_path),
-                "-f",
-                "f32le",
-                "-acodec",
-                "pcm_f32le",
-                "-ac",
-                "1",
-                "-ar",
-                "16000",
-                str(pcm_path),
-            ],
-            check=False,
-            capture_output=True,
-        )
+        try:
+            completed = run_command(
+                [
+                    str(executable),
+                    "-nostdin",
+                    "-v",
+                    "error",
+                    "-y",
+                    "-i",
+                    str(audio_path),
+                    "-f",
+                    "f32le",
+                    "-acodec",
+                    "pcm_f32le",
+                    "-ac",
+                    "1",
+                    "-ar",
+                    "16000",
+                    str(pcm_path),
+                ],
+                check=False,
+                capture_output=True,
+                timeout=decode_timeout,
+            )
+        except subprocess.TimeoutExpired as exc:
+            raise RuntimeError(
+                f"ffmpeg decode timed out after {decode_timeout}s for {audio_path.name}"
+            ) from exc
         if completed.returncode != 0:
             detail = (completed.stderr or completed.stdout or b"")[-500:]
             if isinstance(detail, bytes):
@@ -387,7 +436,7 @@ def main():
     ap = argparse.ArgumentParser(description="Speaker diarization -> per-segment JSON")
     ap.add_argument("wav_path", type=Path, help="16kHz mono WAV")
     ap.add_argument("output_json", type=Path)
-    ap.add_argument("--device", default=None, help="mps / cuda / cpu (default: auto)")
+    ap.add_argument("--device", default=None, help="mps / cuda (default: auto GPU; cpu is refused)")
     ap.add_argument(
         "--ffmpeg-path",
         default=None,
@@ -395,6 +444,10 @@ def main():
     )
     ap.add_argument("--owner-pid", type=int, default=None)
     args = ap.parse_args()
+    try:
+        args.device = validate_gpu_device_arg(args.device)
+    except ValueError as exc:
+        ap.error(str(exc))
     from external_dispatch import dispatch_cli
     dispatch_cli("asr.diarize", __file__, args)
     try:

@@ -2640,7 +2640,7 @@ def dispatch_registered_viewer(args):
             continue
         mapping = name.strip() + '=' + normalize_color(color.strip()) if separator else name.strip()
         command.extend(['--known-speaker', mapping])
-    subprocess.run(command, check=True)
+    subprocess.run(command, check=True, timeout=300)
     return True
 
 
@@ -2681,7 +2681,7 @@ def write_shared_offline(converter, files):
         page = temp / "index.html"
         subprocess.run(["node", str(converter), "--input", str(source), "--output",
                         str(temp / "data.json"), "--id", dataset_id, "--html-output", str(page)],
-                       check=True)
+                       check=True, timeout=300)
         bound_page = temp / "bound.html"
         with bound_page.open("wb") as final, page.open("rb") as converted:
             final.write(prefix)

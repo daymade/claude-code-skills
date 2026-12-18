@@ -271,23 +271,27 @@ def sha256_file(path: Path) -> str:
     return digest.hexdigest()
 
 
-def ffprobe_duration(path: Path) -> float:
+def ffprobe_duration(path: Path, timeout: int = 30) -> float:
     if not shutil.which("ffprobe"):
         fail("ffprobe is required but was not found in PATH")
-    result = subprocess.run(
-        [
-            "ffprobe",
-            "-v",
-            "error",
-            "-show_entries",
-            "format=duration",
-            "-of",
-            "default=noprint_wrappers=1:nokey=1",
-            str(path),
-        ],
-        capture_output=True,
-        text=True,
-    )
+    try:
+        result = subprocess.run(
+            [
+                "ffprobe",
+                "-v",
+                "error",
+                "-show_entries",
+                "format=duration",
+                "-of",
+                "default=noprint_wrappers=1:nokey=1",
+                str(path),
+            ],
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+        )
+    except subprocess.TimeoutExpired:
+        fail(f"ffprobe timed out after {timeout}s for {path}")
     if result.returncode != 0:
         fail(f"ffprobe failed for {path}: {result.stderr.strip()}")
     try:
@@ -297,14 +301,18 @@ def ffprobe_duration(path: Path) -> float:
     raise AssertionError("unreachable")
 
 
-def ffmpeg_decode_check(path: Path) -> None:
+def ffmpeg_decode_check(path: Path, timeout: int = 600) -> None:
     if not shutil.which("ffmpeg"):
         fail("ffmpeg is required for --decode-check but was not found in PATH")
-    result = subprocess.run(
-        ["ffmpeg", "-v", "error", "-i", str(path), "-f", "null", "-"],
-        capture_output=True,
-        text=True,
-    )
+    try:
+        result = subprocess.run(
+            ["ffmpeg", "-v", "error", "-i", str(path), "-f", "null", "-"],
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+        )
+    except subprocess.TimeoutExpired:
+        fail(f"ffmpeg decode check timed out after {timeout}s for {path}")
     if result.returncode != 0:
         fail(f"ffmpeg decode check failed for {path}: {result.stderr.strip()}")
 

@@ -303,7 +303,13 @@ def load_audio_with_ffmpeg_fallback(
                     capture_output=True,
                     text=True,
                     check=False,
+                    timeout=600,
                 )
+            except subprocess.TimeoutExpired as ffmpeg_timeout:
+                raise RuntimeError(
+                    f"MLX could not decode {audio_path!s}; ffmpeg normalization "
+                    "timed out after 600s"
+                ) from ffmpeg_timeout
             except OSError as ffmpeg_error:
                 raise RuntimeError(
                     f"MLX could not decode {audio_path!s}; ffmpeg could not start: "
