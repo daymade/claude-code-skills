@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **claude-code-hooks** (`daymade-claude-code` v5.3.65 → v5.3.66). Add Pitfall #95 in `references/hook_pitfalls.md`: commit-time guards fail closed on staged-deletion rows (`git diff --cached` enumerates deletions which have no index-side blob — use `--diff-filter=d`), and standalone-vs-consolidated-engine twin copies drift silently; patch every implementation surface and verify through the surface that actually fires.
+
+- **git-safety-net** (`git-safety-net` v1.33.25 → v1.33.26). Add Troubleshooting entry: git reports hundreds of tracked files as worktree deletions while the files exist on disk — symlinked directory prefix under `core.protectSymlinks`, possibly zeroed index stat data; lstat exact bytes to confirm presence, close out with symlink-as-`120000` commit after cold-copy superset verification (count + sample `cmp`).
+
 - **claude-switch-models-setup** (`daymade-claude-code` v5.3.64 → v5.3.65). Document dual-marketplace Skill retirement in `references/local-source-sync-architecture.md`: remove stale `source_preferences[<skill>]` and add `<skill>` to `exclude_skills` for Codex, disable the surviving marketplace plugin in `enabledPlugins` and unlink any pre-existing `<claude-dir>/skills/<skill>` direct symlink before `sync-local-skill-sources.py --apply`, and verify readback on both host roots.
 
 - **claude-code-hooks** (`daymade-claude-code` v5.3.63 → v5.3.64). Add Pitfall #94 in `references/hook_pitfalls.md` (linked from `SKILL.md` Rule 4) covering replacing self-signed `# *-allow:` comment bypasses with `UserPromptSubmit` session consent tokens or `PostToolUse` local-first dedupe receipts, closing `Write`/script-execution indirection for looped SDK/HTTP downloads and `subprocess ssh` pipes, guarding `100.64.0.0/10` CGNAT proxy bulk pulls, and excluding multi-GB cross-network pulls from `Stop` completion judges.
