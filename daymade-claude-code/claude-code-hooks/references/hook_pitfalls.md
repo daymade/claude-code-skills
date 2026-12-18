@@ -4507,3 +4507,33 @@ action, and a nonblocking fault must not be reported as a healthy no-match.
      explicitly exclude multi-GB cross-network pulls, batch media transcodes,
      and operations requiring local deduplication or production storage/DB
      backfills from lightweight local self-testable wrap-up scope.
+
+## 95. Commit-time guards fail closed on staged-deletion rows, and a consolidated engine's Python twin drifts from the shell SSOT it mirrors
+
+- **Symptom:** a legitimate mass-cleanup commit (thousands of staged deletions,
+  e.g. closing out a directory that was migrated to cold storage) is blocked
+  with "staged blob unreadable … fail-closed", listing only media-extension
+  **D** rows; the same block re-fires after the standalone shell guard is
+  patched, because the live enforcement path runs a consolidated policy
+  engine's **Python twin** of the rule, not the patched script.
+- **Cause:**
+  1. `git diff --cached --name-only` enumerates **deletions** too, and a
+     deletion row has no index-side blob: `cat-file :<path>` fails, which a
+     fail-closed guard turns into a block. Deletions add nothing to the
+     commit tree, so the raw-binary check simply does not apply to them.
+  2. Twin-implementation drift: when a rule exists both as a standalone
+     script (the SSOT) and as an in-process module of a consolidated engine,
+     patching only the SSOT leaves the engine copy firing the same bug —
+     consolidation hides which copy actually runs (the #78 consumer-readback
+     lesson applies to rule *logic*, not only registration).
+- **Fix:**
+  1. Exclude deletion rows at enumeration: `git diff --cached --name-only
+     -z --diff-filter=d` (or skip `D` rows when parsing `--name-status`).
+     The projection is per-path exact — an A/M path never carries status
+     `d` — so the relaxation cannot mask additions. Still prove that with a
+     mixed D+A fixture: staged deletion must pass AND a naked binary must
+     stay blocked in the same staged set.
+  2. Patch **every** implementation surface of a rule in the same change
+     set, and verify through the surface that actually fires (drive the
+     engine's module function directly, not only the script's `--selftest`);
+     add a parity test row so the twins cannot drift silently again.
