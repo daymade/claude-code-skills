@@ -8,6 +8,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 - **transcript-fixer** (`daymade-audio` v1.65.43 → v1.65.44). Name the batch-resolve recipe in `references/pending-continuation.md`: export each `--ledger-entry` programmatically from the queue JSON (each entry starts with the row's actual `original→resolved` pair) instead of hand-typed loop data, and state the single-line `asr_note` precondition the CLI enforces.
+- **claude-code-hooks** (`daymade-claude-code` v5.3.65 → v5.3.66). Add Pitfall #95 in `references/hook_pitfalls.md`: commit-time guards fail closed on staged-deletion rows (`git diff --cached` enumerates deletions which have no index-side blob — use `--diff-filter=d`), and standalone-vs-consolidated-engine twin copies drift silently; patch every implementation surface and verify through the surface that actually fires.
+
+- **git-safety-net** (`git-safety-net` v1.33.25 → v1.33.26). Add Troubleshooting entry: git reports hundreds of tracked files as worktree deletions while the files exist on disk — symlinked directory prefix under `core.protectSymlinks`, possibly zeroed index stat data; lstat exact bytes to confirm presence, close out with symlink-as-`120000` commit after cold-copy superset verification (count + sample `cmp`).
 
 - **claude-switch-models-setup** (`daymade-claude-code` v5.3.64 → v5.3.65). Document dual-marketplace Skill retirement in `references/local-source-sync-architecture.md`: remove stale `source_preferences[<skill>]` and add `<skill>` to `exclude_skills` for Codex, disable the surviving marketplace plugin in `enabledPlugins` and unlink any pre-existing `<claude-dir>/skills/<skill>` direct symlink before `sync-local-skill-sources.py --apply`, and verify readback on both host roots.
 

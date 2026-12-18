@@ -1057,6 +1057,17 @@ helpers authorizes `checkout`, `reset`, `push`, `stash drop`, `branch -d`, or `g
   treat it as an ordinary divergence instead (and remember the Step 1 caution cuts the other way:
   after a squash merge a `+` does not prove missing work, so read `git cherry` as a hint, not a
   verdict — all-`-` is the only reading that licenses the fast-forward).
+- **Git reports hundreds of tracked files as ` D` but the files exist on disk** — suspect a
+  **symlinked directory prefix** first: with `core.protectSymlinks` (default on) git refuses to
+  traverse symlinked prefixes, so every entry under a symlinked directory shows as a worktree
+  deletion while plain reads through the link work fine. Lstat the exact bytes of one reported
+  path (`os.lstat`) to confirm the file is present, then `ls -la` the parent chain to find the
+  symlink; index entries under it may also carry zeroed stat data from index-level surgery that
+  bypassed the link. Closeout = make HEAD/index honestly describe the disk: commit the symlink
+  itself as a `120000` entry (after `update-index --force-remove` of the children from a
+  `-z` ls-files list) so phantom deletions disappear and history keeps every blob; or restore a
+  real directory from the cold copy and re-stat. Don't mass-`git rm` disk content you haven't
+  verified as preserved (count + sample byte-compare against the cold copy first).
 
 ## Next step
 
