@@ -75,6 +75,8 @@ def check(event, *, root=None, claude_home=None):
         sender = "claude:" + session_id
     board = peer.coordination.Board(root or peer.coordination.default_root())
     try:
+        # event.get() may be None when the host does not surface a tool-use id;
+        # claim_native then reserves without one instead of failing closed.
         return board.claim_native(body, sender, target, name, event.get("tool_use_id"))
     finally:
         board.close()
