@@ -1174,8 +1174,11 @@ READ-DO sequence for one explicitly authorized clone:
    a no-clobber move form now. For authorized removal, freeze the exact clone path and consequence.
    Do not target the clone's parent unless a separate inventory proves
    that parent contains nothing else. Then finish every preliminary Git command.
-   On macOS, `/usr/sbin/lsof +D <absolute-clone>` is one available probe; use the platform-native
-   equivalent elsewhere. A process result gathered in parallel with another Git probe can be the
+   On macOS, run `set -o pipefail` in the probing shell, then bound diagnostic
+   output with `/usr/sbin/lsof +D <absolute-clone> | /usr/bin/head -40`; use the
+   platform-native equivalent elsewhere. Any reported row, truncation, `lsof`
+   failure or unknown result stops retirement: the bound limits display, not the
+   idle criterion. A process result gathered in parallel with another Git probe can be the
    auditor observing its own sibling process, so it cannot authorize a move. Any genuine writer or
    unknown occupant stops the retirement. This occupancy probe, the worktree-retirement probe
    below, and the shared-file writer probe in `references/prevention_practices.md` all stop on a
@@ -1476,8 +1479,11 @@ before this sequence:
    produced a checkpoint, run its `verify-current --out <evidence-directory>`. When preservation
    used the shared LFS proof, rerun it against the same target and retained ref. Finish the Git
    probes before running the platform's process-occupancy probe against the exact target and any
-   module Git stores removal threatens. On macOS, `/usr/sbin/lsof +D <absolute-target>` is one
-   available probe. Inspect its rows and diagnostics; any genuine process user or unknown result
+   module Git stores removal threatens. On macOS, run `set -o pipefail` in the
+   probing shell, then bound diagnostic output with
+   `/usr/sbin/lsof +D <absolute-target> | /usr/bin/head -40`. Any reported row,
+   truncation, `lsof` failure or unknown result stops removal: the bound limits
+   display, not the idle criterion. Inspect its rows and diagnostics; any genuine process user or unknown result
    stops removal. Do not mistake a concurrent probe's own Git process for a user: run probes
    sequentially. Reconfirm no lock, scheduler use, or ownership conflict. Make
    `git -C <kept-checkout> worktree remove <absolute-worktree-path>` the next operation—no

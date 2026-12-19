@@ -483,6 +483,25 @@ check evidence to A; any mismatched row is `unknown/checks_head_mismatch`.
 The receipt records `checks_provenance=commit_scoped`. `skipping` is never a
 pass.
 
+Classify a `blocked/checks_skipping` receipt before choosing recovery:
+
+1. Run the [publication preflight](#basic-pr-creation) to read the effective
+   rulesets and legacy branch protection for the exact base. Separately,
+   `gh pr checks --required` reporting "no required checks reported" means no
+   declared required checks; it is an empty result, not a pass or a failure.
+2. Inspect the skipped rows bound to the exact head and each workflow's event
+   and path selectors. Distinguish a suite legitimately skipped as unaffected
+   from a required check that matched this change but did not run to success.
+3. Continue through the ordinary merge gates only when no effective required
+   check was skipped, every applicable required check passed, and the exact
+   head/base and other merge preconditions remain valid. Otherwise keep landing
+   blocked and resolve the actual required check through its owner.
+
+Do not relax the helper's conservative `skipping` classification, use `--admin`,
+or rerun unrelated suites merely to manufacture a green result. The evidence
+above may establish that skipped rows were not required; it never establishes
+that a genuinely required skipped check passed.
+
 GitHub groups each page of check runs under `check_runs` and returns each page
 of commit statuses as an array. Inconsistent check-run counts or repeated
 check-run IDs report `unknown/checks_incomplete`. For commit statuses, the
