@@ -222,3 +222,11 @@ workflow's completion gate and confirm each item before reporting parity:
   approved, or removed.
 - Side-by-side evidence: reference and implementation cropped to the same
   region at the same scale, per the main workflow's evidence rules.
+
+## 8. Migrating an established visualization into a new host shell
+
+When migrating an existing approved diagram, topology, or multi-view workbench into a new host application, treat **both** the source visualization and the host's existing live capabilities as references:
+
+- **No hand-written simplified rewrites**: porting an existing verified renderer preserves spatial orientation, uncollapsed entity granularity, and secondary views (comparison, elevation, checklists) far more reliably than sketching a reduced copy from memory. Lock non-negotiable spatial invariants (column/row adjacency, required individual entity IDs, cross-view link IDs) in automated structural tests.
+- **No label-only fixes for spatial defects**: when the user reports a physical layout or stacking discrepancy in a multi-view UI, update the **rendered geometry on the default landing view** as well as any detail/elevation view. Updating only a secondary tab or editing text captions on the default view while leaving cards side-by-side is a failed fix.
+- **Host-capability parity check**: diff the previous host view before closing to confirm existing live behaviors (per-node live status indicators, fallback identity/multi-address merging, contextual live detail panels, and keyboard `Enter`/`Space` activation on focusable canvas nodes) were not silently dropped during the port.
