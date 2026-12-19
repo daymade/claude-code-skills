@@ -127,6 +127,8 @@ def main() -> int:
         sys.exit(f"Unknown output extension '{ext}'. Use one of: {', '.join(CODECS_BY_EXT)}")
     if args.speed <= 0:
         sys.exit("--speed must be > 0")
+    if args.timeout <= 0:
+        sys.exit("--timeout must be > 0")
     if args.speed > 1.5:
         print(f"WARNING: --speed {args.speed} is above the ASR-safe zone (<=1.5x). Expect WER degradation.",
           file=sys.stderr)

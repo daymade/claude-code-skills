@@ -198,10 +198,31 @@ def _cache_contract(wav, producer_script, parameters):
     }
 
 
+def _diarization_artifact_is_gpu(diar_path):
+    """Return True iff diar_path is valid JSON and does not record a CPU/invalid device."""
+    try:
+        payload = json.loads(Path(diar_path).read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError):
+        return False
+    if not isinstance(payload, dict):
+        return False
+    if "device" not in payload:
+        return True
+    device = payload.get("device")
+    if not isinstance(device, str):
+        return False
+    normalized = device.strip().lower()
+    if not normalized or CPU_DEVICE_RE.fullmatch(normalized):
+        return False
+    return True
+
+
 def _artifact_cache_valid(wav, artifact, producer_script, parameters):
     artifact = Path(artifact)
     provenance_path = _artifact_provenance_path(artifact)
     if not artifact.is_file() or not provenance_path.is_file():
+        return False
+    if producer_script == "diarize_speakers.py" and not _diarization_artifact_is_gpu(artifact):
         return False
     try:
         provenance = json.loads(provenance_path.read_text(encoding="utf-8"))
@@ -1026,12 +1047,7 @@ def _reuse_completed_bundles(args):
                      "quality_policy": QUALITY_POLICY_ID,
                      "dependencies": dict(sorted(PINNED_DEPENDENCY_VERSIONS.items()))}
             diar_path = _final_artifact_paths(args.out_dir, wav.stem)["diarization"]
-            diar_payload = json.loads(diar_path.read_text(encoding="utf-8"))
-            diar_device = diar_payload.get("device") if isinstance(diar_payload, dict) else None
-            cpu_diarized = isinstance(diar_device, str) and bool(
-                CPU_DEVICE_RE.fullmatch(diar_device.strip().lower())
-            )
-            valid = (not cpu_diarized
+            valid = (_diarization_artifact_is_gpu(diar_path)
                      and receipt.get("schema") == FINAL_RECEIPT_SCHEMA
                      and receipt.get("source_audio") == _source_audio_identity(wav)
                      and receipt.get("parameters") == parameters

@@ -414,6 +414,86 @@ class SubprocessTimeoutContractTests(unittest.TestCase):
                 voiceprint.load_audio_16k(wav, timeout=123)
             self.assertEqual(vp_calls[0][1]["timeout"], 123)
 
+    def test_artifact_cache_and_diarize_all_reject_cpu_diarization_even_with_previous_sha(self):
+        speaker = load_script("speaker_transcribe")
+        transitions = json.loads((SCRIPTS / "dispatch_compatibility.json").read_text(encoding="utf-8"))["transitions"]
+        prev_diar_sha = transitions["diarize_speakers.py"]["previous_sha256"]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            wav = root / "sample.wav"
+            wav.write_bytes(b"RIFFdemo")
+            diar = root / "sample.diarization.json"
+            diar.write_text(json.dumps({"device": "cpu", "segments": []}), encoding="utf-8")
+            decoder = {"path": "/usr/bin/ffmpeg", "sha256": "abc"}
+            params = {"device": "auto", "decoder": decoder}
+            prov = speaker._cache_contract(wav, "diarize_speakers.py", params)
+            prov["producer"]["sha256"] = prev_diar_sha
+            prov["artifact_sha256"] = speaker._sha256_file(diar)
+            speaker._artifact_provenance_path(diar).write_text(json.dumps(prov), encoding="utf-8")
+
+            # Must reject CPU-diarized artifact even though provenance matches previous_sha256.
+            self.assertFalse(
+                speaker._artifact_cache_valid(wav, diar, "diarize_speakers.py", params)
+            )
+            # And a GPU-diarized artifact with the same provenance contract is accepted.
+            diar.write_text(json.dumps({"device": "mps", "segments": []}), encoding="utf-8")
+            prov["artifact_sha256"] = speaker._sha256_file(diar)
+            speaker._artifact_provenance_path(diar).write_text(json.dumps(prov), encoding="utf-8")
+            self.assertTrue(
+                speaker._artifact_cache_valid(wav, diar, "diarize_speakers.py", params)
+            )
+
+    def test_waveform_kills_child_process_group_on_timeout_and_rejects_bad_timeout(self):
+        import time
+        spec = importlib.util.spec_from_file_location(
+            "prepare_project_mod", SCRIPTS / "review-workbench" / "prepare_project.py"
+        )
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            audio = root / "in.wav"
+            audio.write_bytes(b"wav")
+            for bad in (0, -1, float("nan"), float("inf"), True):
+                with self.assertRaisesRegex(mod.PrepareError, "positive"):
+                    mod._waveform(audio, 1.0, "/bin/sh", timeout=bad)
+            wrapper = root / "hang_ffmpeg.sh"
+            wrapper.write_text("#!/bin/sh\nsleep 30\n", encoding="utf-8")
+            wrapper.chmod(0o700)
+            t0 = time.monotonic()
+            with self.assertRaisesRegex(mod.PrepareError, "timed out"):
+                mod._waveform(audio, 1.0, str(wrapper), timeout=0.3)
+            elapsed = time.monotonic() - t0
+            self.assertLess(elapsed, 3.0, f"Child process held stdout open for {elapsed:.2f}s")
+
+    def test_prepare_asr_input_rejects_nonpositive_timeout(self):
+        r = subprocess.run(
+            [sys.executable, str(SCRIPTS / "prepare_asr_input.py"), "in.wav", "-o", "out.wav", "--timeout", "0"],
+            capture_output=True,
+            text=True,
+            timeout=15,
+        )
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("--timeout must be > 0", r.stderr)
+
+    def test_word_timestamps_whisper_require_metal_refuses_unavailable_gpu(self):
+        wtw = load_script("word_timestamps_whisper")
+        fake_mx_off = SimpleNamespace(
+            metal=SimpleNamespace(is_available=lambda: False),
+            gpu="gpu",
+            set_default_device=lambda d: None,
+            default_device=lambda: "Device(cpu, 0)",
+        )
+        with self.assertRaisesRegex(RuntimeError, "Metal GPU is unavailable"):
+            wtw.require_metal(fake_mx_off)
+        fake_mx_ok = SimpleNamespace(
+            metal=SimpleNamespace(is_available=lambda: True),
+            gpu="gpu",
+            set_default_device=lambda d: None,
+            default_device=lambda: "Device(gpu, 0)",
+        )
+        self.assertEqual(wtw.require_metal(fake_mx_ok), "Device(gpu, 0)")
+
 
 if __name__ == "__main__":
     unittest.main()
