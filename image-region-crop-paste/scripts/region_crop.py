@@ -16,8 +16,6 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-import numpy as np  # noqa: E402
-
 from _imgio import (  # noqa: E402
     check_in_bounds,
     format_geometry,

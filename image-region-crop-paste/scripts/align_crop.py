@@ -62,6 +62,16 @@ def main():
             f"error: group count mismatch ({len(sgroups)} vs {len(rgroups)}); "
             "check that both images show the same text layout"
         )
+    if not sgroups or not rgroups:
+        raise SystemExit(
+            "error: no text groups found in both images (uniform/solid crop, or "
+            "text too faint for Otsu); check --width/--height and the crop content"
+        )
+    if not 0 <= args.group < min(len(sgroups), len(rgroups)):
+        raise SystemExit(
+            f"error: --group {args.group} out of range "
+            f"(src {len(sgroups)} groups, ref {len(rgroups)} groups)"
+        )
     sb = bbox_of(sm, sgroups[args.group][0], sgroups[args.group][1])
     rb = bbox_of(rm, rgroups[args.group][0], rgroups[args.group][1])
     print(f"src group {args.group} bbox: {sb}")
