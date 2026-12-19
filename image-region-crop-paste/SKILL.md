@@ -88,13 +88,13 @@ are recorded because each fails in a specific, diagnosable way.
 
 Calibration rule for all three: measure anchors on both images first
 (`anchors()` = 10th/90th gray percentile pixel means per channel), then solve
-`k_c = (target_dark_c − source_dark_c) / (source_bright_c − target_dark_c − τ)`
+`k_c = (target_dark_c − source_dark_c) / ((source_bright_c − source_dark_c) − τ)`
 per channel so the edited ink core lands at `anchor_dark + lift`.
 
 Verification every generation must pass: region-exterior `changed = 0`
 (hard assert), background-quiet (`d ≤ τ`) pixels `changed = 0`, dark-anchor
-after ≈ target. Run `scripts/region_edit.py` which implements gen 3 (and can
-emit gen 2 masks for diagnosis).
+after ≈ target. Run `scripts/region_edit.py`, which implements gen 3;
+`--changed-highlight` writes a diagnostic image with changed pixels tinted red.
 
 ## Alignment (optional) — when the edited image and reference disagree geometrically
 
@@ -120,10 +120,38 @@ python3 scripts/paste_back.py --base "$ORIGINAL" --patch "$EDITED" \
 ```
 
 Steps it encodes: (1) scale the edited patch back to the recorded crop size
-if it differs (Lanczos for downscale); (2) composite at `+X+Y` onto a copy of
+if it differs (`INTER_AREA` downscale, `INTER_CUBIC` upscale); (2) composite at
+`+X+Y` onto a copy of
 the base; (3) verify — exterior byte-identical, border-ring continuity, and a
 side-by-side crop for human review. When the base is a JPEG, keep the output
 PNG lossless for the final check and re-encode only at delivery if required.
+
+## Generative-edited patches (nano banana / image-edit model output)
+
+When the edited region comes from a **generative** edit model instead of
+`region_edit.py` (a model asked to change digits in place), the model supplies
+the patch and this skill still owns the geometry. The failure mode is entirely
+in the prompt, so constrain it:
+
+- Name the exact change and nothing else: *"change `150905` to `140905`, only
+  the digit 5 → 4."*
+- **Unchanged dimensions** ("像素级改动，图片大小不要改动") — a same-size patch
+  needs no rescale step.
+- **No smearing** — repeat it; edit models smear aggressively.
+- **No aspect-ratio or edge drift, nothing else moves.**
+- **Generate several candidates** — generative output variance is high, so a
+  candidate pool is required, not a luxury.
+
+Then pick the best candidate against the original region (crop-level
+side-by-side, not the whole image), and feed it straight to Paste-back mode.
+Same size → `paste_back.py` directly, skipping Alignment and Edit mode (the
+model's patch is already clean); dimensions drifted → resize to the recorded
+crop size first. Verification is unchanged: exterior byte-identity plus the
+border-ring check — a generative patch that fails either one is a reject, not
+something to blend.
+
+`Not for image generation` in the description still holds: the model generates,
+this skill records the geometry, pastes, and verifies.
 
 ## Workflow routing
 
@@ -136,6 +164,7 @@ PNG lossless for the final check and re-encode only at delivery if required.
 | Ink too dark/light vs reference | region_edit dual-anchor calibration; verify dark anchors |
 | Color close but background texture edited | Gen-2 → Gen-3: hard mask edge is the culprit |
 | Only need text bbox from a region | `scripts/text_region.py --crop ...` (Otsu + projection groups) |
+| Patch came from a generative edit model, not `region_edit.py` | Constrain the prompt (size/aspect/no smear/several candidates) → Paste-back directly |
 
 ## Stop conditions
 

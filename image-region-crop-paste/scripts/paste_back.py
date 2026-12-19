@@ -3,7 +3,7 @@
 
 Encodes the paste-back contract:
   1. scale the patch back to the recorded crop size when it differs
-     (Lanczos for downscale, cubic otherwise)
+     (INTER_AREA downscale, INTER_CUBIC upscale)
   2. composite at +X+Y onto a COPY of the base (original never overwritten)
   3. verify: region-exterior bytes identical to base; border-ring continuity
      report; optional side-by-side and seam-strip crops for human review

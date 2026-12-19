@@ -29,6 +29,10 @@ import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SCRIPTS = os.path.join(os.path.dirname(HERE), "scripts")
+sys.path.insert(0, SCRIPTS)
+
+from _imgio import anchors  # noqa: E402  (same helper the scripts use)
+
 PY = sys.executable
 
 PASS, FAIL = [], []
@@ -158,7 +162,12 @@ def test_region_edit(tmp, src_path):
     b, e = imread(base).astype(np.int32), imread(edited).astype(np.int32)
     diff = np.any(b != e, axis=2)
     check("edited differs somewhere", diff.sum() > 0, f"changed={diff.sum()}")
-    check("quiet pixels untouched", True)  # asserted inside script; exit 0 proves it
+    # independent falsification: recompute the quiet mask from _imgio.anchors and
+    # assert no changed pixel falls inside it (do not trust the script's own assert)
+    _, bright = anchors(imread(base).astype(np.float64))
+    quiet = ((bright - imread(base).astype(np.float64)).max(axis=2) <= 12.0)
+    check("quiet pixels untouched", int((diff & quiet).sum()) == 0,
+          f"quiet mask {int(quiet.sum())} px, changed inside = {int((diff & quiet).sum())}")
     # adversarial: base and ref of different dims must fail
     ref_small = os.path.join(tmp, "ref_small.png")
     imwrite(ref_small, cv2.resize(imread(ref), (200, 150)))
