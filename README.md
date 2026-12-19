@@ -362,6 +362,9 @@ claude plugin install llm-eval-harness@daymade-skills
 
 # Static template memes + video/GIF motion-tracked overlays
 claude plugin install meme-creator@daymade-skills
+
+# Crop a region out of an image, edit it, and paste it back with an invisible seam
+claude plugin install image-region-crop-paste@daymade-skills
 ```
 
 Standalone plugins can be installed independently; suite members install together with their suite.
@@ -3726,6 +3729,38 @@ Caption recognizable static meme formats by reusing the canonical blank original
 
 ---
 
+### **image-region-crop-paste** - Region Crop, Edit, and Paste-Back
+
+Crop a designated region out of an image (photo, scan, document), edit it, and paste it back at the recorded geometry (e.g. 158x32+632+890) so the seam is invisible — 严丝合缝, no halo ring (一圈水印). Distilled from three real crop-and-paste-back conversations: reproducing a recorded crop pixel-exactly, aligning a crop to a reference, and pasting an edited region back into a passport scan.
+
+**When to use:**
+- Cropping a region out of an image and later pasting an edited version back at the same geometry
+- Reproducing recorded crop parameters and proving it (re-crop vs. original, max diff 0)
+- Aligning a crop to a reference (scale/rotation drift) via ECC affine registration with an NCC gate
+- Removing ink, stamps, or watermarks from a region without leaving a halo ring
+- Diagnosing halo/seam artifacts after a paste-back
+
+**Key features:**
+- Geometry contract: `WxH+X+Y` records with reproducible re-crop verification (max diff 0)
+- `align_crop.py`: ECC affine registration to a reference, NCC ≥ 0.99 gate
+- `region_edit.py`: three-generation color model, continuous ink-subtraction default (τ-based, dilated mask — no halo)
+- `paste_back.py`: region-exterior byte-identity assertion + border-ring seam-continuity check
+- Shared `_imgio.py` with CJK-safe imread/imwrite (np.fromfile/tofile)
+- 21 synthetic tests covering healthy and adversarial inputs, run via `uv run --with`
+
+**Example usage:**
+```text
+"Crop the birth-date region from this passport scan at 158x32+632+890 and save it"
+"把这张图里改好的区域拼回去，几何参数还是 158x32+632+890，接缝要看不出来"
+"这个 crop 和 reference 对不上，帮我对齐到同一位置"
+```
+
+📚 **Documentation**: See [image-region-crop-paste/SKILL.md](./image-region-crop-paste/SKILL.md) for the geometry contract and mode routing, plus `references/methods.md` for the ECC recipe, the 3-generation color model, and verification recipes.
+
+**Requirements**: `uv` + pillow/numpy/opencv-python-headless, resolved via `uv run --with`; ImageMagick CLI optional for quick crops.
+
+---
+
 ### **data-analysis-discipline** - Analytical and Statistical Judgment Layer
 
 > **Install**: `claude plugin install data-analysis-discipline@daymade-skills`
@@ -4084,6 +4119,9 @@ Use **stepfun-asr** for transcribing up to 30-minute Chinese / English audio in 
 ### For Meme & GIF Creation
 Use **meme-creator** to caption recognizable static meme templates, or put logos, avatars, or stickers onto moving objects in a video clip with frame-accurate tracking and export MP4 plus a size-budgeted GIF. Combine with **youtube-downloader** (or yt-dlp directly) when the source footage is still online.
 
+### For Image Region Editing
+Use **image-region-crop-paste** to crop a designated region out of a photo, scan, or document, edit it (ink removal, tone matching, retouching), and paste it back at the recorded geometry with an invisible seam — verified by exterior byte-identity and border-ring continuity checks. Combine with **capture-screen** when the source is a live screenshot, or **photo-to-scanned-pdf** when the output feeds a scanned-PDF pipeline.
+
 ## 📚 Documentation
 
 Each skill includes:
@@ -4151,6 +4189,7 @@ Each skill includes:
 - **stepfun-asr**: See `stepfun-asr/SKILL.md` for the SSE-endpoint workflow and the four ASR-side traps (wrong endpoint, Plan-vs-Normal key, repetition hallucination, SSE `error` event). `stepfun-asr/references/api_reference.md` documents the exact JSON request body and SSE event contract for raw HTTP integration
 - **llm-eval-harness**: See `llm-eval-harness/references/evaluation_disciplines.md` for the reasoning behind each discipline (env-var keys, thinking-aware throughput, proxy isolation, probabilistic protocol verdicts) and `llm-eval-harness/references/quality_blind_judge.md` for the independent blind-judge quality method
 - **meme-creator**: See `meme-creator/SKILL.md` for the pipeline and `meme-creator/references/tracking-playbook.md` for the CSRT failure taxonomy and manual-keyframe fallback
+- **image-region-crop-paste**: See `image-region-crop-paste/SKILL.md` for the geometry contract and mode routing, and `image-region-crop-paste/references/methods.md` for the ECC registration recipe, the 3-generation color model, and paste-back verification recipes
 
 ## 🛠 Requirements
 
@@ -4189,6 +4228,7 @@ Each skill includes:
 - **StepFun API key**: Follow the account and endpoint requirements in the selected speech Skill; obtain credentials from [the StepFun platform](https://platform.stepfun.com/)
 - **uv + an endpoint API key** (for llm-eval-harness): `openai` and `aiohttp` are auto-installed via `uv run --with`; the key is passed by env-var name only
 - **FFmpeg + uv** (for meme-creator video/GIF): `brew install ffmpeg`; bundled scripts resolve their own Python deps via `uv run`; `yt-dlp` only when the source is a URL
+- **uv** (for image-region-crop-paste): pillow, numpy, and opencv-python-headless are auto-resolved via `uv run --with`; ImageMagick CLI optional for quick crops
 
 ## ❓ FAQ
 
