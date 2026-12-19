@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **claude-code-hooks** (`daymade-claude-code` v5.3.68 → v5.3.69). Add Pitfall #98 in `references/hook_pitfalls.md`: scope remote guards by normalized host and protected path, cover every supported transport wrapper, and calibrate managed-write must-block plus healthy remote-read must-allow cases through the real hook entrypoint.
+
 - **claude-code-hooks** (`daymade-claude-code` v5.3.67 → v5.3.68). Add Pitfall #97 in `references/hook_pitfalls.md`: avoid `has_http_import and not recv` fallbacks in Python AST `.get()` HTTP heuristics, which false-positive on chained dict/subscript lookups; inspect `ast.Call` callee names to preserve factory recall and test bidirectionally.
 
 - **skill-creator** (`daymade-skill` v1.85.1 → v1.85.2). Extend GUI/STDIO MCP verification to preserve session-specific desktop discovery variables and Node's child-process `PATH`, while separating startup, handshake, tool discovery and business-call evidence.

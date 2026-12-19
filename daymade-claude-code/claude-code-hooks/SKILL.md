@@ -475,6 +475,11 @@ When the host registers a shared dispatcher, follow
   covering `100.64.0.0/10` CGNAT proxy bulk pulls, and excluding multi-GB
   cross-network pulls from `Stop` completion judges), see
   [Pitfall 94](references/hook_pitfalls.md#94-self-signed-comment-bypasses-script-indirected-bulk-transfers-and-cgnat-proxy-endpoints-evade-egress-and-data-gravity-guards).
+  For remote-operation guards that must distinguish identical paths on different
+  machines, normalize the target host across SSH/SCP/SFTP/Docker forms and require
+  both the declared host and protected path to match. Calibrate managed-write
+  must-block and healthy remote-read must-allow fixtures in both directions; see
+  [Pitfall 98](references/hook_pitfalls.md#98-path-only-remote-guards-false-block-healthy-work-on-other-hosts).
 - **If the guard needs a release valve, make it a *human* gate, not an env var.**
   A static `GUARD_OK=1` escape hatch is no gate — the model can set the env var
   itself. Use a native macOS dialog (`osascript` — the model can't click);
