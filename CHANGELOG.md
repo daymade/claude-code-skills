@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **claude-switch-models-setup** (`daymade-claude-code` v5.3.69 → v5.3.70). Add alias sibling-flag verification: before adding any new variant alias, read the closest existing sibling alias back from the rc file via an interactive-shell `alias` readback (works even when raw rc output is blocked by a config-safety guard) and match its flags — notably whether the family launches with `--dangerously-skip-permissions` — instead of assuming a default, marking any unverified flags choice at delivery.
+
 - **claude-code-hooks** (`daymade-claude-code` v5.3.68 → v5.3.69). Add Pitfall #98 in `references/hook_pitfalls.md`: scope remote guards by normalized host and protected path, cover every supported transport wrapper, and calibrate managed-write must-block plus healthy remote-read must-allow cases through the real hook entrypoint.
 
 - **claude-code-hooks** (`daymade-claude-code` v5.3.67 → v5.3.68). Add Pitfall #97 in `references/hook_pitfalls.md`: avoid `has_http_import and not recv` fallbacks in Python AST `.get()` HTTP heuristics, which false-positive on chained dict/subscript lookups; inspect `ast.Call` callee names to preserve factory recall and test bidirectionally.

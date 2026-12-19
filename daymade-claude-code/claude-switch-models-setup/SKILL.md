@@ -187,6 +187,13 @@ When the user says something like "set up Claude Code profiles" or "I want to us
    - Add any further per-account/per-plan variant alias by hand if needed —
      the script's help text only lists the base examples above; variants like
      `cssplan`/`cssp` are hand-added, not generated
+   - Before adding any alias, read the closest existing sibling alias back
+     from the rc file (e.g. `zsh -ic 'alias cssp'`) and match its flags —
+     especially whether the family launches with `--dangerously-skip-permissions`.
+     When raw rc output is blocked by a config-safety guard, use the
+     interactive-shell `alias` readback or ask the user; do not fall back to an
+     assumed default, and mark an unverified flags choice as unverified at
+     delivery
    - Tell the user to run `source ~/.zshrc` (or open a new terminal)
 
 4. **Generate provider settings files**
@@ -547,7 +554,10 @@ Fix: add the literal `[1m]` suffix to `ANTHROPIC_MODEL`, every `ANTHROPIC_DEFAUL
 1. Create `~/.claude/settings/<new-provider>.json` using a template.
 2. Check the provider's real, verified context window and configure it — `[1m]` marker or explicit `CLAUDE_CODE_MAX_CONTEXT_TOKENS`/`CLAUDE_CODE_AUTO_COMPACT_WINDOW`, see "Configuring Context Window Size" below and `references/context-window-config.md`. Don't skip this because the template you copied from happened not to need it.
 3. Run `claude-profiles-init`.
-4. Add an alias to the shell rc file if desired.
+4. Add an alias to the shell rc file if desired. Match the flags of the
+   closest existing sibling alias first — read it back via an interactive
+   shell (e.g. `zsh -ic 'alias <sibling>'`) before writing; do not invent a
+   default.
 
 ## Auditing and Retiring Profiles
 
