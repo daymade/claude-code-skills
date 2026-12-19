@@ -4537,3 +4537,34 @@ action, and a nonblocking fault must not be reported as a healthy no-match.
      set, and verify through the surface that actually fires (drive the
      engine's module function directly, not only the script's `--selftest`);
      add a parity test row so the twins cannot drift silently again.
+
+## 96. Shell fast paths self-match stdin envelopes, SQLite claims race, and raw-substring Bash guards lose repository scope
+
+- **Failure:**
+  1. **Envelope self-match disables a `0-fork` fast path:** wide shell globs
+     run against the raw stdin JSON can match envelope fields instead of the
+     tool payload. `*.js*` matches a `"transcript_path"` ending in `.jsonl`,
+     and `*session*` matches `"session_id"`; when every envelope carries those
+     fields, the supposed fast path forks Python on every tool call and latency
+     grows from `~10ms` to `40-170ms`.
+  2. **Concurrent SQLite read-then-write races:** parallel tool or subagent
+     bursts without `PRAGMA busy_timeout`, WAL, and an atomic `BEGIN IMMEDIATE`
+     claim transaction raise `OperationalError: database is locked` or let two
+     workers both claim and inject the same periodic reminder.
+  3. **Raw-substring Bash guards lose scope:** matching bare filenames or tool
+     substrings anywhere in `command` false-positives on unrelated repositories
+     and comment/`echo` text, while cwd-only matching misses `cd <repo> && ...`.
+- **Fix:**
+  1. Match a projected tool payload, narrow globs past envelope keys and generic
+     transcript suffixes, or anchor on payload-specific markers. Calibrate with
+     a realistic envelope containing both `"transcript_path":"<transcript>.jsonl"`
+     and `"session_id":"<id>"`; assert that negative controls retain the `0-fork`
+     path and payload-positive controls still invoke the full parser.
+  2. Enable `PRAGMA busy_timeout = <milliseconds>` and `PRAGMA journal_mode =
+     WAL`, then claim reminder eligibility inside `BEGIN IMMEDIATE` with the
+     state update in the same transaction. Replay a parallel burst and assert
+     zero lock failures and exactly one injection.
+  3. Resolve repository/cwd scope first, including `cd <repo> && ...`, then gate
+     on actual executable command words rather than raw substrings. Include
+     unrelated-repo and comment/`echo` must-allow cases plus a `cd`-prefixed
+     must-block case in the same calibration set.

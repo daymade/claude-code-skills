@@ -346,3 +346,29 @@ the change done:
    least one fresh-context read-only adversarial audit targeting edge cases and token budgets, plus
    the affected host's official surface probe (e.g. `audit_codex_skill_surface.py`,
    `audit_claude_skill_surface.py`, or a fresh `agy -p` session).
+
+## Subprocess timeouts, process groups, and cached-artifact invariants
+
+Apply these controls when tests mock delays, subprocess cleanup must terminate a
+shell wrapper and its children, or a tightened invariant must apply to reused
+stage artifacts.
+
+1. **Keep global sleep mocks away from real subprocess timeouts.** stdlib
+   `Popen._wait(timeout)` polls with `time.sleep`, so `patch.object(time,
+   "sleep")` also changes the wait mechanism of a real
+   `subprocess.run(..., timeout=...)`. Route application retries through an
+   injectable module-local `_retry_sleep` helper and patch that helper instead;
+   retain an unmocked, short-timeout real-subprocess control.
+2. **Terminate the whole POSIX process group.** `Popen.kill()` alone can leave
+   shell-wrapped children holding `stdout`/`stderr` pipes open, so
+   `communicate()` waits until those children exit. Spawn timeout-guarded
+   subprocesses with `start_new_session=True`; on timeout, call
+   `os.killpg(proc.pid, signal.SIGTERM)`, escalate to `SIGKILL` after a bounded
+   grace period, and drain the pipes. Test with a shell-wrapped child and assert
+   prompt return and no surviving child.
+3. **Re-check tightened invariants inside every cached stage artifact.** A
+   `previous_sha256` match proves artifact identity, not compliance with a new
+   security or hardware invariant such as disallowing CPU fallback. Validate the
+   cached payload at each per-stage reuse boundary, not only final bundle reuse.
+   Include a matching-hash but newly noncompliant artifact that must be rejected
+   and a compliant cached artifact that must remain reusable.
