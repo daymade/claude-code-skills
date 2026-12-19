@@ -74,6 +74,19 @@ and exercise a real protocol handshake plus one read-only tool or probe call. Pa
 only in an interactive login shell misses `exit 127` failures when tools installed in
 `~/.local/bin` or Homebrew paths are absent from the host's minimal `PATH`.
 
+`env -i` also removes session variables such as macOS `TMPDIR`. When the server
+discovers an already-running desktop app through session-scoped state, inspect
+its documented discovery input and preserve the actual required value in both
+the probe and real client configuration. A stripped-probe failure does not
+prove the real GUI client or desktop application is broken. Do not print
+credentials or tokens from discovery files.
+
+An absolute Node path is not enough when `npx` subsequently launches a package
+binary or another child process that resolves `node` through `PATH`; include
+the selected Node directory in the minimal probe `PATH`. Keep configuration
+readback, process startup, MCP `initialize`, `tools/list`, and the read-only
+business call as separate observations.
+
 After release and synchronization, run the applicable task smoke through the actual
 installed entry when local use is in scope. Keep source, distribution-form, installed
 identity and business-result evidence distinct. Reuse unchanged evidence; this recipe
