@@ -4585,3 +4585,28 @@ action, and a nonblocking fault must not be reported as a healthy no-match.
   instead of falling back to `has_http_import`. Verify bidirectionally with
   both a chained HTTP factory must-block fixture and a chained dict `.get()`
   plus `urllib.request` must-allow fixture.
+
+## 98. Path-only remote guards false-block healthy work on other hosts
+
+- **Failure:** a remote-operation guard scopes a protected path by its pathname
+  alone. The same path can exist on an unmanaged edge host and a managed
+  production host, so a production-only rule false-blocks healthy read-only
+  inspection everywhere else. Conversely, normalizing only one CLI spelling lets
+  the same managed mutation escape through another SSH/SCP/SFTP/Docker wrapper.
+  Host-only matching is not sufficient either: without the protected-path clause,
+  it over-matches unrelated paths on the managed host.
+- **Fix:**
+  1. Resolve the transport and normalize the target host independently from the
+     path. Apply the managed-production rule only when the normalized host is in
+     the declared managed set **and** the normalized path matches the protected
+     scope. Keep read-versus-write classification separate; an unknown host stays
+     unresolved instead of becoming managed merely because its path matches.
+  2. Cover every supported wrapper and path spelling. Calibrate with managed-host
+     protected-path mutations that must block, documented read-only operations on
+     that same managed path that must remain allowed, the same healthy read on an
+     unmanaged host with the identical path, and the managed mutation retried
+     through each alternate wrapper. Assert the expected case count and both
+     outcomes so an empty fixture set cannot pass.
+  3. Exercise the classifier directly and then through the real hook entrypoint.
+     A merged host-scoping fix or a passing helper test does not prove that the
+     installed guard consumed the same normalized host and path.
