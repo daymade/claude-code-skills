@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **claude-switch-models-setup** (`daymade-claude-code` v5.3.70 → v5.3.71). Link the context-window probe to the existing native-command capture entry for profile launchers that mix diagnostics with JSON, and retain original stdout/stderr for parser-only recovery without another model call.
+
+- **github-ops** (`github-ops` v1.20.34 → v1.20.35). Document `checks_skipping` triage: reconcile effective rulesets, exact-head rows and workflow path selectors; distinguish empty declared-required results from successful checks without relaxing the helper or bypassing required work.
+
+- **git-safety-net** (`git-safety-net` v1.33.26 → v1.33.27). Bound `lsof +D` occupancy diagnostics with `pipefail` and `head -40` in clone/worktree retirement examples while keeping every reported row, truncation, failure or unknown result a stop condition.
+
 - **claude-switch-models-setup** (`daymade-claude-code` v5.3.69 → v5.3.70). Add alias sibling-flag verification: before adding any new variant alias, read the closest existing sibling alias back from the rc file via an interactive-shell `alias` readback (works even when raw rc output is blocked by a config-safety guard) and match its flags — notably whether the family launches with `--dangerously-skip-permissions` — instead of assuming a default, marking any unverified flags choice at delivery.
 
 - **claude-code-hooks** (`daymade-claude-code` v5.3.68 → v5.3.69). Add Pitfall #98 in `references/hook_pitfalls.md`: scope remote guards by normalized host and protected path, cover every supported transport wrapper, and calibrate managed-write must-block plus healthy remote-read must-allow cases through the real hook entrypoint.

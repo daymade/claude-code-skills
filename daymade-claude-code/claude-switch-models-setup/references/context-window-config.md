@@ -142,3 +142,10 @@ request, exit status and result's `modelUsage` together. Use a large input when
 checking rejection thresholds; the `hi` prompt only tests request construction.
 A zero-request failure is evidence of client-side rejection only after the same
 server has accepted a control request successfully.
+
+When a profile launcher emits diagnostics alongside native JSON, do not pass its
+entire stdout to `json.loads`. Use the existing
+[native-command capture entry](../SKILL.md#callers-that-capture-native-structured-output)
+to attach capture at the native invocation and preserve the launcher's existing
+behavior. Save the original stdout/stderr as private task evidence so a parser
+fix can reread those bytes without repeating the model call.
