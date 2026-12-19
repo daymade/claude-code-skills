@@ -1035,8 +1035,9 @@ helpers authorizes `checkout`, `reset`, `push`, `stash drop`, `branch -d`, or `g
   exclusions, `git -C <path> status --porcelain=v1 --untracked-files=all --ignore-submodules=none`,
   and directory occupancy via `set -o pipefail` followed by
   `/usr/sbin/lsof +D <path> | /usr/bin/head -40` / platform equivalent) before touching `<path>`:
-  any reported occupant, truncation, probe failure or unknown result stops the operation;
-  the bounded display is not an idle verdict.
+  on macOS, exit 1 with both stdout and stderr empty is the no-occupant result;
+  any reported row/diagnostic, truncation, other failure or unknown result stops the operation;
+  the bounded display alone is not an idle verdict.
   if `<path>` is collaborator-owned/excluded, carries an active lock reason, is dirty, has an
   active writer, or backs a scheduled/externally managed job, stop and coordinate with its owner.
   Only when `<path>` is **change-authorized, clean, and verified idle**, release the branch ref

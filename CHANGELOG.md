@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **git-safety-net** (`git-safety-net` v1.33.27 → v1.33.28). Clarify calibrated macOS `lsof` results: exit 1 is no occupancy only when both output channels are empty; a diagnostic at the same status remains a failure and stops retirement.
+
 - **claude-switch-models-setup** (`daymade-claude-code` v5.3.70 → v5.3.71). Link the context-window probe to the existing native-command capture entry for profile launchers that mix diagnostics with JSON, and retain original stdout/stderr for parser-only recovery without another model call.
 
 - **github-ops** (`github-ops` v1.20.34 → v1.20.35). Document `checks_skipping` triage: reconcile effective rulesets, exact-head rows and workflow path selectors; distinguish empty declared-required results from successful checks without relaxing the helper or bypassing required work.
