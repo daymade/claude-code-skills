@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **claude-code-hooks** (`daymade-claude-code` v5.3.67 → v5.3.68). Add Pitfall #97 in `references/hook_pitfalls.md`: avoid `has_http_import and not recv` fallbacks in Python AST `.get()` HTTP heuristics, which false-positive on chained dict/subscript lookups; inspect `ast.Call` callee names to preserve factory recall and test bidirectionally.
+
 - **frontend-visual-qa** (`frontend-visual-qa` v1.24.2 → v1.24.3). Add Section 8 in `references/reference-parity-decomposition.md` covering migrating established visualizations into a new host shell: forbid simplified hand-written rewrites, forbid label-only fixes for spatial defects on the default landing view, and require host-capability parity checks (live indicators, fallback identity merging, contextual detail panels, and keyboard activation).
 - **macos-watchdog** (`daymade-macos` v1.36.15 → v1.36.16). Add deployed-runtime byte parity (`cmp`) and `launchctl` exit-code verification guidance under `Deploy` for LaunchAgents that execute copied scripts outside the source checkout.
 - **claude-code-hooks** and **claude-md-progressive-disclosurer** (`daymade-claude-code` v5.3.66 → v5.3.67). Add Pitfall #96 covering envelope-self-matching shell fast paths, concurrent SQLite claim transactions, and repository-scoped Bash guards; document root-layout and sparse/monorepo committed-link checks before splitting instruction docs.
