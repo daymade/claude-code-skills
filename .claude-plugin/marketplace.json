@@ -6,7 +6,7 @@
   },
   "metadata": {
     "description": "Professional Claude Code and Codex skills marketplace — production-ready skills spanning GitHub and git operations (including current-base contributor PR review), document conversion and generation (Markdown, PDF, PPTX, DOCX), diagram and UI-design extraction, the full audio pipeline (ASR transcription, TTS, transcript correction, meeting minutes), financial and investment-research data, web scraping and content capture, security/PII tooling and secure repomix packaging, macOS and iOS development, CLI demo and terminal automation, evidence-backed HTML reports, data-analysis, and data-visualization judgment, prompt and skill engineering, product growth diagnosis, deep research and fact-checking, QA and LLM-evaluation infrastructure, internationalization, network/Tailscale and remote-desktop diagnostics, local inter-agent messaging, Claude Code operations and permission triage, technology selection and build-vs-buy decisions, and model-aware Codex workstation setup. Suite plugins bundle related skills under shared namespaces, including the StepFun StepAudio 2.5 audio family. See the Available Skills list in the README for the authoritative per-skill breakdown.",
-    "version": "3.35.0"
+    "version": "3.36.0"
   },
   "plugins": [
     {
@@ -1347,6 +1347,29 @@
         "static-meme",
         "meme-template",
         "梗图模板"
+      ]
+    },
+    {
+      "name": "image-region-crop-paste",
+      "description": "Crop a designated region out of an image (photo, scan, document), edit it, and paste it back at the recorded geometry (e.g. 158x32+632+890) so the seam is invisible — 严丝合缝, no halo ring (一圈水印). Use for crop-and-paste-back workflows, aligning a crop to a reference (像素对齐 / ECC registration), halo/seam diagnosis, or reproducing recorded crop parameters. Not for meme compositing or image generation.",
+      "source": "./image-region-crop-paste",
+      "strict": false,
+      "version": "1.0.0",
+      "category": "media",
+      "keywords": [
+        "crop",
+        "region",
+        "paste-back",
+        "像素对齐",
+        "严丝合缝",
+        "拼回",
+        "halo",
+        "seam",
+        "ECC",
+        "affine-registration",
+        "text-mask",
+        "ink-only",
+        "geometry"
       ]
     },
     {

@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **image-region-crop-paste** (`image-region-crop-paste` v1.0.0). Add new Skill for cropping a designated region out of an image, editing it, and pasting it back at recorded geometry (e.g. 158x32+632+890) with an invisible seam — a geometry contract with reproducible re-crop verification (max diff 0), ECC affine registration to a reference with an NCC gate, three-generation region color matching with continuous ink-subtraction as the default (no halo ring), and paste-back verification through region-exterior byte-identity plus border-ring seam-continuity checks, backed by six scripts sharing a CJK-safe image I/O module and 21 synthetic tests run locally via `uv run --with`.
+
 - **claude-switch-models-setup** (`daymade-claude-code` v5.3.69 → v5.3.70). Add alias sibling-flag verification: before adding any new variant alias, read the closest existing sibling alias back from the rc file via an interactive-shell `alias` readback (works even when raw rc output is blocked by a config-safety guard) and match its flags — notably whether the family launches with `--dangerously-skip-permissions` — instead of assuming a default, marking any unverified flags choice at delivery.
 
 - **claude-code-hooks** (`daymade-claude-code` v5.3.68 → v5.3.69). Add Pitfall #98 in `references/hook_pitfalls.md`: scope remote guards by normalized host and protected path, cover every supported transport wrapper, and calibrate managed-write must-block plus healthy remote-read must-allow cases through the real hook entrypoint.
