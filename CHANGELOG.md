@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **macos-watchdog** (`daymade-macos` v1.36.15 → v1.36.16). Add deployed-runtime byte parity (`cmp`) and `launchctl` exit-code verification guidance under `Deploy` for LaunchAgents that execute copied scripts outside the source checkout.
+
 - **asr-transcribe-to-text** (`daymade-audio` v1.65.44 → v1.65.45). Enforce GPU-only neural inference across `speaker_transcribe_cascade.py`, `diarize_speakers.py`, `speaker_transcribe.py`, and `voiceprint_id.py` (refuse `--device cpu` and fail explicitly when neither CUDA nor MPS is available, remove GPU→CPU retry fallback, and reject cached CPU-diarized bundles), and add explicit `timeout=` bounds to all blocking `subprocess` calls across `asr-transcribe-to-text/scripts/` with bidirectional regression tests.
 - **transcript-fixer** (`daymade-audio` v1.65.43 → v1.65.44). Name the batch-resolve recipe in `references/pending-continuation.md`: export each `--ledger-entry` programmatically from the queue JSON (each entry starts with the row's actual `original→resolved` pair) instead of hand-typed loop data, and state the single-line `asr_note` precondition the CLI enforces.
 - **claude-code-hooks** (`daymade-claude-code` v5.3.65 → v5.3.66). Add Pitfall #95 in `references/hook_pitfalls.md`: commit-time guards fail closed on staged-deletion rows (`git diff --cached` enumerates deletions which have no index-side blob — use `--diff-filter=d`), and standalone-vs-consolidated-engine twin copies drift silently; patch every implementation surface and verify through the surface that actually fires.
