@@ -4568,3 +4568,20 @@ action, and a nonblocking fault must not be reported as a healthy no-match.
      on actual executable command words rather than raw substrings. Include
      unrelated-repo and comment/`echo` must-allow cases plus a `cd`-prefixed
      must-block case in the same calibration set.
+
+## 97. AST `.get()` HTTP heuristics fall back to matching chained container lookups
+
+- **Failure:** In Python AST guards checking whether an expression performs an
+  HTTP `GET`, extracting a receiver name only from `ast.Name` / `ast.Attribute`
+  and falling back to `return has_http_import and not recv` treats every chained
+  container lookup — `(d.get('k') or {}).get(...)`, `d[k].get(...)`, or
+  `read_json(p).get(...)` — as an HTTP download in any script that merely imports
+  `urllib`, `requests`, or `httpx`. Combined with an unrelated archive-name
+  string literal elsewhere in the file, routine ops scripts are false-blocked.
+- **Fix:** When `fn.value` is an `ast.Call`, inspect its callee name/attribute
+  so genuine client-factory chains (`requests.Session().get(...)`,
+  `httpx.Client().get(...)`) stay caught; for all other non-client expressions
+  (`ast.BoolOp`, `ast.Subscript`, `ast.Dict`, unrelated calls), return `False`
+  instead of falling back to `has_http_import`. Verify bidirectionally with
+  both a chained HTTP factory must-block fixture and a chained dict `.get()`
+  plus `urllib.request` must-allow fixture.
