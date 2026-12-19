@@ -97,7 +97,7 @@ class NativeGuardTests(unittest.TestCase):
 
     def test_missing_empty_null_inputs_block_separately(self):
         p = self.prepared()
-        for field in ("tool_input", "session_id", "tool_use_id"):
+        for field in ("tool_input", "session_id"):
             for value in ("missing", None, ""):
                 event = self.event(p)
                 if value == "missing":
@@ -106,6 +106,42 @@ class NativeGuardTests(unittest.TestCase):
                     event[field] = value
                 with self.subTest(field=field, value=value), self.assertRaises((ValueError, AttributeError, TypeError)):
                     self.check(event)
+
+    def test_absent_tool_use_id_claims_without_one_and_rejects_mixed(self):
+        # Hosts that do not surface a tool-use id (real SendMessage hook events)
+        # must still pass the one-time reservation, and must not silently take
+        # over a claim already bound to a different id.
+        p = self.prepared()
+        absent = self.event(p)
+        absent.pop("tool_use_id")
+        self.assertEqual(self.check(absent)["status"], "checked")
+        row = self.board.db.execute(
+            "SELECT tool_use_id, tool_name FROM native_sends WHERE message_id=?",
+            (p["message_id"],)).fetchone()
+        self.assertEqual((row["tool_use_id"], row["tool_name"]), (None, guard.CODEX_SEND))
+        # Id-less re-entry of the same tool stays idempotent.
+        self.assertEqual(self.check(absent)["status"], "checked")
+        # The id-less claim bound the row; a named claim never silently takes
+        # over an id-less claim, and the id-less claim keeps re-entering it.
+        named = self.event(p, "host-call-2")
+        with self.assertRaises(ValueError):
+            self.check(named)
+        self.assertEqual(self.check(absent)["status"], "checked")
+
+    def test_id_less_claims_reject_mixed_tools_and_blank_ids(self):
+        # Path 6: an id-less claim bound to one tool is never re-entered by an
+        # id-less claim of a different tool; Path 7b: an empty-string tool-use
+        # id is rejected, not silently normalized to a missing one.
+        p = self.prepared()
+        absent = self.event(p)
+        absent.pop("tool_use_id")
+        self.assertEqual(self.check(absent)["status"], "checked")
+        other_tool = dict(absent, tool_name="send_message_to_thread")
+        with self.assertRaises(ValueError):
+            self.check(other_tool)
+        blank = self.event(p, "")
+        with self.assertRaises(ValueError):
+            self.check(blank)
 
     def test_existing_pre_upgrade_record_without_digest_is_not_assumed_unsent(self):
         p = self.prepared()

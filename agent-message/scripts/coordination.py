@@ -905,10 +905,14 @@ class Board:
         """Check actual arguments and reserve one host invocation before transport.
 
         This records an attempted invocation, never acceptance or permission.
-        Pre-hook re-entry for the same host tool-use id is idempotent.
+        Pre-hook re-entry for the same host tool-use id is idempotent. A host
+        event without a tool-use id is claimed without one, so hosts that
+        cannot surface it still pass this reservation.
         """
-        sender, target, tool_name, tool_use_id = [nonblank(v, n) for v, n in
-            ((sender, "sender"), (target, "target"), (tool_name, "tool_name"), (tool_use_id, "tool_use_id"))]
+        sender, target, tool_name = [nonblank(v, n) for v, n in
+            ((sender, "sender"), (target, "target"), (tool_name, "tool_name"))]
+        if tool_use_id is not None:
+            tool_use_id = nonblank(tool_use_id, "tool_use_id")
         if not isinstance(envelope, str):
             raise CoordinationError("native message must be text")
         matches = re.findall(r"^\[peer-coordination: (\{[^\n]*\})\]$", envelope, re.M)
@@ -939,9 +943,14 @@ class Board:
                         parent["expires"] is not None and parent["expires"] <= self.clock()) or (
                         parent["kind"] == "state" and self.state_superseded(parent)):
                     raise CoordinationError("reply request no longer active")
-            if claim["tool_use_id"] is not None and (
-                    claim["tool_use_id"] != tool_use_id or claim["tool_name"] != tool_name):
-                raise CoordinationError("prepared id already used by another invocation; reconcile before retry")
+            if claim["tool_use_id"] != tool_use_id or claim["tool_name"] != tool_name:
+                # First claim on a never-claimed row binds its invocation; an
+                # id-less claim re-enters only an id-less claim of the same tool,
+                # never takes over a bound id, and a bound id never loses it.
+                if not (claim["tool_use_id"] is None and claim["tool_name"] is None
+                        or claim["tool_use_id"] is None and tool_use_id is None
+                        and claim["tool_name"] == tool_name):
+                    raise CoordinationError("prepared id already used by another invocation; reconcile before retry")
             self.db.execute("UPDATE native_sends SET tool_use_id=?,tool_name=?,claimed_at=? WHERE message_id=?",
                             (tool_use_id, tool_name, self.clock(), message_id))
         return {"status": "checked", "message_id": message_id}
