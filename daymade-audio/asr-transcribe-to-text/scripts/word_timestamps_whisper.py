@@ -37,6 +37,17 @@ def check_platform():
         sys.exit(1)
 
 
+def require_metal(mx):
+    """Select this worker's GPU explicitly; refuse an unavailable Metal runtime."""
+    if not mx.metal.is_available():
+        raise RuntimeError("Metal GPU is unavailable; CPU inference is refused")
+    mx.set_default_device(mx.gpu)
+    device = str(mx.default_device())
+    if "gpu" not in device.lower():
+        raise RuntimeError("MLX did not select its GPU; CPU inference is refused")
+    return device
+
+
 def main():
     ap = argparse.ArgumentParser(description="mlx-whisper word-level timestamps -> JSON")
     ap.add_argument("inputs", nargs="+", type=Path)
@@ -50,6 +61,13 @@ def main():
     args = ap.parse_args()
 
     check_platform()
+    import mlx.core as mx
+    try:
+        execution_device = require_metal(mx)
+    except RuntimeError as exc:
+        log(f"ERROR: {exc}")
+        sys.exit(1)
+    log(f"Execution device: {execution_device} (Metal)")
     import mlx_whisper
 
     todo = []

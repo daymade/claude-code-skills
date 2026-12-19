@@ -112,6 +112,8 @@ PROCESS_TERM_GRACE_SECONDS = 5.0
 OWNER_POLL_SECONDS = 5.0
 CACHE_PROVENANCE_SCHEMA = 2
 FINAL_RECEIPT_SCHEMA = "speaker-bundle-receipt-v1"
+GPU_DEVICE_RE = re.compile(r"^(?:cuda|mps)(?::\d+)?$")
+CPU_DEVICE_RE = re.compile(r"^cpu(?::\d+)?$")
 FINAL_ARTIFACT_SUFFIXES = {
     "txt": ".txt",
     "csv": ".csv",
@@ -136,6 +138,24 @@ _WHISPER_LANG_MAP = {
 
 def log(msg):
     print(msg, file=sys.stderr, flush=True)
+
+
+def validate_gpu_device_arg(device):
+    """Validate an explicit --device argument; refuse CPU and non-GPU values."""
+    if device is None:
+        return None
+    normalized = str(device).strip().lower()
+    if CPU_DEVICE_RE.fullmatch(normalized):
+        raise ValueError(
+            f"CPU inference is refused (--device {device!r}); "
+            "use a GPU accelerator (cuda or mps)"
+        )
+    if not GPU_DEVICE_RE.fullmatch(normalized):
+        raise ValueError(
+            f"Unsupported device {device!r}; only GPU accelerators (cuda or mps) "
+            "are supported and CPU inference is refused"
+        )
+    return normalized
 
 
 def _source_audio_identity(path):
@@ -178,10 +198,31 @@ def _cache_contract(wav, producer_script, parameters):
     }
 
 
+def _diarization_artifact_is_gpu(diar_path):
+    """Return True iff diar_path is valid JSON and does not record a CPU/invalid device."""
+    try:
+        payload = json.loads(Path(diar_path).read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError):
+        return False
+    if not isinstance(payload, dict):
+        return False
+    if "device" not in payload:
+        return True
+    device = payload.get("device")
+    if not isinstance(device, str):
+        return False
+    normalized = device.strip().lower()
+    if not normalized or CPU_DEVICE_RE.fullmatch(normalized):
+        return False
+    return True
+
+
 def _artifact_cache_valid(wav, artifact, producer_script, parameters):
     artifact = Path(artifact)
     provenance_path = _artifact_provenance_path(artifact)
     if not artifact.is_file() or not provenance_path.is_file():
+        return False
+    if producer_script == "diarize_speakers.py" and not _diarization_artifact_is_gpu(artifact):
         return False
     try:
         provenance = json.loads(provenance_path.read_text(encoding="utf-8"))
@@ -713,6 +754,10 @@ def diarize_all(wavs, out_dir, device, force, ffmpeg_path=None):
     """Leg 3: pyannote pipeline loaded ONCE, run per file (cached — not a
     per-wav reload, which the old loop did and which cost 10-30s/file)."""
     try:
+        device = validate_gpu_device_arg(device)
+    except ValueError as e:
+        raise RuntimeError(str(e)) from e
+    try:
         from diarize_speakers import (
             ffmpeg_contract,
             load_pipeline,
@@ -1001,7 +1046,9 @@ def _reuse_completed_bundles(args):
                      "max_tokens_per_chunk": DEFAULT_MAX_TOKENS_PER_CHUNK,
                      "quality_policy": QUALITY_POLICY_ID,
                      "dependencies": dict(sorted(PINNED_DEPENDENCY_VERSIONS.items()))}
-            valid = (receipt.get("schema") == FINAL_RECEIPT_SCHEMA
+            diar_path = _final_artifact_paths(args.out_dir, wav.stem)["diarization"]
+            valid = (_diarization_artifact_is_gpu(diar_path)
+                     and receipt.get("schema") == FINAL_RECEIPT_SCHEMA
                      and receipt.get("source_audio") == _source_audio_identity(wav)
                      and receipt.get("parameters") == parameters
                      and receipt.get("model_contract") == model
@@ -1023,7 +1070,7 @@ def main():
     ap = argparse.ArgumentParser(description="Decoupled multi-speaker transcription")
     ap.add_argument("inputs", nargs="+", type=Path, help="16kHz mono WAV(s)")
     ap.add_argument("out_dir", type=Path)
-    ap.add_argument("--device", default=None, help="mps / cuda / cpu (default: auto)")
+    ap.add_argument("--device", default=None, help="mps / cuda (default: auto GPU; cpu is refused)")
     ap.add_argument(
         "--ffmpeg-path",
         default=None,
@@ -1043,6 +1090,11 @@ def main():
     ap.add_argument("--owner-pid", type=int, default=None,
                     help="terminate if this managed caller disappears")
     args = ap.parse_args()
+
+    try:
+        args.device = validate_gpu_device_arg(args.device)
+    except ValueError as exc:
+        ap.error(str(exc))
 
     from external_dispatch import dispatch_cli
     dispatch_cli("asr.speaker", __file__, args)

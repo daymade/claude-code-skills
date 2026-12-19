@@ -106,6 +106,7 @@ Resolve it in two passes:
 - **Don't force unknowns onto a name.** A recording will contain people not in your
   reference set (a one-off guest). The margin gate leaves them `SPEAKER_xx`; label
   those by hand rather than lowering the threshold until they snap onto a wrong name.
-- **Enrollment can run on CPU** (a one-time embed of a few spans) without pain; it's
-  bulk identification you want on GPU. On Apple Silicon funasr uses `--device mps`;
-  a Swift CoreML/ANE path exists in some stacks but isn't required here.
+- **GPU-only inference (no CPU fallback).** Both `enroll` and `match` require a GPU
+  accelerator (`--device cuda` or `--device mps`; default auto-selects CUDA then MPS).
+  Passing `--device cpu` or running without CUDA/MPS fails explicitly rather than
+  falling back to CPU.

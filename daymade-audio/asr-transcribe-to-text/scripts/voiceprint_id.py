@@ -61,6 +61,7 @@ import urllib.parse
 from pathlib import Path
 
 os.environ.setdefault("TQDM_DISABLE", "1")
+os.environ["PYTORCH_ENABLE_MPS_FALLBACK"] = "0"
 import numpy as np
 
 MODEL = "iic/speech_campplus_sv_zh-cn_16k-common"
@@ -68,13 +69,73 @@ FINGERPRINT = "campplus_sv_zh-cn_16k-common"
 DIM = 192
 MAX_CHUNK_S = 10.0
 MIN_CHUNK_S = 0.5
+GPU_DEVICE_RE = re.compile(r"^(?:cuda|mps)(?::\d+)?$")
+CPU_DEVICE_RE = re.compile(r"^cpu(?::\d+)?$")
+DEFAULT_FFMPEG_TIMEOUT_S = 600
+DEFAULT_BANK_READER_TIMEOUT_S = 30
 
 
 def log(m):
     print(m, file=sys.stderr, flush=True)
 
 
-def load_audio_16k(path):
+def _torch_module():
+    import torch
+
+    return torch
+
+
+def validate_gpu_device_arg(device):
+    """Validate an explicit --device argument; refuse CPU and non-GPU values."""
+    if device is None:
+        return None
+    normalized = str(device).strip().lower()
+    if CPU_DEVICE_RE.fullmatch(normalized):
+        raise ValueError(
+            f"CPU inference is refused (--device {device!r}); "
+            "use a GPU accelerator (cuda or mps)"
+        )
+    if not GPU_DEVICE_RE.fullmatch(normalized):
+        raise ValueError(
+            f"Unsupported device {device!r}; only GPU accelerators (cuda or mps) "
+            "are supported and CPU inference is refused"
+        )
+    return normalized
+
+
+def pick_device(device=None, torch_module=None):
+    """Select an available GPU accelerator (cuda > mps); refuse CPU inference."""
+    torch = torch_module or _torch_module()
+    cuda_available = bool(torch.cuda.is_available())
+    mps_backend = getattr(getattr(torch, "backends", None), "mps", None)
+    mps_available = bool(mps_backend is not None and mps_backend.is_available())
+    if device is not None:
+        try:
+            normalized = validate_gpu_device_arg(device)
+        except ValueError as exc:
+            raise RuntimeError(str(exc)) from exc
+        if normalized.startswith("cuda") and not cuda_available:
+            raise RuntimeError(
+                f"Requested device {normalized!r} is unavailable (CUDA not available); "
+                "CPU fallback is refused"
+            )
+        if normalized.startswith("mps") and not mps_available:
+            raise RuntimeError(
+                f"Requested device {normalized!r} is unavailable (MPS not available); "
+                "CPU fallback is refused"
+            )
+        return normalized
+    if cuda_available:
+        return "cuda"
+    if mps_available:
+        return "mps"
+    raise RuntimeError(
+        "No GPU accelerator available (CUDA and MPS are unavailable); "
+        "CPU inference is refused"
+    )
+
+
+def load_audio_16k(path, timeout=DEFAULT_FFMPEG_TIMEOUT_S):
     """Decode any format to 16k mono float32 via ffmpeg (robust to wav/ogg/opus)."""
     import soundfile as sf
     with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as tf:
@@ -82,7 +143,8 @@ def load_audio_16k(path):
     try:
         subprocess.run(["ffmpeg", "-y", "-i", str(path), "-vn", "-acodec", "pcm_s16le",
                         "-ar", "16000", "-ac", "1", tmp],
-                       check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+                       check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+                       timeout=timeout)
         wav, sr = sf.read(tmp)
         if wav.ndim > 1:
             wav = wav.mean(axis=1)
@@ -229,7 +291,12 @@ def _read_bank(uri, scope):
     command = [*reader["argv"], uri, "--scope", scope,
                "--model-fingerprint", FINGERPRINT, "--embedding-dim", str(DIM)]
     try:
-        result = subprocess.run(command, stdout=subprocess.PIPE, check=False)
+        result = subprocess.run(command, stdout=subprocess.PIPE, check=False,
+                                timeout=DEFAULT_BANK_READER_TIMEOUT_S)
+    except subprocess.TimeoutExpired as error:
+        raise ValueError(
+            f"Configured identity bank reader timed out after {DEFAULT_BANK_READER_TIMEOUT_S}s"
+        ) from error
     except OSError as error:
         raise ValueError("Configured identity bank reader could not execute") from error
     if result.returncode != 0:
@@ -359,7 +426,7 @@ def cmd_match(model, args):
 
 def main():
     ap = argparse.ArgumentParser(description="CAM++ voiceprint speaker identification")
-    ap.add_argument("--device", default="mps", help="mps / cuda / cpu (default mps)")
+    ap.add_argument("--device", default=None, help="mps / cuda (default: auto GPU; cpu is refused)")
     sub = ap.add_subparsers(dest="mode", required=True)
 
     e = sub.add_parser("enroll")
@@ -377,6 +444,10 @@ def main():
     m.add_argument("--threshold", type=float, default=0.45)
     m.add_argument("--margin", type=float, default=0.05)
     args = ap.parse_args()
+    try:
+        args.device = validate_gpu_device_arg(args.device)
+    except ValueError as error:
+        ap.error(str(error))
     if _bank_uri(args.refs):
         if args.mode != "match":
             ap.error("enroll writes a local JSON file; daudio bank URIs are read-only match inputs")
@@ -393,8 +464,12 @@ def main():
             args._resolved_refs = load_refs(args.refs, scope=args.refs_scope)
         except ValueError as error:
             ap.error(str(error))
+    try:
+        device = pick_device(args.device)
+    except RuntimeError as error:
+        ap.exit(1, f"ERROR: {error}\n")
     from funasr import AutoModel
-    model = AutoModel(model=MODEL, device=args.device, disable_update=True)
+    model = AutoModel(model=MODEL, device=device, disable_update=True)
     (cmd_enroll if args.mode == "enroll" else cmd_match)(model, args)
 
 

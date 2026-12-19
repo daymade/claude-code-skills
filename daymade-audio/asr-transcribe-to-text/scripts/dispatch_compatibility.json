@@ -5,11 +5,11 @@
   "transitions": {
     "speaker_transcribe.py": {
       "previous_sha256": "ea1f760ca313cef6aa181948c051480d36295f9a4b144050e46028d7440f4863",
-      "current_sha256": "d91fe2a7fc8e33d4dd7fd4fac886ccdc616dbe42eb220e5be0ad48f53ed9a8ec"
+      "current_sha256": "8aad8423aace1b9682d21d0ebdc9b074ba4c7113119e5720ff3f9a64c06d61ff"
     },
     "transcribe_local_mlx.py": {
       "previous_sha256": "3b2d3987bbb1dace62514b7387431c1d10780ff38b3ace17483aadbe3b9ecd1e",
-      "current_sha256": "0b63641f37ef84fbe60b85a048b6cd61e4bbb62d7843d3136cd713d2b7186045"
+      "current_sha256": "2c5557eff3f7f41e4fde824b1e87bf49b9d5476873ad4b1a963e91ee30520951"
     },
     "transcribe_long_whispercpp.py": {
       "previous_sha256": "405c02dd383d1d569c7758392d0042081952dae17a4b596094dd9a9ee8cbfd7f",
@@ -17,7 +17,7 @@
     },
     "diarize_speakers.py": {
       "previous_sha256": "dae53935168ff3d07d0b82377849d85eda91cf82eb51d68db5382bde503f01fd",
-      "current_sha256": "245cf069b5db458362ba72c947b860e04fa291b87b4cac9aa99f61087f93f2d0"
+      "current_sha256": "7d2d637679b8206f15e1cf738097ea6fbeca8969c95a79586d17f9be3ab1efa1"
     }
   }
 }

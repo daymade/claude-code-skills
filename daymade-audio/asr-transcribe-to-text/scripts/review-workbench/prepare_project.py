@@ -20,9 +20,11 @@ import os
 from pathlib import Path
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
+import threading
 
 
 CSV_FIELDS = ("file", "start", "end", "duration", "speaker", "text")
@@ -175,9 +177,39 @@ class _PeakCollector:
         return [round(peak / 32768, 6) for peak in peaks]
 
 
-def _waveform(audio, duration, executable):
+DEFAULT_WAVEFORM_TIMEOUT_S = 600
+
+
+def _signal_process_group(process, sig):
+    """Signal the spawned process group on POSIX so child processes cannot hold pipes open."""
+    if os.name != "nt":
+        try:
+            os.killpg(process.pid, sig)
+            return
+        except (ProcessLookupError, PermissionError, OSError):
+            pass
+    try:
+        if sig == signal.SIGKILL:
+            process.kill()
+        else:
+            process.terminate()
+    except OSError:
+        pass
+
+
+def _waveform(audio, duration, executable, timeout=DEFAULT_WAVEFORM_TIMEOUT_S):
+    if (
+        isinstance(timeout, bool)
+        or not isinstance(timeout, (int, float))
+        or math.isnan(timeout)
+        or math.isinf(timeout)
+        or timeout <= 0
+    ):
+        raise PrepareError(f"ffmpeg waveform timeout must be a positive number, got {timeout!r}")
     window = max(MIN_WINDOW_SAMPLES, math.ceil(duration * SAMPLE_RATE / MAX_PEAKS))
     collector = _PeakCollector(window)
+    timed_out = threading.Event()
+    popen_kwargs = {"start_new_session": True} if os.name != "nt" else {}
     try:
         with tempfile.TemporaryFile() as errors:
             process = subprocess.Popen(
@@ -185,8 +217,17 @@ def _waveform(audio, duration, executable):
                  "-map", "0:a:0", "-vn", "-sn", "-dn", "-ac", "1",
                  "-ar", str(SAMPLE_RATE), "-af", "asetpts=N/SR/TB",
                  "-f", "s16le", "-acodec", "pcm_s16le", "pipe:1"],
-                stdout=subprocess.PIPE, stderr=errors,
+                stdout=subprocess.PIPE, stderr=errors, **popen_kwargs,
             )
+
+            def _kill_on_timeout():
+                timed_out.set()
+                if process.poll() is None:
+                    _signal_process_group(process, signal.SIGKILL)
+
+            timer = threading.Timer(timeout, _kill_on_timeout)
+            timer.daemon = True
+            timer.start()
             try:
                 remainder = b""
                 with process.stdout:
@@ -200,15 +241,27 @@ def _waveform(audio, duration, executable):
                         if samples:
                             collector.feed(samples)
                         remainder = chunk[usable:]
-                returncode = process.wait()
+                returncode = process.wait(timeout=min(60, timeout))
+            except subprocess.TimeoutExpired as exc:
+                _signal_process_group(process, signal.SIGKILL)
+                process.wait(timeout=10)
+                raise PrepareError(f"ffmpeg waveform decoding timed out after {timeout}s") from exc
             except BaseException:
-                # This process belongs to this import; never touch other jobs.
+                # This process group belongs to this import; never touch other jobs.
                 if process.poll() is None:
-                    process.terminate()
-                process.wait()
+                    _signal_process_group(process, signal.SIGTERM)
+                try:
+                    process.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    _signal_process_group(process, signal.SIGKILL)
+                    process.wait(timeout=5)
                 raise
+            finally:
+                timer.cancel()
     except OSError as exc:
         raise PrepareError("ffmpeg could not start audio decoding") from exc
+    if timed_out.is_set():
+        raise PrepareError(f"ffmpeg waveform decoding timed out after {timeout}s")
     if returncode or remainder or not collector.sample_count:
         raise PrepareError("ffmpeg could not decode a complete, nonempty audio stream")
     return collector.finish()

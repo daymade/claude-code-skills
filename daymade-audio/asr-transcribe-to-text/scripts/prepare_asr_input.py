@@ -49,8 +49,8 @@ CODECS_BY_EXT = {
 TS_RE = re.compile(r"(\d{8})[_-]?(\d{6})")
 
 
-def run(cmd: list[str]) -> subprocess.CompletedProcess:
-    return subprocess.run(cmd, capture_output=True, text=True)
+def run(cmd: list[str], timeout: int = 600) -> subprocess.CompletedProcess:
+    return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
 
 
 def probe(path: str) -> dict:
@@ -58,7 +58,7 @@ def probe(path: str) -> dict:
         "ffprobe", "-v", "error",
         "-show_entries", "stream=codec_name,sample_rate,channels:format=duration",
         "-of", "json", path,
-    ])
+    ], timeout=30)
     if r.returncode != 0:
         sys.exit(f"ffprobe failed on {path}:\n{r.stderr.strip()}")
     info = json.loads(r.stdout)
@@ -101,7 +101,7 @@ def volumedetect(path: str, start: float | None = None, window: float | None = N
     if window is not None:
         cmd += ["-t", f"{window:.3f}"]
     cmd += ["-i", path, "-af", "volumedetect", "-f", "null", "-"]
-    r = run(cmd)
+    r = run(cmd, timeout=60 if window is not None else 600)
     mean = max_ = float("nan")
     for line in r.stderr.splitlines():
         if "mean_volume:" in line:
@@ -118,6 +118,8 @@ def main() -> int:
     ap.add_argument("--speed", type=float, default=1.0, help="Tempo factor (default 1.0); change only with user permission, e.g. 1.3 (ASR-safe zone: <=1.5)")
     ap.add_argument("--order", choices=["auto", "given"], default="auto",
                     help="auto: sort by YYYYMMDD_HHMMSS in filenames when all have one; given: keep CLI order")
+    ap.add_argument("--timeout", type=int, default=1800,
+                    help="ffmpeg merge/encode timeout in seconds (default 1800)")
     args = ap.parse_args()
 
     ext = "." + args.output.rsplit(".", 1)[-1].lower() if "." in args.output else ""
@@ -125,6 +127,8 @@ def main() -> int:
         sys.exit(f"Unknown output extension '{ext}'. Use one of: {', '.join(CODECS_BY_EXT)}")
     if args.speed <= 0:
         sys.exit("--speed must be > 0")
+    if args.timeout <= 0:
+        sys.exit("--timeout must be > 0")
     if args.speed > 1.5:
         print(f"WARNING: --speed {args.speed} is above the ASR-safe zone (<=1.5x). Expect WER degradation.",
           file=sys.stderr)
@@ -171,7 +175,7 @@ def main() -> int:
            + ["-filter_complex", graph, "-map", f"[{last}]", "-ar", "16000", "-ac", "1"]
            + CODECS_BY_EXT[ext] + [args.output, "-y"])
     print("Running:", " ".join(cmd))
-    r = run(cmd)
+    r = run(cmd, timeout=args.timeout)
     if r.returncode != 0:
         sys.exit(f"ffmpeg failed:\n{r.stderr.strip()}")
 

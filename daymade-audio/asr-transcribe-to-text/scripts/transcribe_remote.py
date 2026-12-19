@@ -39,17 +39,25 @@ def atomic_write(path, text):
 
 
 def curl_json(url, cfg, forms=()):
+    max_timeout = cfg.get("max_timeout", 900)
+    if (isinstance(max_timeout, bool) or not isinstance(max_timeout, (int, float))
+            or not math.isfinite(max_timeout) or max_timeout <= 0):
+        raise ValueError("max_timeout must be a finite positive number")
     fd, name = tempfile.mkstemp(prefix="asr-response-", suffix=".json")
     os.close(fd)
     try:
         command = ["curl", "--silent", "--show-error", "--fail-with-body",
-                   "--max-time", str(cfg.get("max_timeout", 900)), "--output", name]
+                   "--max-time", str(max_timeout), "--output", name]
         if cfg.get("noproxy", True):
             command += ["--noproxy", "*"]
         for form in forms:
             command += ["--form-string" if form.startswith("model=") else "--form", form]
         command.append(url)
-        result = subprocess.run(command, capture_output=True, text=True)
+        try:
+            result = subprocess.run(command, capture_output=True, text=True,
+                                    timeout=float(max_timeout) + 30.0)
+        except subprocess.TimeoutExpired as exc:
+            raise RuntimeError(f"ASR request timed out after {max_timeout}s") from exc
         if result.returncode:
             raise RuntimeError(f"ASR request failed (curl exit {result.returncode})")
         if Path(name).stat().st_size > 64 * 1024 * 1024:
