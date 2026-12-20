@@ -13,9 +13,9 @@
 #
 # Usage:
 #   source ~/.config/claude-switch-models-setup/claude-profiles.sh
-#   claude-profiles-init              # one-time init
+#   claude-profiles-init              # initialize or repair profiles
 #   claude-profile kimi               # launch a Kimi window
-#   claude-profiles-doctor            # health check
+#   claude-profiles-doctor            # check state, symlinks, and CLAUDE.md imports
 #   claude-profile-rm kimi            # remove a profile
 
 # Override defaults via environment variables
@@ -190,7 +190,7 @@ try:
         raise SystemExit(1)
 
     if target.exists() and not target.is_file():
-        warn("refusing to replace CLAUDE.md because it is not a regular file")
+        warn("refusing to replace CLAUDE.md because it is not a regular file; inspect and move it aside explicitly, then run claude-profiles-init")
         raise SystemExit(1)
 
     if has_import():
@@ -235,8 +235,8 @@ claude-profiles-init() {
             --repair) repair=true ;;
             -h|--help)
                 echo "Usage: claude-profiles-init [--repair]"
-                echo "  (no flag)  scan + create missing symlinks; report real-dir drift without touching it"
-                echo "  --repair   also archive real-dir drift (.pre-symlink-bak-<ts>) and replace with symlinks"
+                echo "  (no flag)  ensure state, shared links, and CLAUDE.md imports; report shared real-dir drift without touching it"
+                echo "  --repair   also archive shared real-dir drift (.pre-symlink-bak-<ts>) and replace with symlinks"
                 return 0
                 ;;
             *) echo "claude-profiles-init: unknown argument: $1" >&2; return 1 ;;
@@ -595,7 +595,20 @@ claude-profiles-doctor() {
         for link in "$profile_dir"/*; do
             [ -L "$link" ] || continue
             if [ ! -e "$link" ]; then
-                echo "[$profile] ERROR: Broken symlink: $link"
+                local link_target
+                link_target=$(readlink "$link" 2>/dev/null || true)
+                case "$link_target" in
+                    "$CLAUDE_BASE_DIR"/*)
+                        echo "[$profile] ERROR: Broken base-owned shared symlink: $link -> $link_target; run: claude-profiles-init to prune the stale link"
+                        ;;
+                    *)
+                        if [ -n "$link_target" ]; then
+                            echo "[$profile] ERROR: Broken external symlink: $link -> $link_target; claude-profiles-init preserves it; restore the target or remove the link explicitly after inspection"
+                        else
+                            echo "[$profile] ERROR: Broken symlink with an unreadable target: $link; claude-profiles-init cannot classify it; inspect and resolve it explicitly"
+                        fi
+                        ;;
+                esac
                 profile_issues=$((profile_issues + 1))
             fi
         done
@@ -616,7 +629,10 @@ claude-profiles-doctor() {
             local dname
             dname=$(basename "$item")
             case "$dname" in
-                plugins|plugins.pre-sync-*|*.pre-symlink-bak-*)
+                # CLAUDE.md is a per-profile regular file, not shared-directory
+                # drift. _profile_instructions owns its targeted manual-recovery
+                # warning; --repair must not suggest replacing it.
+                CLAUDE.md|plugins|plugins.pre-sync-*|*.pre-symlink-bak-*)
                     continue
                     ;;
             esac
@@ -656,7 +672,7 @@ claude-profiles-doctor() {
     if [ $issues -eq 0 ]; then
         echo "All profiles healthy."
     else
-        echo "Found $issues issue(s). Run: claude-profiles-init --repair to fix drift."
+        echo "Found $issues issue(s). Run claude-profiles-init for routine state/import drift and base-owned stale shared links; follow targeted warnings above for other issues; use --repair only for shared real-directory drift."
         return 1
     fi
 }
@@ -743,10 +759,10 @@ claude-profiles-help() {
 Claude Code Profile Isolation Manager
 
 Commands:
-  claude-profiles-init [--repair]   Initialize/verify profiles; --repair fixes drift
+  claude-profiles-init [--repair]   Initialize/verify profiles; --repair fixes shared-dir drift
   claude-profile <name>            Launch a profile
   claude-profiles-ls                List profiles
-  claude-profiles-doctor            Health check (detects symlink drift)
+  claude-profiles-doctor            Check state, symlinks, and CLAUDE.md imports
   claude-profile-rm <name>         Remove a profile's isolation directory
   claude-profiles-help              Show this help
 
