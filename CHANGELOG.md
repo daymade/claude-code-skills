@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **transcript-fixer** (`daymade-audio` v1.65.46). Add an opt-in reading-copy workflow for filler, repeated starts and phrasing, with source and timestamp traceability.
+- **prior-work-retrieval** (`daymade-claude-code` v5.3.77). Compare visual behavior on a prior artifact that actually exhibits the requested interaction, using alternating-speaker transcripts as the example.
 - **agent-message** (`agent-message` v2.2.1 → v2.2.2). Align `_find_reply_parent()` docstring in `scripts/peer.py` to include Orca alongside DSH, Antigravity, Claude, and Codex.
 
 - **agent-message** (`agent-message` v2.2.0 → v2.2.1). Align CLI help/docstrings, Skill docs, `CLAUDE.md`, and README catalog entries with the Orca transport (`v2.2.0`) and remove persisted derived counts: update `peer.py` module docstring, `--from` help, and `prepare_coordination` error text to include `orca:` targets; sync `SKILL.md` (`inbox` and non-Claude routing rows; rename `日常六动词速查` → `日常命令速查`) and `references/protocol-and-discovery.md` (frontmatter, DSH `auto_sender` support, Orca receipt/status semantics, `inbox`/`reply` Orca coverage); add Orca orchestration routing pointer in `CLAUDE.md`; remove drifted `3-provider` / `三产品` counts and stale provider lists from `README.md` / `README.zh-CN.md`.

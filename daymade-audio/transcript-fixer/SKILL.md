@@ -4,8 +4,8 @@ description: >-
   Corrects ASR/STT transcription errors — homophones, garbled terms, person-name errors, mixed
   Chinese/English — with dictionary rules plus Claude's built-in AI, no external API key required.
   Use to clean meeting notes, lecture transcripts, interviews or speech-recognition text, even when
-  the user only says "fix this transcript". Not for structuring a clean transcript into minutes (use
-  meeting-minutes-taker).
+  the user only says "fix this transcript". On request, prepare a reading copy to remove filler
+  (口水话、重复起句). For structured meeting minutes, use meeting-minutes-taker.
 ---
 
 # Transcript Fixer
@@ -22,7 +22,8 @@ Use the correction loop:
 - Finish Stage 1 → Native AI Correction → compound confirmed recurring fixes. Do not report a transcript clean after Stage 1 alone.
 - Skip Native AI only when the human explicitly limits this run to the dictionary pass or a dated artifact proves Native AI already ran on this exact transcript.
 - In Claude Code or Codex, do not run Stage 3. Use Stage 1 plus the native workflow.
-- Never rewrite speech for fluency. A correction must explain a plausible ASR error and preserve who said what.
+- Limit ASR correction to plausible recognition errors and preserve who said what. When the user
+  asks for fluency edits, keep them in a separately identified [reading copy](references/best_practices.md#prepare-a-reading-copy).
 - A standard term elsewhere or a known participant is a candidate source, not proof of this occurrence's wording. Apply the occurrence-specific contrasts in [Native review packets](references/native_review_packets.md#occurrence-specific-evidence) during the first pass and cold review; retain the raw form when the discriminator is missing. Common real words are not automatically safe: whenever an everyday phrase is pragmatically incoherent in context — an off-topic Q&A confirmation/echo, an intra-turn causal or contrastive inversion, a predicate–argument/scene mismatch, or a suspect value inside a high-stakes slot (decisions, action owners, budgets/dates, attrition/contract reasons, surname-title homophones) — flag and enqueue it for verification instead of waiving it through or rewriting it by fluency.
 - Before accepting a name-variant match, inspect the complete company/name slot; follow [minimum occurrence checks](references/dictionary_identity_and_context.md#minimum-occurrence-checks-for-name-candidates). Ordinary wording refused by the name-shape guard uses only the bounded [written-wording route](references/review_queue_dashboard.md#written-evidence-for-ordinary-wording), never a fabricated user/audio citation.
 - Speaker identity may be inferred by the executing agent from convergent evidence (2026-12-15 user ruling supersedes the former hard text-inference ban, which was a false-block rule): text referents, forms of address, call structure, system naming, and series precedents are evidence. Preserve speaker-label lines; human-confirmed labels and user verdicts remain authoritative over agent inference. Record the inference basis and provenance and mark it as agent inference; never present it as human confirmation or voiceprint verification. When evidence does not converge or a competing explanation cannot be excluded, keep the anonymous label unchanged and enqueue it.
@@ -113,6 +114,7 @@ For a native end-to-end example, read [references/example_session_dji_minutes.md
 | Pending continuation | Dated Native/review evidence covers this exact file; only uncertain rows remain, or the user supplies a verdict | [pending-continuation.md](references/pending-continuation.md); reuse unchanged completed coverage |
 | Fast native | Short/plain transcript, known speakers, low stakes | This file + [native_ai_full_workflow.md](references/native_ai_full_workflow.md) |
 | Full native | Domain-heavy, unfamiliar entities, 3+ speakers, long or decision-bearing transcript | [native_ai_full_workflow.md](references/native_ai_full_workflow.md), plus queue and evidence references below |
+| Reading copy | The user asks to remove filler or make the transcript read smoothly | [Reading copy](references/best_practices.md#prepare-a-reading-copy) after source-grounded correction |
 | Scoped speaker inference | User explicitly authorizes identity inference for this transcript/task | [scoped_speaker_inference.md](references/scoped_speaker_inference.md); keep ordinary ASR correction on the native route |
 | Caller integration | Another skill or ingest pipeline invokes Stage 1 | `Cross-skill caller contract` below |
 | Review queue/dashboard | Any item is uncertain or needs audio | [review_queue_dashboard.md](references/review_queue_dashboard.md) |

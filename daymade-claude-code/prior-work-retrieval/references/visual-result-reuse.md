@@ -10,6 +10,13 @@ reused source proves identity/reuse of code, not retention of effective visual
 decisions. If a rendered original is unavailable, state the limit and use the
 available source without calling its visual quality verified.
 
+When the user names a behavior, choose an old artifact that actually contains a
+representative instance of it. For speaker attribution, compare a real passage
+where two people alternate and judge whose words you can recognize while reading
+the body text. Then inspect the same kind of passage in the new rendering. A
+single-speaker layout can verify navigation or playback, while this comparison
+requires visible speaker changes.
+
 Separate the decisions in the existing adoption reason:
 
 | Decision | Evidence |

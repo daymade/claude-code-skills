@@ -28,6 +28,7 @@ Recommendations for effective use of transcript-fixer based on production experi
   - [Batch Processing](#batch-processing)
   - [Context Rules for Edge Cases](#context-rules-for-edge-cases)
 - [Quality Assurance](#quality-assurance)
+  - [Prepare a Reading Copy](#prepare-a-reading-copy)
   - [Validate After Manual Changes](#validate-after-manual-changes)
   - [Monitor Learning Quality](#monitor-learning-quality)
 - [Production Deployment](#production-deployment)
@@ -317,6 +318,22 @@ VALUES ('近距离搏杀', '近距离搏杀', '的 is correct here (noun modifie
 **Priority**: Higher numbers run first (use for exceptions).
 
 ## Quality Assurance
+
+### Prepare a Reading Copy
+
+When the user asks to remove filler or make the transcript easier to read, prepare a
+reading copy from the source-grounded corrected transcript. Review the whole text for
+repeated starts, empty filler and punctuation that obscures meaning. Preserve turn order,
+speaker names, timestamps, substantive repetitions, hedges, negations, units and unresolved
+terms. Use the surrounding exchange or the source recording when a wording change can alter
+meaning, and leave uncertainty visible when the evidence does not resolve it.
+
+Keep the corrected transcript and the source accessible. In the reading copy, retain a link
+to the corrected transcript or the exact source. A filler removal is editorial, so keep it
+out of ASR correction dictionaries and queue verdicts. To accept the reading copy, open the
+actual delivery entry, read a decision-bearing passage aloud or in context, and trace a
+sample edit back to its turn and timestamp. Count-based correction reports cover a different
+check.
 
 ### Validate After Manual Changes
 
