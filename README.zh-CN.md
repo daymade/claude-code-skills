@@ -354,8 +354,8 @@ claude plugin install llm-eval-harness@daymade-skills
 # 静态模板梗图 + 视频/GIF 跟踪贴图
 claude plugin install meme-creator@daymade-skills
 
-# 裁剪图片指定区域，改完按记录的几何拼回原图，接缝不可见
-claude plugin install image-region-crop-paste@daymade-skills
+# 确定性、像素级验证的图片编辑（转格式/清 EXIF/脱敏打码/标注/无痕区域拼回）
+claude plugin install image-editor@daymade-skills
 ```
 
 独立插件可以单独安装；套件成员会随所属套件一起安装。
@@ -3704,35 +3704,35 @@ build or buy — evaluate the options
 
 ---
 
-### **image-region-crop-paste** - 区域裁剪、修改与拼回
+### **image-editor** - 确定性像素级图片编辑工具
 
-从图片（照片、扫描件、文档）裁出指定区域，修改后再按记录的几何（如 `158x32+632+890`）拼回原图，接缝不可见——严丝合缝，无水印圈（一圈水印）。提炼自三个真实拼回任务：按记录参数像素级复现裁剪、把 crop 对齐到 reference、把修改后的区域拼回护照扫描件。
+面向日常图片处理与高精度局部修图的双层可验证工具链：第一层 `img_ops.py` 覆盖日常高频编辑（查元数据与 EXIF/GPS、格式转换与校验清 EXIF/HEIC 兼容、缩放、旋转翻转、自动去白边/加边距、不可逆隐私打码、标注框与箭头、多图对比拼图）；第二层保留高精度 `WxH+X+Y` 区域裁剪、ECC 配准、无水印圈调色（支持浅底与暗色 UI）、涂抹清理与无痕拼回（`exact` / `feather` / `poisson`）。
 
 **何时使用：**
-- 从图片裁出区域，修改后按同一几何拼回
-- 复现已记录的裁剪参数并证明（重裁 vs 原图，max diff 0）
-- crop 与 reference 存在缩放/旋转偏差，用 ECC 仿射配准对齐（NCC 闸门）
-- 去区域里的墨迹、印章或水印，不留一圈水印
-- 拼回后诊断水印圈/接缝瑕疵
+- 转换 PNG/JPG/WEBP/HEIC 格式、自动纠正方向并彻底清除 EXIF/GPS 元数据（读回验证）
+- 缩放、旋转翻转、自动裁剪纯色白边或统一加留白
+- 对截图或扫描件敏感区域做不可逆打码（纯色/马赛克/模糊），同时验证区域外字节恒等与区域内结构破坏
+- 为截图添加带文字标签的标注框、箭头、半透明高亮，或生成横排/竖排/网格对比图
+- 按 `WxH+X+Y` 裁剪局部区域、ECC 仿射对齐、无水印圈调色/清理涂抹并无痕拼回
 
 **核心特性：**
-- 几何契约：`WxH+X+Y` 记录制 + 可复现重裁验证（max diff 0）
-- `align_crop.py`：ECC 仿射配准到 reference，NCC ≥ 0.99 闸门
-- `region_edit.py`：三代调色模型，默认连续减墨（τ 阈值 + dilate 掩码，无水印圈）
-- `paste_back.py`：区域外字节恒等断言 + border-ring 接缝连续性检查
-- 共享 `_imgio.py`，CJK 安全 imread/imwrite（np.fromfile/tofile）
-- 21 个合成测试覆盖健康与对抗输入，`uv run --with` 本地运行
+- `img_ops.py`：统一 CLI（`info` / `convert` / `resize` / `rotate` / `trim` / `redact` / `annotate` / `compare`），强制输出新文件，绝不原地覆盖原图
+- 几何契约：`WxH+X+Y` JSON 记录 + 可复现重裁验证（`max diff = 0`）
+- `align_crop.py` + `text_region.py`：自适应或指定组数投影分组 + ECC 仿射配准（`NCC >= 0.99` 闸门）
+- `region_edit.py` + `region_clean.py`：连续前景减法调色（支持浅底与暗色模式，无水印圈）+ 自适应背景场涂抹清理
+- `paste_back.py`：`exact` / `feather` / `poisson` 三种融合模式 + 区域外字节恒等与 border-ring 连续性校验
+- 共享扩展名感知且 CJK 安全的 `_imgio.py`，以及 73 个合成测试（经 `uv run --with` 本地运行）
 
 **使用示例：**
 ```text
-"按 158x32+632+890 把护照扫描件里的出生日期区域裁出来存好"
-"把这张图里改好的区域拼回去，几何参数还是 158x32+632+890，接缝要看不出来"
-"这个 crop 和 reference 对不上，帮我对齐到同一位置"
+"把 photo.heic 转为 clean.jpg，自动纠正方向并清除所有 EXIF/GPS 元数据"
+"对 screenshot.png 的 220x32+80+140 区域做不可逆纯色打码，并校验区域外像素零改动"
+"按 160x40+200+300 裁出 scan.png 局部，匹配 ref.png 色调（无水印圈）后无痕拼回"
 ```
 
-📚 **文档**：参见 [image-region-crop-paste/SKILL.md](./image-region-crop-paste/SKILL.md) 的几何契约与模式路由，以及 `references/methods.md` 的 ECC 配准配方、三代调色模型与验证配方。
+📚 **文档**：参见 [image-editor/SKILL.md](./image-editor/SKILL.md) 了解路由速查与不变量，以及 `references/methods.md` 了解 ECC 配准、调色与去涂抹数学模型、融合模式和验证配方。
 
-**运行要求**：`uv` + pillow/numpy/opencv-python-headless，经 `uv run --with` 自动解析；快速裁剪可选 ImageMagick CLI。
+**运行要求**：`uv` + pillow/numpy/opencv-python-headless，经 `uv run --with` 自动解析；HEIC 在 macOS 下自动回退 `sips`；ImageMagick CLI 可选。
 
 ---
 
@@ -4070,8 +4070,8 @@ rollout 身份、fork／compaction lineage 与 Codex-only 搜索使用
 ### 梗图与 GIF 制作
 使用 **meme-creator** 复用知名静态模板改字，或把 logo、头像、贴纸贴到视频运动对象上（逐帧跟踪），导出 MP4 和控制体积的 GIF。源视频还在线上时，配合 **youtube-downloader**（或直接用 yt-dlp）先抓取。
 
-### 图片区域编辑
-使用 **image-region-crop-paste** 从照片、扫描件或文档裁出指定区域，修改（去墨、调色、修图）后按记录的几何拼回，接缝不可见——区域外字节恒等 + border-ring 连续性双重验证。来源是实时截图时配合 **capture-screen**，输出要进扫描 PDF 流程时配合 **photo-to-scanned-pdf**。
+### 图片编辑与局部无痕合成
+使用 **image-editor** 完成确定性、像素级可验证的图片编辑——格式转换、清 EXIF/GPS、缩放旋转、自动去白边、不可逆隐私打码、标注、对比拼图以及 `WxH+X+Y` 局部裁剪-配准-调色-去涂抹-无痕拼回。来源是实时截图时配合 **capture-screen**，输出要进扫描 PDF 流程时配合 **photo-to-scanned-pdf**。
 
 ## 📚 文档
 
@@ -4140,7 +4140,7 @@ rollout 身份、fork／compaction lineage 与 Codex-only 搜索使用
 - **stepfun-asr**：参见 `stepfun-asr/SKILL.md` 了解 SSE 端点工作流和 ASR 侧四个坑（错端点、Plan vs Normal key、重复幻觉、SSE `error` 事件）。`stepfun-asr/references/api_reference.md` 给出原始 HTTP 集成所需的 JSON 请求体和 SSE 事件契约
 - **llm-eval-harness**：参见 `llm-eval-harness/references/evaluation_disciplines.md` 了解每条纪律背后的推理（环境变量传 key、thinking-aware 吞吐、代理隔离、概率化协议判定），以及 `llm-eval-harness/references/quality_blind_judge.md` 了解独立盲审质量方法
 - **meme-creator**：参见 `meme-creator/SKILL.md` 了解完整流程，及 `meme-creator/references/tracking-playbook.md` 了解 CSRT 失效分类与手工关键帧接管
-- **image-region-crop-paste**：参见 `image-region-crop-paste/SKILL.md` 了解几何契约与模式路由，及 `image-region-crop-paste/references/methods.md` 了解 ECC 配准配方、三代调色模型与拼回验证配方
+- **image-editor**：参见 `image-editor/SKILL.md` 了解日常可验证编辑（`img_ops.py`）与局部无痕合成流程，及 `image-editor/references/methods.md` 了解 ECC 配准、调色/去涂抹模型、融合模式与验证配方
 
 ## 🛠 系统要求
 
@@ -4178,7 +4178,7 @@ rollout 身份、fork／compaction lineage 与 Codex-only 搜索使用
 - **StepFun API key**：按所用语音 Skill 核对账户和端点，从[阶跃平台](https://platform.stepfun.com/)获取凭据
 - **uv + 被测端点的 API key**（用于 llm-eval-harness）：`openai` 和 `aiohttp` 通过 `uv run --with` 自动安装；key 仅按环境变量名传入
 - **FFmpeg + uv**（用于 meme-creator 视频/GIF路线）：`brew install ffmpeg`；随包脚本通过 `uv run` 自行解析 Python 依赖；源是 URL 时才需要 `yt-dlp`
-- **uv**（用于 image-region-crop-paste）：pillow、numpy 与 opencv-python-headless 经 `uv run --with` 自动解析；快速裁剪可选 ImageMagick CLI
+- **uv**（用于 image-editor）：pillow、numpy 与 opencv-python-headless 经 `uv run --with` 自动解析；HEIC 在 macOS 下自动回退 `sips`；ImageMagick CLI 可选
 
 ## ❓ 常见问题
 

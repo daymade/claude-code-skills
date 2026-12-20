@@ -1,0 +1,27 @@
+#!/bin/bash
+# Repository commit-msg dispatcher: delegate to the maintainer's shared
+# git-pii-guard commit-msg hook when installed, with a lightweight local
+# fallback for contributors.
+
+set -euo pipefail
+
+MSG_FILE="${1:-}"
+[ -n "$MSG_FILE" ] && [ -f "$MSG_FILE" ] || exit 0
+
+HOOK_DIR="$(cd "$(dirname "$0")" && pwd)"
+GLOBAL_GUARD_DIR="${GIT_PII_GUARD_DIR:-${HOME:-}/scripts/git-pii-guard}"
+if [ -x "$GLOBAL_GUARD_DIR/commit-msg" ]; then
+  GLOBAL_HOOK_DIR="$(cd "$(dirname "$GLOBAL_GUARD_DIR/commit-msg")" && pwd)"
+  if [ "$GLOBAL_HOOK_DIR" != "$HOOK_DIR" ]; then
+    exec "$GLOBAL_GUARD_DIR/commit-msg" "$MSG_FILE"
+  fi
+fi
+
+# Lightweight local fallback when the shared guard is not installed:
+# strip Git comment lines and block obvious home paths or private review paths.
+MSG_BODY="$(grep -v '^#' "$MSG_FILE" || true)"
+if printf '%s\n' "$MSG_BODY" | grep -qE '/Users/[a-zA-Z][a-zA-Z0-9_-]+/|/home/[a-zA-Z][a-zA-Z0-9_-]+/|C:\\Users\\[a-zA-Z]'; then
+  echo "❌ commit-msg blocked: absolute user home path found in commit message" >&2
+  exit 1
+fi
+exit 0

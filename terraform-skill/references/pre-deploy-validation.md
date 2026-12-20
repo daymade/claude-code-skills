@@ -172,7 +172,7 @@ candidate directory and its full Compose-derived environment:
 ```bash
 set -euo pipefail
 
-GATEWAY_SERVICE=claude4dev-gateway
+GATEWAY_SERVICE=demo-app-gateway
 : "${CANDIDATE_ROOT:?candidate root is required}"
 : "${EXPECTED_CADDY_IMAGE_DIGEST:?reviewed Caddy image digest is required}"
 GATEWAY_ENV_FILE="$CANDIDATE_ROOT/gateway.effective.env"

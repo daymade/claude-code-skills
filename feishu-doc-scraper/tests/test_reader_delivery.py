@@ -92,7 +92,7 @@ class ReaderDeliveryTests(unittest.TestCase):
     def test_original_absolute_links_rejected_even_when_file_exists(self):
         asset = self.root/'media/image.png'
         for text in [f'![]({asset})', f'<p><a href="{asset}">video</a></p>',
-                     f'![]({asset.as_uri()})', '![](/synthetic-home/.local/share/favbase/media/picture.png)']:
+                     f'![]({asset.as_uri()})', '![](/synthetic-home/.local/share/curated-feed/media/picture.png)']:
             (self.root/'note.md').write_text(text);self.seal()
             with self.assertRaises(ValueError): self.inspect()
 

@@ -342,6 +342,19 @@ resolved with a synthetic equivalent; an unavailable runtime check remains in
 Not checked. Do not call that check passed. This adds questions to the existing
 pass, not another reviewer or an unbounded audit of unrelated historical content.
 
+**Whole-skill red-team inversion (mandatory on public releases):** Do not limit
+privacy review to a keyword checklist over an incremental diff. Evaluate the
+**whole shipped skill, commit messages, and public PR copy** as an adversarial
+outsider asking four questions: (1) *Mosaic / provenance*: if I combine dates,
+coordinates, document types, or verbatim quotes across files, what private event
+can I reconstruct? (2) *Compliance / reputation*: do examples depict or imply
+forging, tampering with, or bypassing official/legal/financial/medical records
+or controls? (3) *Private workspace*: do internal repo names, review archive paths,
+infra codenames, or session/rollout IDs leak? (4) *Audit echo*: do public commit
+messages, changelogs, or PR bodies quote sensitive literals that were supposed to
+be removed? Any hit on these four axes is a blocking defect regardless of whether
+static scanners passed.
+
 ### Guard and validator changes
 
 When the change adds or repairs a guard, validator, resolver, or other safety

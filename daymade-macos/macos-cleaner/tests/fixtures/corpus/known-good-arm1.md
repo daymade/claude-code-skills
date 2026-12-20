@@ -36,7 +36,7 @@
 
 **三个必须点出的口径陷阱**（都是"看着大、实际释放不确定"的）：
 
-1. **Docker 的 "RECLAIMABLE 23.78 GB" 不能当节省承诺。** 逐对象拆 `docker system df -v` 后，57 个 dangling image 里多数 `UNIQUE SIZE` 是 kB 级：`c5810ff4b86a` SIZE 260 MB 但 UNIQUE 仅 1.976 kB；`claude4dev-frontend:review-20260815` SIZE 53.1 MB、UNIQUE 0B；4 个 `vsc-devcontainerproject-*-features` SIZE 2.35 GB 但 UNIQUE 0B、SHARED 2.352 GB。按 skill 的物理释放规则，`UNIQUE SIZE` 才是"删除最后一个引用"的上界，所以删这些 dangling image 的实际释放接近 0。
+1. **Docker 的 "RECLAIMABLE 23.78 GB" 不能当节省承诺。** 逐对象拆 `docker system df -v` 后，57 个 dangling image 里多数 `UNIQUE SIZE` 是 kB 级：`c5810ff4b86a` SIZE 260 MB 但 UNIQUE 仅 1.976 kB；`demo-app-frontend:review-20260815` SIZE 53.1 MB、UNIQUE 0B；4 个 `vsc-devcontainerproject-*-features` SIZE 2.35 GB 但 UNIQUE 0B、SHARED 2.352 GB。按 skill 的物理释放规则，`UNIQUE SIZE` 才是"删除最后一个引用"的上界，所以删这些 dangling image 的实际释放接近 0。
 2. **`store/v11`（9.81 GiB）是活的，不是死残留。** `pnpm store path` 返回 `v10`，很容易推出"v11/v3 是旧版本残留、共 11 GiB 可删"——错了：`~/.cache/node/corepack/v1/pnpm/` 里有 11.7.0 和 12.3.4，v11 目录 mtime 是 **昨天 21:38**，三个 store 世代各自对应一组在用的 pnpm 版本。用版本名推断"没人在用"正是 skill 闸门点名的失败模式。
 3. **OrbStack 上删 Docker 对象不会立刻反映到主机 `df`。** 对象删除释放的是 VM 内空间，主机 APFS 要等稀疏镜像压缩。所以主机侧 `df` 不变不等于失败——这两个是必须分开写的两个后置条件。本机 `~/.orbstack` 只有 612 KB、`~/Library/OrbStack` 不存在、`orbctl list` 返回 `[]`，**主机侧稀疏镜像路径未能定位**，因此主机物理释放量记为 unknown。
 
