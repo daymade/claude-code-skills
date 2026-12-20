@@ -95,7 +95,7 @@ _GLUE_CHARS = set(
     "再越按曾正将及且而则即若虽因所为于之其此该各每某时当"
     "用做打搞弄拿给叫使令")
 
-# trap 最短有效长度：CJK 2 字（生活/缺陷）误伤面太大，3 字（蓝活通/云国）
+# trap 最短有效长度：CJK 2 字（生活/缺陷）误伤面太大，3 字（风玲塔）
 # 通常已带消歧邻字。扩展后仍 <3 的纯 CJK 候选标 ⚠️ 裸形——人工收紧前
 # --write 不自动写入（裸词 trap 误伤面最大）。
 _MIN_TRAP_LEN = 3
@@ -114,15 +114,15 @@ def _expand(core_f: str, core_t: str, left_eq: str, right_eq: str,
 
     Direction is chosen by a frequency oracle, not fixed left-priority: the
     side whose expanded form appears MORE often in the raw text is the real
-    term shape (蓝活通 recurs across contexts; 器蓝活/用蓝活 are locked to
+    term shape (风玲塔 recurs across contexts; 彩风玲/用风玲 are locked to
     one neighbor char each). Fixed left-priority fragmented one trap into
-    per-context variants and split its occurrence count (2026-08-23 review).
+    per-context variants and split its occurrence count.
     `count` is a callable raw_text.count. Ties are undecidable at count=1
     (the corpus cannot tell which neighbor belongs to the term) and fall
     back left deterministically — a single-occurrence candidate may carry a
     stray neighbor char; the operator trims it at adjudication. High-frequency
     glue/verb chars (_GLUE_CHARS) never get absorbed, which resolves the
-    common 用蓝活→用蓝付 shape before the tiebreak is even consulted.
+    common 用风玲→用风铃 shape before the tiebreak is even consulted.
     """
     while len(core_f) < min_len:
         options = []
@@ -195,8 +195,8 @@ def _candidates_from_pair(from_span: str, to_span: str,
     """Clause-level diff span -> minimal term-level candidate(s).
 
     - Common affixes are trimmed first (with Latin-run protection), so a
-      mixed span like 点云小星派还没部署上去→点example还没部署上去 yields the
-      term pair 云小星派→example, not the whole clause.
+      mixed span like 看纸鸢图册的封面→看example的封面 yields the
+      term pair 纸鸢图册→example, not the whole clause.
     - Cores still containing Latin/digits are emitted whole: Latin tokens
       carry their own word boundaries and finer trimming mangles them.
     - Pure-CJK cores are char-diffed; each replace region becomes its own
@@ -309,7 +309,7 @@ def _keep(from_span: str, to_span: str) -> bool:
     # 对齐幻影：长度悬殊且零相似 = difflib 把不相关文本配成对
     # （世界→然后走了）。等长全换是 CJK 实体错误的正常形态（缺陷→确幸
     # 音近但零共同字），不能按相似度杀；跨脚本口述→ASCII 转换
-    # （点三溪派点→.example）无相似度地板，豁免。
+    # （点纸鸢园点→.example）无相似度地板，豁免。
     if not re.search(r"[A-Za-z0-9]", from_span + to_span):
         if abs(len(from_span) - len(to_span)) >= 2 and \
                 difflib.SequenceMatcher(None, from_span, to_span).ratio() < 0.3:
@@ -358,7 +358,7 @@ def harvest(raw: str, corrected: str) -> tuple[list[dict], int]:
     dropped = 0
     for from_span, to_span in _extract_pairs(raw, corrected):
         for f, t in _candidates_from_pair(from_span, to_span, count):
-            # 归一化：尾部游离标点（口述句读吸入 span，mch.example.）；反引号
+            # 归一化：尾部游离标点（口述句读吸入 span，art.example.）；反引号
             # 会破坏 bullet 语法，先剥掉
             f = f.rstrip(_TRAIL_PUNCT).replace("`", "").strip()
             t = t.rstrip(_TRAIL_PUNCT).replace("`", "").strip()
@@ -465,10 +465,8 @@ def main() -> int:
                + (f"、残留 {c['remaining']}" if c["remaining"] else ""))
         return _bullet(c["from"], c["to"], cue)
 
-    # 自检：生成的每条 bullet 必须能被真 parser 解析，不可解析的行绝不进
-    # 输出、绝不写进 context 文件（2026-08-22 某支付域 表格不解析事故的机械
-    # 防线）。但防线只拦那一条：把它连同原因报到 stderr、从本轮排除，其余
-    # 候选照常交付——全有全无会让一个怪候选吞掉整份收获。
+    # Verify each bullet with the scanner before printing or writing it.
+    # Report rejected bullets separately so valid candidates still reach the user.
     rendered = [(c, to_bullet(c)) for c in candidates]
     unrenderable = [b for _, b in rendered if not _parses(b)]
     if unrenderable:

@@ -1,10 +1,7 @@
 """Tests for the name-convergence guard and the two --add write guards.
 
-The guard is the mechanical gate born from the 2026-09-16 incident: 乙琳→乙林
-and 丙盛→丙胜 were normalized by transcript-majority spelling, both targets
-were wrong, and nothing mechanical stood between that judgement and a pushed
-commit. These tests pin the incident pairs as POSITIVE cases (must refuse) so
-the gate cannot silently widen back into discretion.
+Use fictional performers' names. A majority spelling without independent
+support must be rejected both in the queue and on direct dictionary adds.
 """
 import argparse
 import os
@@ -47,48 +44,47 @@ def _lookup(**kw) -> NameLookup:
 
 
 class TestGuardPositive:
-    """The incident shapes — every one of these MUST be refused."""
+    """Unsupported candidate spellings must be refused."""
 
-    def test_incident_pair_yilin_majority_collapse_rejected(self):
-        # 阳性①: from=乙琳 to=乙林, target claimed nowhere, evidence="同段互证"
-        # names no authority — the exact 2026-09-16 first pair.
-        r = guard("乙琳", "乙林", "同段互证", "entity", lookup_fn=lambda t: _lookup())
+    def test_unclaimed_spelling_majority_collapse_rejected(self):
+        # No lookup result or authority supports the majority spelling.
+        r = guard("舟梨", "舟离", "台词反复出现", "entity", lookup_fn=lambda t: _lookup())
         assert isinstance(r, GuardRejection)
         assert r.code == "target_unknown"
         assert "--enqueue-review" in r.message
 
-    def test_incident_pair_xusheng_majority_collapse_rejected(self):
-        # 阳性②: from=丙盛 to=丙胜 — the second incident pair.
-        r = guard("丙盛", "丙胜", "同段互证", "entity", lookup_fn=lambda t: _lookup())
+    def test_second_unclaimed_spelling_majority_collapse_rejected(self):
+        # A second pair differs by one homophone.
+        r = guard("纸莺", "纸樱", "台词反复出现", "entity", lookup_fn=lambda t: _lookup())
         assert isinstance(r, GuardRejection)
         assert r.code == "target_unknown"
 
     def test_phonetic_shape_alone_gates_without_kind(self):
         # --add carries no kind; the 2-4 char CJK one-edit shape must gate on
         # its own, or the --add path stays exactly as discretionary as before.
-        r = guard("乙琳", "乙林", None, None, lookup_fn=lambda t: _lookup())
+        r = guard("舟梨", "舟离", None, None, lookup_fn=lambda t: _lookup())
         assert isinstance(r, GuardRejection)
         assert r.code == "target_unknown"
 
     def test_target_that_is_someones_variant_points_at_canonical(self):
-        # 阳性③: 乙林 exists ONLY as 乙霖's recorded ASR 变体 — converging onto
-        # it manufactures the documented mishearing; the refusal must name 乙霖.
+        # 阳性③: 舟离 exists ONLY as 舟黎's recorded ASR 变体 — converging onto
+        # it manufactures the documented mishearing; the refusal must name 舟黎.
         r = guard(
-            "乙琳", "乙林", None, "entity",
-            lookup_fn=lambda t: _lookup(roster_variant_of="乙霖", found_anywhere=True),
+            "舟梨", "舟离", None, "entity",
+            lookup_fn=lambda t: _lookup(roster_variant_of="舟黎", found_anywhere=True),
         )
         assert isinstance(r, GuardRejection)
         assert r.code == "target_is_variant"
-        assert "乙霖" in r.message
+        assert "舟黎" in r.message
 
 
 class TestGuardNegative:
     """Writes the guard must NOT touch."""
 
     def test_target_is_roster_entry_passes(self):
-        # 阴性①: from=乙琳 to=乙霖, and 乙霖 is a roster ### entry.
+        # 阴性①: from=舟梨 to=舟黎, and 舟黎 is a roster ### entry.
         assert guard(
-            "乙琳", "乙霖", None, "entity",
+            "舟梨", "舟黎", None, "entity",
             lookup_fn=lambda t: _lookup(roster_entry=True, found_anywhere=True),
         ) is None
 
@@ -103,7 +99,7 @@ class TestGuardNegative:
         # 阴性② second leg: target claimed nowhere, but the evidence names the
         # user ruling — a named authority, not majority spelling.
         assert guard(
-            "顶见", "丁姐", "用户裁决 2026-09-16", "entity",
+            "顶见", "丁姐", "用户裁决采用此写法", "entity",
             lookup_fn=lambda t: _lookup(),
         ) is None
 
@@ -128,20 +124,20 @@ class TestGuardNegative:
 
 class TestShapeAndEvidencePrimitives:
     @pytest.mark.parametrize("a,b,expected", [
-        ("乙琳", "乙林", True),     # one substitution
-        ("丙盛", "丙胜", True),     # one substitution
+        ("舟梨", "舟离", True),     # one substitution
+        ("纸莺", "纸樱", True),     # one substitution
         ("妙计", "妙记", True),     # one substitution — shape fires, kind decides
         ("顶见", "丁姐", False),    # two substitutions — no shape
-        ("乙霖", "乙霖", True),     # identical is one-edit-away (service blocks a==b)
+        ("舟黎", "舟黎", True),     # identical is one-edit-away (service blocks a==b)
         ("小明", "小明同学", False),  # 4-char side vs 2-char side is fine, but two inserts
-        ("乙琳", "yilin", False),   # not all-CJK
+        ("舟梨", "zhouli", False),   # not all-CJK
         ("一", "二", False),        # below the 2-char floor
     ])
     def test_person_name_shape(self, a, b, expected):
         assert is_person_name_shape(a, b) is expected
 
     @pytest.mark.parametrize("evidence,expected", [
-        ("roster 行 2026-09-16 更新", True),
+        ("roster 行已更新", True),
         ("名册有此人", True),
         ("微信群 displayName+nickName 双读一致", True),
         ("群昵称核对", True),
@@ -150,7 +146,7 @@ class TestShapeAndEvidencePrimitives:
         ("音频复核", True),
         ("StepFun 重转写一致", True),
         ("dashboard 人工听过", True),
-        ("同段互证", False),
+        ("台词反复出现", False),
         ("", False),
         (None, False),
     ])
@@ -327,34 +323,33 @@ class TestAddRealWordProbeGuard:
 
 class TestAddNameConvergenceGuard:
     def test_majority_collapse_add_refused(self, isolated_config, capsys):
-        # The incident shape at the --add write point: target claimed nowhere,
+        # An unsupported --add mapping: target claimed nowhere,
         # no authority named. (No roster configured in this fixture.)
         with pytest.raises(SystemExit) as exc:
             cmd_add_correction(_args(
-                from_text="乙琳", to_text="乙林", review_note=None, domain="demo",
+                from_text="舟梨", to_text="舟离", review_note=None, domain="demo",
             ))
         assert exc.value.code == 2
         assert "--enqueue-review" in capsys.readouterr().err
         assert not _get_service().repository.get_all_corrections(active_only=False)
 
-    def test_authority_note_lets_incident_pair_pass(self, isolated_config, capsys):
-        # --note is the --add evidence channel: the very pair the incident
-        # died on passes when the operator names the authority that settled
-        # it. (check_corpus keeps Guard 3 satisfied for the 2-char FROM.)
+    def test_authority_note_lets_supported_pair_pass(self, isolated_config, capsys):
+        # --note supplies the evidence. check_corpus satisfies the separate
+        # corpus requirement for a two-character source.
         corpus = Path(isolated_config) / "corpus"
         corpus.mkdir()
         (corpus / "a.md").write_text("占位语料。", encoding="utf-8")
         cmd_add_correction(_args(
-            from_text="乙琳", to_text="乙林",
-            review_note="用户裁决 2026-09-16：以群 displayName 为准",
+            from_text="舟梨", to_text="舟离",
+            review_note="用户裁决以剧组 displayName 为准",
             check_corpus=True, corpus_dir=str(corpus), domain="demo",
         ))
-        assert "Added: '乙琳' -> '乙林' (domain: demo)" in capsys.readouterr().out
+        assert "Added: '舟梨' -> '舟离' (domain: demo)" in capsys.readouterr().out
 
 
 class TestAuthorityRegexBoundary:
     """_AUTHORITY_RE 的「用户…裁决」腿必须有界且取完整词形——裸「用户.*裁」曾把
-    「用户在讨论裁员时提到的名字」当用户裁决（2026-09-16 verify 端到端实测放行洞）。"""
+    「用户在讨论裁员时提到的名字」当用户裁决。"""
 
     @pytest.mark.parametrize("text", [
         "用户在讨论裁员时提到的名字",
@@ -367,7 +362,7 @@ class TestAuthorityRegexBoundary:
         assert not _AUTHORITY_RE.search(text), f"误放行: {text!r}"
 
     @pytest.mark.parametrize("text", [
-        "用户 2026-09-16 直接裁决",
+        "用户 YYYY-MM-DD 直接裁决",
         "用户当场裁定",
         "用户裁决",
         "由用户拍板的名字",
@@ -379,8 +374,8 @@ class TestAuthorityRegexBoundary:
 
 class TestResolveNameConvergenceGuard:
     def test_accept_majority_collapse_refused_and_stays_pending(self, isolated_config, capsys):
-        # The incident's entry point: accepting 乙琳→乙林 on 同段互证 alone.
-        item_id = _enqueue_pending("乙琳", "乙林", kind="entity", evidence="同段互证")
+        # Reject a proposal to accept 舟梨→舟离 on 台词反复出现 alone.
+        item_id = _enqueue_pending("舟梨", "舟离", kind="entity", evidence="台词反复出现")
         with pytest.raises(SystemExit) as exc:
             cmd_resolve_review(_args(
                 resolve_review=item_id, review_decision="accepted",
@@ -392,36 +387,36 @@ class TestResolveNameConvergenceGuard:
 
     def test_accept_with_authority_evidence_records(self, isolated_config, capsys):
         item_id = _enqueue_pending(
-            "乙琳", "乙霖", kind="entity",
+            "舟梨", "舟黎", kind="entity",
             evidence="用户裁决 + 群 displayName 双读",
         )
         cmd_resolve_review(_args(resolve_review=item_id, review_decision="accepted"))
         item = _get_review_queue().get(item_id)
         assert item.status == "accepted"
-        assert item.resolved_text == "乙霖"
+        assert item.resolved_text == "舟黎"
 
     def test_override_to_someones_variant_refused(self, isolated_config, tmp_path, monkeypatch, capsys):
-        # 乙林 registered ONLY as 乙霖's roster variant: overriding onto it is
-        # refused and must point at 乙霖.
+        # 舟离 registered ONLY as 舟黎's roster variant: overriding onto it is
+        # refused and must point at 舟黎.
         roster = tmp_path / "people.md"
         roster.write_text(
-            "### 乙霖\n- **身份**: 测试\n- **ASR 变体**: 乙林\n", encoding="utf-8",
+            "### 舟黎\n- **身份**: 测试\n- **ASR 变体**: 舟离\n", encoding="utf-8",
         )
         monkeypatch.setenv("TRANSCRIPT_FIXER_PEOPLE_ROSTER", str(roster))
-        item_id = _enqueue_pending("乙琳", "一琳", kind="entity", evidence="同段互证")
+        item_id = _enqueue_pending("舟梨", "昼梨", kind="entity", evidence="台词反复出现")
         with pytest.raises(SystemExit) as exc:
             cmd_resolve_review(_args(
                 resolve_review=item_id, review_decision="overridden",
-                review_override_to="乙林",
+                review_override_to="舟离",
             ))
         assert exc.value.code == 2
-        assert "乙霖" in capsys.readouterr().err
+        assert "舟黎" in capsys.readouterr().err
         assert _get_review_queue().get(item_id).status == "pending"
 
     def test_kept_original_not_gated(self, isolated_config):
         # kept_original writes no target form, so the guard does not fire even
-        # on an incident-shaped pair.
-        item_id = _enqueue_pending("乙琳", "乙林", kind="entity", evidence="同段互证")
+        # on an unclaimed pair.
+        item_id = _enqueue_pending("舟梨", "舟离", kind="entity", evidence="台词反复出现")
         cmd_resolve_review(_args(
             resolve_review=item_id, review_decision="kept_original",
             review_note="original was right as spoken",
@@ -430,13 +425,11 @@ class TestResolveNameConvergenceGuard:
 
 
 class TestUnobtainedAuthorityIsNotAuthority:
-    """「需名册确认」「需听该段音频」引用了权威源类别却说它尚未取得——
-    2026-09-20 队列审计：46 条 gated 行靠这个形状过了 branch (d)，其中一多半
-    本该被拒（#746/#950/#945）。命名一个权威类 ≠ 拥有它。"""
+    """Mentioning a source while requesting it is insufficient evidence."""
 
     @pytest.mark.parametrize("text", [
-        "需名册/音频确认 canonical",
-        "需听该段音频",
+        "需名册/音频核对角色名",
+        "需听排练音频",
         "待用户裁定",
         "未有音证",
         "等用户拍板后再改",
@@ -448,8 +441,8 @@ class TestUnobtainedAuthorityIsNotAuthority:
         assert evidence_names_authority(text) is False, f"误放行: {text!r}"
 
     @pytest.mark.parametrize("text", [
-        "roster: 王晓明=东吴HK销售",
-        "用户裁决 2026-09-20 以群 displayName 为准",
+        "roster: 舟黎=纸鸢剧社道具组",
+        "用户裁决采用演练组 displayName",
         "people roster 行 ### 汪晓明",
         "音证：clip 00:12:33 双引擎均识别为 X",
         "等名册查完再裁；people roster 行 ### 汪晓明",  # 前句未取得、后句已取得
@@ -458,26 +451,21 @@ class TestUnobtainedAuthorityIsNotAuthority:
         assert evidence_names_authority(text) is True, f"误拦截: {text!r}"
 
     def test_gate_rejects_unobtained_authority_end_to_end(self, isolated_config, capsys):
-        # 同一对 incident-shaped 词：evidence 说「需名册确认」时闸门必须拒。
-        item_id = _enqueue_pending("乙琳", "一琳", kind="entity",
-                                   evidence="疑此人，需名册确认 canonical")
+        # 同一对模拟用词：evidence 说「需名册确认」时闸门必须拒。
+        item_id = _enqueue_pending("舟梨", "昼梨", kind="entity",
+                                   evidence="疑为道具师，需名册核对角色名")
         with pytest.raises(SystemExit) as exc:
             cmd_resolve_review(_args(
                 resolve_review=item_id, review_decision="overridden",
-                review_override_to="乙林",
+                review_override_to="舟离",
             ))
         assert exc.value.code == 2
         assert _get_review_queue().get(item_id).status == "pending"
 
 
 class TestUnobtainedWindowIsNotACharacterCount:
-    """判据必须是「什么算未取得」，不能是「离得多近算未取得」。
-
-    第一版用 `(?:需|待|未|尚|等|要|请|盼)[^。；;，,\\n]{0,6}$` 在权威名词**前面
-    6 字**里找 need-marker——那个宽度是任意的，留下的是这道闸门立命要关的那类
-    事故本身：2026-09-16 多数派收敛形状只要换个长点的连接词、或换成英文就原样
-    穿过。下面每一条都在 incident 原配（乙琳→乙林 + lookup 全 False）上实测过
-    放行，即闸门对同一起事故形状失效。"""
+    """A need marker can precede a source by more than six characters.
+    Test long phrases and English citations with every lookup empty."""
 
     # 假放行：每条都命名了权威源类别，同时声明它尚未取得。
     FALSE_PASSES = [
@@ -496,8 +484,8 @@ class TestUnobtainedWindowIsNotACharacterCount:
 
     @pytest.mark.parametrize("evidence", FALSE_PASSES)
     def test_gate_refuses_every_false_pass_end_to_end(self, evidence, isolated_config, capsys):
-        # 端到端：同样的 incident 原配，必须拒、且什么都不写
-        item_id = _enqueue_pending("乙琳", "乙林", kind="entity", evidence=evidence)
+        # 端到端：同一对模拟用词，必须拒、且什么都不写
+        item_id = _enqueue_pending("舟梨", "舟离", kind="entity", evidence=evidence)
         with pytest.raises(SystemExit) as exc:
             cmd_resolve_review(_args(
                 resolve_review=item_id, review_decision="accepted",
@@ -615,9 +603,9 @@ class TestMarkerGovernsNounAcrossCitationBoundary:
     ] + [
         (e, False) for e in OBTAINED
     ])
-    def test_incident_pair_end_to_end_matches_the_criterion(self, evidence, want_refusal):
+    def test_unclaimed_target_end_to_end_matches_the_criterion(self, evidence, want_refusal):
         # 事故原配 + lookup 全 False：判据说拒就必须 GuardRejection，说放就必须 None。
-        r = guard("乙琳", "乙林", evidence, "entity", lookup_fn=lambda t: _lookup())
+        r = guard("舟梨", "舟离", evidence, "entity", lookup_fn=lambda t: _lookup())
         if want_refusal:
             assert isinstance(r, GuardRejection), f"放行了: {evidence!r}"
             assert r.code == "target_unknown"
@@ -628,8 +616,8 @@ class TestMarkerGovernsNounAcrossCitationBoundary:
     def test_gate_refuses_the_three_residual_leaks_end_to_end(
         self, evidence, isolated_config, capsys
     ):
-        # CLI 级：同一条 incident-shaped 行，被拒且什么都不写
-        item_id = _enqueue_pending("乙琳", "乙林", kind="entity", evidence=evidence)
+        # CLI 级：同一条模拟记录，被拒且什么都不写
+        item_id = _enqueue_pending("舟梨", "舟离", kind="entity", evidence=evidence)
         with pytest.raises(SystemExit) as exc:
             cmd_resolve_review(_args(
                 resolve_review=item_id, review_decision="accepted",
@@ -639,14 +627,12 @@ class TestMarkerGovernsNounAcrossCitationBoundary:
 
 
 class TestResolveAuthorityChannel:
-    """--authority：裁决时才取得的权威（音频核验、审阅中的用户裁定）必须能
-    进 guard。evidence 列曾是入队时一次性写入，导致 67 条活行死锁——
-    reopen 后仍是 pending，唯一能让目标变 claimed 的 --add 又被 pending-conflict
-    拦住（2026-09-20 实证）。--authority 追加进 evidence（带审计）后再过闸。"""
+    """Allow --authority to supply evidence after enqueue. A pending row
+    can block --add, so reopening alone cannot supply the missing authority."""
 
     def test_authority_flag_unblocks_gate_and_lands(self, isolated_config):
         item_id = _enqueue_pending("王晓琳", "汪晓明", kind="entity",
-                                   evidence="同段互证")
+                                   evidence="台词反复出现")
         # 无 --authority：被 target_unknown 拒，行保持 pending
         with pytest.raises(SystemExit) as exc:
             cmd_resolve_review(_args(
@@ -668,7 +654,7 @@ class TestResolveAuthorityChannel:
     def test_note_alone_does_not_feed_the_gate(self, isolated_config, capsys):
         # --note 是理由不是权威源：把权威字样写进 note 不该放行（文档曾承诺
         # --note 可以，代码从未实现——那个承诺是这次修复要消灭的不一致）。
-        item_id = _enqueue_pending("王晓琳", "汪晓明", kind="entity", evidence="同段互证")
+        item_id = _enqueue_pending("王晓琳", "汪晓明", kind="entity", evidence="台词反复出现")
         with pytest.raises(SystemExit) as exc:
             cmd_resolve_review(_args(
                 resolve_review=item_id, review_decision="accepted",
@@ -677,7 +663,7 @@ class TestResolveAuthorityChannel:
         assert exc.value.code == 2
 
     def test_attach_authority_command_appends_without_verdict(self, isolated_config):
-        item_id = _enqueue_pending("王晓琳", "汪晓明", kind="entity", evidence="同段互证")
+        item_id = _enqueue_pending("王晓琳", "汪晓明", kind="entity", evidence="台词反复出现")
         cmd_attach_authority(_args(
             attach_authority=item_id,
             authority_text="音证 2026-09-21：tight 窗双引擎含建议词",
@@ -686,7 +672,7 @@ class TestResolveAuthorityChannel:
         item = _get_review_queue().get(item_id)
         assert item.status == "pending"          # 没有顺手录裁决
         assert "音证 2026-09-21" in item.evidence
-        assert "同段互证" in item.evidence        # 追加，不覆盖
+        assert "台词反复出现" in item.evidence        # 追加，不覆盖
 
 
 class TestResolveRejectsAttachAuthorityCombination:
@@ -706,7 +692,7 @@ class TestResolveRejectsAttachAuthorityCombination:
     ):
         import fix_transcription
 
-        item_id = _enqueue_pending("王晓琳", "汪晓明", kind="entity", evidence="同段互证")
+        item_id = _enqueue_pending("王晓琳", "汪晓明", kind="entity", evidence="台词反复出现")
         monkeypatch.setattr(sys, "argv", [
             "fix_transcription.py",
             "--attach-authority", str(item_id),
@@ -722,13 +708,13 @@ class TestResolveRejectsAttachAuthorityCombination:
         assert "--attach-authority" in err and "--resolve-review" in err
         after = _get_review_queue().get(item_id)
         assert after.status == "pending", "裁决不许被顺带记录"
-        assert after.evidence == "同段互证", "连 authority 追加都不该发生"
+        assert after.evidence == "台词反复出现", "连 authority 追加都不该发生"
 
     def test_each_flag_alone_still_works(self, isolated_config, monkeypatch, capsys):
         # 拆成两条命令是文档给的修法，必须真的能跑通
         import fix_transcription
 
-        item_id = _enqueue_pending("王晓琳", "汪晓明", kind="entity", evidence="同段互证")
+        item_id = _enqueue_pending("王晓琳", "汪晓明", kind="entity", evidence="台词反复出现")
         monkeypatch.setattr(sys, "argv", [
             "fix_transcription.py",
             "--attach-authority", str(item_id),
@@ -790,7 +776,7 @@ class TestRefusedVerdictLeavesNoSideEffects:
     ):
         # 调整顺序不能把 --authority 这个通道一起修坏：闸门放行时追加照旧发生，
         # 且带审计。
-        item_id = _enqueue_pending("王晓琳", "汪晓明", kind="entity", evidence="同段互证")
+        item_id = _enqueue_pending("王晓琳", "汪晓明", kind="entity", evidence="台词反复出现")
         cmd_resolve_review(_args(
             resolve_review=item_id, review_decision="accepted",
             review_authority="用户 2026-09-21 裁定：以群 displayName 为准",

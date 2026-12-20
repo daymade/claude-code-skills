@@ -374,6 +374,7 @@ class ReviewQueue:
                          AND original_text = ?
                          AND domain = ?
                          AND occurrence_parent IS NULL
+                       ORDER BY status IN ('accepted', 'overridden') DESC, id
                        """,
                     (item["file_path"], item["original_text"], item["domain"]),
                 ).fetchall()
@@ -394,12 +395,23 @@ class ReviewQueue:
                 if legacy_retry is not None:
                     skipped_dup += 1
                     continue
-                duplicate = next((row for row in candidates if any(self._same_occurrence(
-                    item, anchor, anchor_cache.get(item["file_path"])) for anchor in
-                    self._identity_anchors(conn, row))), None)
+                # Check completed edits before live rows, regardless of queue
+                # order. An uncertain retry must not fall through to a surviving
+                # typo and attach the old evidence to that unrelated question.
+                duplicate = None
+                for row in candidates:
+                    matches = [self._same_occurrence(item, anchor, anchor_cache.get(item["file_path"]))
+                               for anchor in self._identity_anchors(conn, row)]
+                    if any(matches):
+                        duplicate = row
+                        break
+                    if None in matches:
+                        reason = "cannot verify a prior correction here; supply the current exact context"
+                        break
                 if duplicate is not None:
-                    self._store_anchor(conn, duplicate["id"], dict(duplicate))
-                    self._store_anchor(conn, duplicate["id"], item)
+                    if not self._replaced_original(duplicate):
+                        self._store_anchor(conn, duplicate["id"], dict(duplicate))
+                        self._store_anchor(conn, duplicate["id"], item)
                     if not conn.execute("SELECT 1 FROM review_candidates WHERE item_id=? LIMIT 1", (duplicate["id"],)).fetchone():
                         self._store_candidate(conn, duplicate["id"], dict(duplicate))
                     changed = self._store_candidate(conn, duplicate["id"], item)
@@ -547,35 +559,79 @@ class ReviewQueue:
                                  (item_id, fingerprint, serialized)).rowcount)
 
     @staticmethod
+    def _replaced_original(row) -> bool:
+        """A body edit retires the old span. Note-only decisions leave it live."""
+        if (row["status"] not in ("accepted", "overridden") or not row["resolved_text"]
+                or row["resolved_text"] == row["original_text"]):
+            return False
+        log = json.loads(row["apply_log"] or "[]")
+        if not log:
+            return True  # Legacy decision without a log: do not claim a surviving typo.
+        for entry in log:
+            action = entry.get("action", {})
+            if (not entry.get("ok") or action.get("type") != "file_edit"
+                    or action.get("old") != row["original_text"]):
+                continue
+            # A relative action has no recorded working directory. Do not
+            # resolve it against the current process and assume a different file.
+            path = Path(action["path"])
+            if (not path.is_absolute() or str(path) == row["file_path"]
+                    or str(path.resolve()) == row["file_path"]):
+                return True
+        return False
+
+    @staticmethod
     def _same_occurrence(item: dict[str, Any], row: sqlite3.Row,
-                         content: Optional[str]) -> bool:
+                         content: Optional[str]) -> Optional[bool]:
         """Compare recorded identity first, including decided rows after edits.
 
+        None means a possible retry of an edit whose location cannot be proved.
         A legacy anchor lacking context is not a wildcard over all same-line
         occurrences. Only merge differing contexts when both locate one span.
         """
-        same_record = (item["line_number"] == row["line_number"]
+        replaced = ReviewQueue._replaced_original(row)
+        # A repaired line follows the surviving typo, not a previously fixed one.
+        line = item.get("_hint_repaired_from", item["line_number"]) if replaced else item["line_number"]
+        same_record = (line == row["line_number"]
                 and (item["context_snippet"] or "") == (row["context_snippet"] or "")
                 and item["context_offset"] == row["context_offset"])
         prior = dict(row)
-        if same_record and content is None:
-            return item.get("suggested_text") == prior.get("suggested_text")
-        if same_record and prior.get("_file_fingerprint") == hashlib.sha256(content.encode()).hexdigest():
-            return True
         if content is None:
+            return same_record and item.get("suggested_text") == prior.get("suggested_text")
+        if (not replaced and same_record
+                and prior.get("_file_fingerprint") == hashlib.sha256(content.encode()).hexdigest()):
+            return True
+        if replaced and not same_record:
             return False
         masked, _ = _mask_ledger_spans(content)
-        # A decided retry after an edit needs the actual applied form at that
-        # recorded slot. Equal old coordinates alone do not prove a retry.
-        resolved = prior.get("resolved_text")
-        if same_record and prior.get("status") in ("accepted", "overridden") and resolved:
+        # Once replaced, a unique hit for the old text can be a different
+        # utterance. Never relocate this decision by the original or its hash.
+        if replaced:
             try:
                 focused = ReviewQueue._focused_context(row["original_text"], row["context_snippet"], row["context_offset"])
-                applied = focused.replace(row["original_text"], resolved, 1) if focused and focused.count(row["original_text"]) == 1 else None
-                if applied and focused not in masked and masked.count(applied) == 1:
-                    return True
             except ReAnchorNeeded:
-                pass
+                return False
+            if not focused or focused.count(row["original_text"]) != 1:
+                return False
+            applied = focused.replace(row["original_text"], row["resolved_text"], 1)
+            lines = masked.splitlines()
+            current = lines[line - 1] if line and 0 < line <= len(lines) else ""
+            if focused in current.replace(applied, "\x00"):
+                return False  # A different raw utterance moved into the old slot.
+            if masked.count(applied) == 1 and (focused not in masked or applied in current):
+                return True
+            # A complete short line can also occur inside a longer sentence.
+            # Require a unique whole-line match at the submitted coordinate.
+            if current == applied and lines.count(applied) == 1:
+                return True
+            # Repeated corrected snippets can still be proved by undoing just
+            # this slot in memory and checking the original file fingerprint.
+            if prior.get("_file_fingerprint") and current.count(applied) == 1:
+                original = content.splitlines(keepends=True)
+                original[line - 1] = original[line - 1].replace(applied, focused, 1)
+                if hashlib.sha256("".join(original).encode()).hexdigest() == prior["_file_fingerprint"]:
+                    return True
+            return None
         try:
             positions = [ReviewQueue._occurrence_position(masked, anchor) for anchor in (item, row)]
         except ReAnchorNeeded:
@@ -625,6 +681,8 @@ class ReviewQueue:
         rows = conn.execute("SELECT * FROM review_items WHERE file_path = ? AND occurrence_parent IS NULL ORDER BY id",
                             (file_path,)).fetchall()
         for row in rows:
+            if self._replaced_original(row):
+                continue
             try:
                 position = self._occurrence_position(masked, row)
             except ReAnchorNeeded:
@@ -713,6 +771,7 @@ class ReviewQueue:
                 # silently broke dashboard context fallback,
                 # tests/test_dashboard_context.py:150).
                 if abs(hits[0] - item["line_number"]) > RESOLVE_WINDOW_LINES:
+                    item["_hint_repaired_from"] = item["line_number"]
                     item["_hint_repaired_to"] = hits[0]
                     item["line_number"] = hits[0]
         snippet = item["context_snippet"]
@@ -872,9 +931,7 @@ class ReviewQueue:
 
         # Ledger-masked FIRST: an `asr_note` line quotes old forms on purpose
         # ("修正含：<旧形>→<正确形>"), so an unmasked search re-points the row
-        # at the ledger itself — 2026-09-20 #1107 re-anchored onto the asr_note
-        # line and the next accept edited the audit trail. The mask preserves
-        # line count, so line numbers below stay valid.
+        # at the ledger itself. Masking preserves line numbers.
         masked, _ = _mask_ledger_spans(content)
         masked_lines = masked.splitlines()
         lines = content.splitlines()
@@ -986,7 +1043,8 @@ class ReviewQueue:
             collision = next((row for row in collisions
                               if any(self._same_occurrence(proposed, anchor, content)
                                      for anchor in self._identity_anchors(conn, row))
-                              or (not row["context_snippet"] and row["context_offset"] is None
+                              or (not self._replaced_original(row) and not row["context_snippet"]
+                                  and row["context_offset"] is None
                                   and lines[line_no - 1].count(item.original_text) == 1)), None)
             if collision:
                 raise ReviewQueueError(
@@ -1077,16 +1135,9 @@ class ReviewQueue:
                         by: Optional[str] = None) -> str:
         """Append an authority citation to an item's evidence, audited.
 
-        The name-convergence guard reads the evidence column, and until this
-        existed that column was write-once at enqueue: a verdict reached with
-        later knowledge (an audio check, a user ruling in review) had no way
-        to name its authority, and the gate refused the write — 2026-09-20,
-        67 live rows sat in exactly that deadlock (reopen/re-resolve keeps the
-        row pending; the only channel that could claim the target, --add, is
-        itself blocked by the pending-conflict guard). The citation is
-        APPENDED (never replaces what the enqueuing agent recorded) and every
-        append is an audit_log row, so "who claimed what, when" stays
-        answerable."""
+        Pass evidence acquired after enqueue to the name-convergence guard.
+        A pending item can block --add, so a later citation must be attachable
+        directly. Retain the earlier evidence and audit each append."""
         text = (text or "").strip()
         if not text:
             raise ReviewQueueError("attach_evidence: empty citation")
@@ -1142,7 +1193,7 @@ class ReviewQueue:
                         raw = f.read()
                     # The correction ledger quotes old forms on purpose; a file
                     # whose only trace of `original` is its own asr_note is not
-                    # where the utterance lives (2026-09-20 #1107 shape).
+                    # where the utterance lives.
                     masked, _ = _mask_ledger_spans(raw)
                     for i, ln in enumerate(masked.splitlines(), 1):
                         if original in ln:

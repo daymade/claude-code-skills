@@ -1,10 +1,7 @@
 """Tests for scripts.harvest_corrections — native-pass -> trap-candidate harvest.
 
-Fixtures model the 2026-08-22 某支付域 transcript fixes (the session that
-motivated the tool): CJK entity traps need their disambiguating neighbor
-char (云国 not 缺陷), glue chars mark word boundaries, Latin runs must
-never be cut mid-token, and every emitted bullet must round-trip through
-core.trap_scanner's real parser.
+Use a fictional kite festival. Test CJK neighbors, glue characters,
+unbroken Latin runs and bullet round trips through the real trap parser.
 """
 import sys
 from pathlib import Path
@@ -33,43 +30,43 @@ def _cands(raw: str, new: str) -> list[tuple[str, str]]:
 
 
 class TestCandidateGranularity:
-    """The seven shapes from the real 某支付域 pair."""
+    """Use a fictional kite festival to test the seven extraction cases."""
 
     def test_two_entity_fixes_in_one_clause_split(self):
-        got = _cands("我拿云信信去蓝活通开出来一个商户号", "我拿云果去蓝付通开出来一个商户号")
-        assert ("云信信", "云果") in got
-        assert ("蓝活通", "蓝付通") in got
+        got = _cands("拿星魁魁去风玲塔参加绘画课", "拿星盔去风铃塔参加绘画课")
+        assert ("星魁魁", "星盔") in got
+        assert ("风玲塔", "风铃塔") in got
 
     def test_neighbor_char_survives(self):
-        got = _cands("域名是以云国为主", "域名是以云果为主")
-        assert ("云国", "云果") in got
-        assert ("缺陷", "确幸") not in got
-        assert ("以云国", "以云果") not in got
+        got = _cands("这张画以星葵为主", "这张画以星盔为主")
+        assert ("星葵", "星盔") in got
+        assert ("葵", "盔") not in got
+        assert ("以星葵", "以星盔") not in got
 
     def test_glue_char_vetoes_left_right_still_grows(self):
-        # 去 is glue on the left; the completer 通 on the right must win.
-        got = _cands("去蓝活通官方", "去蓝付通官方")
-        assert ("蓝活通", "蓝付通") in got
-        assert ("去生活", "去盛付") not in got
+        # 去 is glue on the left; the completer 塔 on the right must win.
+        got = _cands("去风玲塔观景", "去风铃塔观景")
+        assert ("风玲塔", "风铃塔") in got
+        assert ("去风玲", "去风铃") not in got
 
     def test_right_truncation_is_substring_consistent(self):
-        got = _cands("我是有一个三溪支付的文档站", "我是有一个三江智付的文档站")
-        assert ("三溪支", "三江智") in got  # 截短形：子串替换下自洽
+        got = _cands("地图上有月影岭谷的插画", "地图上有月映林谷的插画")
+        assert ("月影岭", "月映林") in got  # 截短形：子串替换下自洽
 
     def test_mixed_span_trims_cjk_affixes(self):
-        got = _cands("docs 点云小星派还没部署上去", "docs 点example还没部署上去")
-        assert ("云小星派", "example") in got
+        got = _cands("看纸鸢图册的封面", "看example的封面")
+        assert ("纸鸢图册", "example") in got
 
     def test_latin_run_never_cut(self):
-        got = _cands("我没走那unifyorder", "我没走那unifyOrder")
-        assert ("unifyorder", "unifyOrder") in got
-        assert ("nifyorder", "nifyOrder") not in got
+        got = _cands("颜色选paintbrush", "颜色选paintBrush")
+        assert ("paintbrush", "paintBrush") in got
+        assert ("aintbrush", "aintBrush") not in got
 
     def test_spoken_domain_span_kept_whole(self):
-        got = _cands("merchant 点云国派点cn", "mch.example.com")
+        got = _cands("sketches 点星葵园点org", "art.example.net")
         assert len(got) == 1
         f, t = got[0]
-        assert "merchant" in f and "mch" in t
+        assert "sketches" in f and "art" in t
 
 
 class TestKeepFilter:
@@ -78,7 +75,7 @@ class TestKeepFilter:
         assert not _keep("点", ".")
 
     def test_to_punct_dropped(self):
-        assert not _keep("云果派", "，")
+        assert not _keep("星盔园", "，")
 
     def test_identical_dropped(self):
         assert not _keep("abc", "abc")
@@ -88,7 +85,7 @@ class TestKeepFilter:
         assert not _keep("短", "超" * 25)
 
     def test_real_term_kept(self):
-        assert _keep("云国", "云果")
+        assert _keep("星葵", "星盔")
 
 
 class TestExpand:
@@ -102,15 +99,15 @@ class TestExpand:
         assert f == "缺陷"
 
     def test_frequency_oracle_picks_recurring_side(self):
-        # 器蓝活出现 1 次、蓝活通出现 3 次 → 向右扩展
-        raw = "器蓝活通。又说蓝活通。还是蓝活通。"
-        f, t = _expand("蓝活", "蓝付", "器", "通", raw.count)
-        assert (f, t) == ("蓝活通", "蓝付通")
+        # 彩风玲出现 1 次、风玲塔出现 3 次 → 向右扩展
+        raw = "彩风玲塔。又说风玲塔。还是风玲塔。"
+        f, t = _expand("风玲", "风铃", "彩", "塔", raw.count)
+        assert (f, t) == ("风玲塔", "风铃塔")
 
     def test_frequency_oracle_left_when_left_dominant(self):
-        raw = "云国，云国，国为"
-        f, t = _expand("国", "果", "云", "为", raw.count)
-        assert (f, t) == ("云国", "云果")
+        raw = "星葵，星葵，葵为"
+        f, t = _expand("葵", "盔", "星", "为", raw.count)
+        assert (f, t) == ("星葵", "星盔")
 
     def test_tie_goes_left_deterministic(self):
         # 同分回退左侧（确定性兜底）——count=1 时语料无法判断哪侧邻居属于
@@ -121,67 +118,67 @@ class TestExpand:
 
 class TestLatinCut:
     def test_mid_run(self):
-        assert _latin_cut("merchant", 3)
+        assert _latin_cut("sketches", 3)
 
     def test_boundary_ok(self):
-        assert not _latin_cut("merchant 点", 9)
+        assert not _latin_cut("sketches 点", 9)
 
     def test_common_affixes_reextend(self):
-        p, s = _common_affixes("unifyorder", "unifyOrder")
-        assert p == 0  # 'o|O' 切进词内 → 回退到 0
+        p, s = _common_affixes("paintbrush", "paintBrush")
+        assert p == 0  # 'b|B' 切进词内 → 回退到 0
 
 
 class TestQuoteAndParses:
     def test_bare_unquoted(self):
-        assert _quote("云国") == "云国"
+        assert _quote("星葵") == "星葵"
 
     def test_space_backticked(self):
-        assert _quote("test scale") == "`test scale`"
+        assert _quote("win tale") == "`win tale`"
 
     def test_emitted_bullets_roundtrip(self):
-        for f, t in [("云国", "云果"), ("`test scale`", "tailscale"),
-                     ("三溪支", "三江智")]:
+        for f, t in [("星葵", "星盔"), ("`win tale`", "windtail"),
+                     ("月影岭", "月映林")]:
             bullet = f"- **{_quote(f)} → {_quote(t)}** — cue"
             assert _parses(bullet), bullet
 
 
 class TestHarvestEndToEnd:
-    RAW = "我去蓝物通开了一个云国的号，test scale 连上了，云国为主"
-    NEW = "我去蓝付通开了一个云果的号，tailscale 连上了，云果为主"
+    RAW = "我去风零塔画一个星葵的图，win tale 起飞了，星葵为主"
+    NEW = "我去风铃塔画一个星盔的图，windtail 起飞了，星盔为主"
 
     def test_counts_and_fields(self):
         out, _ = harvest(self.RAW, self.NEW)
         by_from = {c["from"]: c for c in out}
-        assert by_from["云国"]["fixed"] == 2
-        assert by_from["蓝物通"]["to"] == "蓝付通"
-        assert by_from["test scale"]["to"] == "tailscale"
-        assert by_from["云国"]["raw_occurrences"] == 2
-        assert by_from["云国"]["remaining"] == 0
+        assert by_from["星葵"]["fixed"] == 2
+        assert by_from["风零塔"]["to"] == "风铃塔"
+        assert by_from["win tale"]["to"] == "windtail"
+        assert by_from["星葵"]["raw_occurrences"] == 2
+        assert by_from["星葵"]["remaining"] == 0
 
     def test_clustering_absorbs_wider_form(self):
-        # merchant 点云国派点 是 Latin 保护留下的宽形；并入窄形 云国派点
-        raw = "merchant 点云国派点cn，云国派点"
-        new = "mch.example.com，example."
+        # sketches 点星葵园点 是 Latin 保护留下的宽形；并入窄形 星葵园点
+        raw = "sketches 点星葵园点org，星葵园点"
+        new = "art.example.net，example."
         out, _ = harvest(raw, new)
         by_from = {c["from"]: c for c in out}
-        assert "云国派点" in by_from
-        assert not any("merchant" in f for f in by_from)
-        assert by_from["云国派点"]["fixed"] == 2
+        assert "星葵园点" in by_from
+        assert not any("sketches" in f for f in by_from)
+        assert by_from["星葵园点"]["fixed"] == 2
 
     def test_same_from_different_to_not_merged(self):
         # from 相同、to 不同 = 两个不同修正，各自呈现（分隔符不变才能切开）
-        raw = "云小星派，云小星派"
+        raw = "纸鸢图册，纸鸢图册"
         new = "example，example.com"
         out, _ = harvest(raw, new)
-        tos = {c["to"] for c in out if c["from"] == "云小星派"}
+        tos = {c["to"] for c in out if c["from"] == "纸鸢图册"}
         assert tos == {"example", "example.com"}
 
     def test_multi_change_cjk_run_with_latin_target_stays_whole(self):
         # 已知边界：一个 CJK run 内两处改动且目标是 Latin 时无法切分
         # （old 侧是单个 token），整段作为一条候选呈现，交给人工裁决
-        out, _ = harvest("云小星派和云小星派", "example和example.com")
+        out, _ = harvest("纸鸢图册和纸鸢图册", "example和example.com")
         assert len(out) == 1
-        assert out[0]["from"] == "云小星派和云小星派"
+        assert out[0]["from"] == "纸鸢图册和纸鸢图册"
 
     def test_remaining_flagged(self):
         out, _ = harvest("code 和 code", "Code 和 code")
@@ -189,22 +186,22 @@ class TestHarvestEndToEnd:
         assert code["remaining"] == 1
 
 
-class TestReviewFixes20260823:
-    """独立审阅 2026-08-23 的回归网——每条对应一个实测发现。"""
+class TestTermFiltering:
+    """Check parsing, alignment, and filtering of synthetic terms."""
 
     def test_cross_paragraph_fused_region_recovers_term(self):
         # HIGH-1：实体+标点+段落相邻修改熔合，term 对必须回收、不产生
         # 含换行的不可解析 bullet（原形态 exit 2 杀全批）
-        out, _ = harvest("云国。\n\n新话题开始", "云果，旧话题结束")
+        out, _ = harvest("星葵。\n\n新话题开始", "星盔，旧话题结束")
         froms = [c["from"] for c in out]
-        assert "云国" in froms
+        assert "星葵" in froms
         assert all("\n" not in f for f in froms)
 
     def test_bare_numbers_dropped(self):
-        # HIGH-3：费率/日期/错误码修正是数据不是词汇
-        for raw, new in [("费率 3 个点", "费率 2 个点"),
+        # HIGH-3：星数/日期/展品号修正是数据不是词汇
+        for raw, new in [("画了 3 颗星", "画了 2 颗星"),
                          ("日期 21 号", "日期 22 号"),
-                         ("错误码 401 要处理", "错误码 402 要处理")]:
+                         ("展品号 401 待挂", "展品号 402 待挂")]:
             out, _ = harvest(raw, new)
             assert not any(c["from"].isdigit() for c in out), raw
 
@@ -226,15 +223,15 @@ class TestReviewFixes20260823:
 
     def test_fragmentation_converges(self):
         # MED-7：同一 trap 的不同左邻字不再碎裂，计数合并到高频形
-        out, _ = harvest("器蓝活通在用。又说蓝活通。还是蓝活通。",
-                         "器蓝付通在用。又说蓝付通。还是蓝付通。")
+        out, _ = harvest("彩风玲塔在用。又说风玲塔。还是风玲塔。",
+                         "彩风铃塔在用。又说风铃塔。还是风铃塔。")
         top = out[0]
-        assert (top["from"], top["to"]) == ("蓝活通", "蓝付通")
+        assert (top["from"], top["to"]) == ("风玲塔", "风铃塔")
         assert top["fixed"] == 3
 
     def test_trailing_punct_stripped(self):
         # LOW-12：口述域名修正的 TO 不带游离句号
-        out, _ = harvest("merchant 点云小星派点cn。", "mch.example.com。")
+        out, _ = harvest("sketches 点纸鸢图册点org。", "art.example.net。")
         assert all(not c["to"].endswith(".") for c in out)
 
     def test_bare_cjk_marked(self):
@@ -244,7 +241,7 @@ class TestReviewFixes20260823:
         assert any(c["from"] == "缺陷" for c in bare)
 
     def test_dropped_count_reported(self):
-        _, dropped = harvest("费率 3 个点", "费率 2 个点")
+        _, dropped = harvest("画了 3 颗星", "画了 2 颗星")
         assert dropped >= 1
 
     def test_end_to_end_punct_only_yields_nothing(self):
@@ -254,20 +251,20 @@ class TestReviewFixes20260823:
         assert out == []
 
 
-class TestRound2Fixes20260823:
+class TestCandidateRendering:
     """二轮审阅（修复引入的新问题）回归网。"""
 
     def test_partially_fixed_real_trap_survives(self):
         # R2-HIGH-1：部分修复 + 正确形在 raw 预存在 = 真 trap，必须存活
         # （旧幻影过滤把它和「残留>0 要 surfaced」的设计一起杀死）
-        out, _ = harvest("蓝活通开户。蓝付通不错。蓝活通也行。",
-                         "蓝付通开户。蓝付通不错。蓝活通也行。")
-        assert any(c["from"] == "蓝活通" and c["remaining"] == 1 for c in out)
+        out, _ = harvest("风玲塔开灯。风铃塔不错。风玲塔也行。",
+                         "风铃塔开灯。风铃塔不错。风玲塔也行。")
+        assert any(c["from"] == "风玲塔" and c["remaining"] == 1 for c in out)
 
     def test_long_latin_quoted_no_exit2(self):
         # R2-HIGH-2：13-24 字 Latin 候选加反引号走 explicit-literal 路径，
         # 产出的每条 bullet 都能过真 parser（不再触发 exit 2）
-        out, _ = harvest("走paypalstandard通道", "走stripecheckout通道")
+        out, _ = harvest("选watercolorpen涂色", "选sketchingbrush涂色")
         assert out and all(_parses(_bullet(c["from"], c["to"], "cue")) for c in out)
 
     def test_to_interior_punct_rejected(self):
@@ -276,17 +273,17 @@ class TestRound2Fixes20260823:
         assert not any("。" in c["to"] for c in out)
 
     def test_verb_glue_blocked(self):
-        # R2-HIGH-3：用 已入黏着字集——用蓝活→用蓝付 不再生成，右补全胜出
-        out, _ = harvest("我说用蓝活通付款很快", "我说用蓝付通付款很快")
-        assert any(c["from"] == "蓝活通" for c in out)
-        assert not any(c["from"] == "用蓝活" for c in out)
+        # R2-HIGH-3：用 已入黏着字集——用风玲→用风铃 不再生成，右补全胜出
+        out, _ = harvest("我说用风玲塔当背景", "我说用风铃塔当背景")
+        assert any(c["from"] == "风玲塔" for c in out)
+        assert not any(c["from"] == "用风玲" for c in out)
 
     def test_bare_never_absorbs_good(self):
         # R2-MED-4：裸形不作吸收方——好候选与裸形并列呈现，不被吞
-        out, _ = harvest("它的缺陷很大。域名是云国为主。",
-                         "它的确幸很大。域名是云果为主。")
+        out, _ = harvest("它的缺陷很大。画面以星葵为主。",
+                         "它的确幸很大。画面以星盔为主。")
         froms = [c["from"] for c in out]
-        assert "云国" in froms
+        assert "星葵" in froms
 
     def test_dedup_symmetric_containment(self):
         # R2-LOW-6：已知宽 trap 也吞窄候选（恒阳科技 覆盖 恒阳）
@@ -309,7 +306,7 @@ class TestRound2Fixes20260823:
 
     def test_split_fused_recovers_and_no_unparsable(self):
         # R2-MED-5 补充：fused 区域的每条产出 bullet 都必须可解析
-        out, _ = harvest("云国。\n\n新话题开始", "云果，旧话题结束")
+        out, _ = harvest("星葵。\n\n新话题开始", "星盔，旧话题结束")
         assert out and all(_parses(_bullet(c["from"], c["to"], "cue")) for c in out)
 
 
@@ -353,12 +350,12 @@ class TestUnrenderablePairs20260905:
         import harvest_corrections as hc
         raw = tmp_path / "raw.md"
         cor = tmp_path / "cor.md"
-        raw.write_text("巨神智能怎么样。巨神智能好。云信信去开户。", encoding="utf-8")
-        cor.write_text("具身智能怎么样。具身智能好。云果去开户。", encoding="utf-8")
+        raw.write_text("巨神智能怎么样。巨神智能好。星魁魁去参展。", encoding="utf-8")
+        cor.write_text("具身智能怎么样。具身智能好。星盔去参展。", encoding="utf-8")
         real_parses = hc._parses
         # Simulate a future generator gap: one candidate cannot be rendered.
         monkeypatch.setattr(hc, "_parses",
-                            lambda b: False if "云信信" in b else real_parses(b))
+                            lambda b: False if "星魁魁" in b else real_parses(b))
         monkeypatch.setattr(sys, "argv",
                             ["harvest_corrections.py", str(raw), str(cor), *extra])
         rc = hc.main()
@@ -370,8 +367,8 @@ class TestUnrenderablePairs20260905:
         assert rc == 0
         bullet_lines = [ln for ln in out.splitlines() if ln.startswith("- **")]
         assert any("具身" in ln for ln in bullet_lines)      # the survivor is still delivered
-        assert not any("云信信" in ln for ln in bullet_lines)  # the excluded pair is not a candidate
-        assert "云信信" in err                                  # ...but it is reported, not swallowed
+        assert not any("星魁魁" in ln for ln in bullet_lines)  # the excluded pair is not a candidate
+        assert "星魁魁" in err                                  # ...but it is reported, not swallowed
 
     def test_unrenderable_bullet_listed_in_json(self, tmp_path, monkeypatch, capsys):
         import json
@@ -379,15 +376,15 @@ class TestUnrenderablePairs20260905:
         assert rc == 0
         data = json.loads(out)
         assert [c["from"] for c in data["candidates"]] and all(
-            c["from"] != "云信信" for c in data["candidates"])
-        assert any("云信信" in b for b in data["unrenderable"])
-        assert all("云信信" not in b for b in data["bullets"])
+            c["from"] != "星魁魁" for c in data["candidates"])
+        assert any("星魁魁" in b for b in data["unrenderable"])
+        assert all("星魁魁" not in b for b in data["bullets"])
 
 
 class TestLedgerProjectionAtTheReadSite:
     """`remaining` must not count the corrected file's own correction ledger.
 
-    A native pass records what it fixed in `asr_note: 云锅=云国`. That line
+    A native pass records what it fixed in `asr_note: 星魁=星葵`. That line
     quotes the OLD form, so a raw `corrected.count(old)` is > 0 on a file that
     is in fact clean — and harvest prints 「残留 N」, i.e. "本轮没修干净",
     sending the operator back to a transcript with nothing left to fix.
@@ -396,12 +393,12 @@ class TestLedgerProjectionAtTheReadSite:
     """
 
     RAW = (
-        "---\ntitle: 讨论\n---\n\n他说云锅很好用。\n后来云锅又崩了。\n"
+        "---\ntitle: 讨论\n---\n\n画布上的星魁很醒目。\n把星魁涂成红色。\n"
     )
     CORRECTED = (
         "---\ntitle: 讨论\n"
-        "asr_note: 云锅=云国\n"
-        "---\n\n他说云国很好用。\n后来云国又崩了。\n"
+        "asr_note: 星魁=星葵\n"
+        "---\n\n画布上的星葵很醒目。\n把星葵涂成红色。\n"
     )
 
     def _run(self, tmp_path, raw_text, corrected_text):
@@ -428,7 +425,7 @@ class TestLedgerProjectionAtTheReadSite:
         assert rc == 0
         payload = _json.loads(out)
         rows = payload if isinstance(payload, list) else payload.get("candidates", [])
-        assert rows, "the 云锅→云国 fix should still be harvested"
+        assert rows, "the 星魁→星葵 fix should still be harvested"
         for row in rows:
             assert row["remaining"] == 0, (
                 f"{row['from']}→{row['to']} reported 残留 "
@@ -438,7 +435,7 @@ class TestLedgerProjectionAtTheReadSite:
         """If the ONLY difference is the ledger line, there is nothing to harvest."""
         import json as _json
         corrected_ledger_only = self.RAW.replace(
-            "---\n\n", "asr_note: 云锅=云国\n---\n\n", 1)
+            "---\n\n", "asr_note: 星魁=星葵\n---\n\n", 1)
         rc, out = self._run(tmp_path, self.RAW, corrected_ledger_only)
         assert rc == 0
         # The projection leaves the bare `asr_note:` key (only its value is

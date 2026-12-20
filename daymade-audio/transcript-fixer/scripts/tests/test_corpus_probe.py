@@ -78,26 +78,26 @@ class TestProbeExcludesCorrectionRecords:
 
     def _corpus(self) -> Path:
         d = Path(tempfile.mkdtemp())
-        # A real transcript: two genuine body occurrences, plus a ledger line
+        # A synthetic transcript with two body occurrences, plus a ledger line
         # citing the old form, plus an unrelated frontmatter field that must
         # stay visible (it is an ASR-derived search surface).
         (d / "t.md").write_text(
             "---\n"
-            "title: 云锅的讨论\n"
-            "asr_note: 云锅=云国、甲乙=甲已\n"
+            "title: 星魁的讨论\n"
+            "asr_note: 星魁=星葵、甲乙=甲已\n"
             "---\n"
             "\n"
-            "他说云锅很好用。\n"
-            "后来云锅又崩了。\n",
+            "画布上的星魁很醒目。\n"
+            "把星魁涂成红色。\n",
             encoding="utf-8")
         # The tool's own sidecar — output, not corpus evidence.
         (d / "t_changes.md").write_text(
-            "- **From**: `云锅`\n- **To**: `云国`\n- 云锅 again\n",
+            "- **From**: `星魁`\n- **To**: `星葵`\n- 星魁 again\n",
             encoding="utf-8")
         return d
 
     def test_ledger_and_sidecar_occurrences_leave_the_count(self):
-        result = probe_corpus("云锅", self._corpus())
+        result = probe_corpus("星魁", self._corpus())
         # 2 body + 1 title; the asr_note line and the whole sidecar are out.
         assert result.total == 3
         assert result.excluded_ledger == 1
@@ -105,7 +105,7 @@ class TestProbeExcludesCorrectionRecords:
         assert {f for f, _ in result.per_file} == {"t.md"}
 
     def test_exclusions_are_reported_not_silently_folded(self):
-        result = probe_corpus("云锅", self._corpus())
+        result = probe_corpus("星魁", self._corpus())
         out = format_probe(result, Path("/corpus"))
         assert "excluded from the count: 3" in out
         assert "correction ledgers (asr_note)" in out
@@ -118,7 +118,7 @@ class TestProbeExcludesCorrectionRecords:
 
     def test_sample_line_numbers_survive_the_projection(self):
         """The projection preserves newlines, so line 6/7 stay line 6/7."""
-        result = probe_corpus("云锅", self._corpus())
+        result = probe_corpus("星魁", self._corpus())
         lines = sorted(s.line for s in result.samples)
         assert lines == [2, 6]  # title line + first body line (cap 2/file)
 

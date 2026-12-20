@@ -1,15 +1,10 @@
 """Name-convergence guard: fail-closed gate against collapsing a person name
 onto a phonetic neighbour whose target form nothing in the library claims.
 
-Real incident 2026-09-16: an agent normalized 乙琳→乙林 and 丙盛→丙胜 by
-transcript-majority spelling; both targets were wrong (the group-chat
-displayName said so afterwards), and the error reached a pushed commit before
-anyone re-read the roster. triage / accept / --add all ran on agent
-discretion, and discretion is exactly what failed. This module is the
-mechanical gate that discretion used to be: it fires at the two write points
-(`--resolve-review --decision accepted|overridden`, and `--add` when the new
-mapping is person-name shaped) and refuses the write when the target is
-either someone else's recorded ASR variant or a string no store knows.
+A recurring spelling can still be a recognition error. Check the proposed
+name at both write points, `--resolve-review --decision accepted|overridden`
+and `--add` for person-name mappings. Reject known mishearings and require
+evidence for an otherwise unclaimed spelling.
 
 The gate asks four questions, in order, first hit decides:
 
@@ -21,8 +16,7 @@ b. Is the target ONLY someone's roster ASR variant?  -> REJECT, naming the
    manufactures the error the roster exists to fix.
 c. Is the target found NOWHERE (dictionary / roster / context rules / review
    queue, --lookup semantics) AND the evidence names no authority source?
-   -> REJECT: majority-spelling convergence onto an unclaimed string is the
-   incident shape verbatim. The remediation is written into the message:
+   -> REJECT. Repetition provides no independent evidence. Tell the operator to
    enqueue kind:entity, or name the authority (roster line / group
    displayName+nickName double-read / user ruling / audio evidence).
 d. Otherwise (target claimed somewhere, or evidence names an authority)
@@ -46,8 +40,7 @@ from pathlib import Path
 from rapidfuzz.distance import Levenshtein
 
 # Review-queue kinds that name a person-name question. 'entity' covers 人名/专名,
-# 'homophone' the 音近误写 class; both are the kinds the 2026-09-16 pairs would
-# have carried.
+# 'homophone' the 音近误写 class.
 PERSON_NAME_KINDS = frozenset({"entity", "homophone"})
 
 # Authority sources an operator may cite to pass branch (c)/(d): a roster line,
@@ -55,35 +48,16 @@ PERSON_NAME_KINDS = frozenset({"entity", "homophone"})
 # or audio evidence (音证/音频/StepFun re-transcription/dashboard listen).
 _AUTHORITY_RE = re.compile(
     # 「用户…裁决/裁定/拍板」要有界且取完整词形：裸「用户.*裁」会把
-    # 「用户在讨论裁员时提到的名字」「用户群里聊仲裁的事」当成用户裁决
-    # （2026-09-16 verify 端到端实测放行洞）。{0,16} 容忍「用户 2026-09-16
-    # 直接裁决」这类日期+副词插段；裁员/仲裁/裁判/裁军 均不含三词，不匹配。
+    # 「用户在讨论裁员时提到的名字」「用户群里聊仲裁的事」当成用户裁决。
+    # {0,16} 允许中间有日期或副词。裁员、仲裁、裁判、裁军均不匹配。
     r"roster|名册|displayName|群昵称|用户.{0,16}(?:裁决|裁定|拍板)|音证|音频|StepFun|dashboard",
     re.IGNORECASE,
 )
 
-# Naming an authority class is not the same as HAVING it. 「需名册确认」
-# 「需听该段音频」「待用户裁定」 cite the class while saying it was never
-# obtained — 2026-09-20 audit of the live queue: 46 gated rows passed branch
-# (d), a majority of them on exactly this shape (#746「需名册/音频确认
-# canonical」, #950「需听该段音频」, #945「需耳核/用户裁定」).
-#
-# The criterion has to answer "what counts as unobtained", not "how short is the
-# gap". The first version measured a fixed 6-character window in front of each
-# authority noun; that width was arbitrary, and the hole it left defeated the
-# gate's whole reason to exist: 「需要先去听完整的那一段音频再判断」 (marker 11
-# characters away) and 「pending roster confirmation」 (English — no Chinese
-# marker at all) both passed, i.e. the 2026-09-16 majority-spelling shape
-# survived the fix whenever the connector got a little longer or changed
-# language. Measured on the incident pair with an all-False lookup:
-#
-#   需名册确认                      -> refused  (correct)
-#   需先与用户当面确认群昵称          -> PASSED   (9 chars away)
-#   需要先去听完整的那一段音频再判断   -> PASSED   (11 chars away)
-#   pending roster confirmation     -> PASSED   (English, no marker)
-#   TBD 群昵称 double-read          -> PASSED   (English, no marker)
-#   待用户裁定 roster 行 ### 王晓明   -> refused  (false refusal: that roster
-#                                       citation WAS obtained)
+# Distinguish a citation from a request to obtain one. For example,
+# 「待查看道具组名册」 and "pending roster confirmation" describe missing
+# evidence. A fixed window before the authority noun misses longer phrases
+# and can also swallow a separate, valid citation in the same sentence.
 #
 # So: split the evidence into clauses on sentence punctuation, and inside a
 # clause a need-marker governs the noun phrase it is attached to. The governed
@@ -608,7 +582,7 @@ def _is_cjk_char(ch: str) -> bool:
 
 def is_person_name_shape(from_text: str, to_text: str) -> bool:
     """Phonetic-neighbour heuristic: both sides 2-4 char all-CJK, one edit
-    apart (乙琳→乙林, 丙盛→丙胜). Catches the person-name collapse shape at
+    apart. Catches the person-name collapse shape at
     --add, where no review kind exists to classify the mapping."""
     for s in (from_text, to_text):
         if not (2 <= len(s) <= 4) or not all(_is_cjk_char(c) for c in s):
@@ -743,9 +717,8 @@ def guard(
             f"{look.roster_variant_of!r}（roster 变体是被记录的误写，不是可写入的目标形）",
         )
 
-    # (c) Nothing anywhere claims the target AND the evidence names no
-    # authority — the 2026-09-16 incident shape (多数派收敛 onto an unknown
-    # spelling). Remediation is part of the refusal, not a separate step.
+    # (c) Neither the lookup nor the evidence establishes the spelling.
+    # Include the recovery action in the refusal.
     # A structured answer for another target must not qualify through the
     # generic authority-class predicate. Legacy citations keep their contract.
     legacy_evidence = "\n".join(

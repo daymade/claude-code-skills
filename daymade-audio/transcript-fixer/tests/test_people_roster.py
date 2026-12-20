@@ -167,7 +167,7 @@ class PeopleRosterTests(unittest.TestCase):
         A residual gap is known and deliberately unpatched: prose written into the
         variant field survives when a Latin word splits it into CJK runs of eight
         characters or fewer, e.g. the two atoms of
-        "在东吴的 workshop 里叫他 Peter，别的场合叫本名". Every discriminator
+        "在纸偶剧社的 workshop 里叫他 Pip，排练外叫本名". Every discriminator
         considered for it kills a healthy shape that is pinned right here:
 
           * "two or more inner spaces"        kills "Ada Lovelace 老师"

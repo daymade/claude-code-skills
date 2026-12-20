@@ -211,18 +211,12 @@ def load_roster_names(path: Path) -> Dict[str, Dict[str, str]]:
     so by construction it can only see people who already have an
     ``ASR 变体`` line. This one answers "is this string a real person at
     all" — the question that has to be settled *before* deciding a name is
-    an ASR error. A roster entry with no variants is the normal state for
-    someone who has simply never been misheard yet, and it is exactly the
-    entry that must still refuse the "not in any roster, so collapse it onto
-    the nearest-sounding sibling" move (real case 2026-09-16: 乙霖 and 丙盛
-    were each overwritten with a phonetic neighbour while sitting in a
-    34-person cohort ledger the tool could not read).
+    an ASR error. Index entries without variants so a valid name remains
+    discoverable even if it has never been misheard.
 
     ``别名`` values are indexed too, mapping to the person's canonical name —
     findable but still never correctable, because a 花名 is a name the person
-    actually goes by, not a mishearing. Half of a cohort can appear in a
-    transcript under one, so "who is 踏雪无痕" has to be answerable without
-    that ever becoming an edit.
+    actually goes by. Look it up without replacing it in the transcript.
 
     Identity text is returned so the caller can show *which* person matched
     without a second read of the file; entries without one map to ''.
