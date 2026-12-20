@@ -1354,7 +1354,7 @@
       "description": "Crop a region out of an image (photo, scan, document), edit it, and paste it back at recorded geometry (e.g. 158x32+632+890) so the seam is invisible — 严丝合缝, no halo ring (一圈水印). Use for crop-and-paste-back workflows, ECC reference alignment (像素对齐), halo/seam/smear diagnosis (涂抹/晕圈), smear cleaning, diff/overlay acceptance views, or reproducing recorded crop parameters. Not for meme compositing or generation.",
       "source": "./image-region-crop-paste",
       "strict": false,
-      "version": "1.1.0",
+      "version": "1.1.1",
       "category": "media",
       "keywords": [
         "crop",
