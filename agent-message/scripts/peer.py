@@ -68,6 +68,12 @@ _dsh_spec = importlib.util.spec_from_file_location(
 dsh_transport = importlib.util.module_from_spec(_dsh_spec)
 _dsh_spec.loader.exec_module(dsh_transport)
 
+_orca_spec = importlib.util.spec_from_file_location(
+    "peer_orca_transport", Path(__file__).with_name("orca_transport.py")
+)
+orca_transport = importlib.util.module_from_spec(_orca_spec)
+_orca_spec.loader.exec_module(orca_transport)
+
 _wait_spec = importlib.util.spec_from_file_location(
     "peer_wait_module", Path(__file__).with_name("peer_wait.py")
 )
@@ -607,6 +613,20 @@ def dsh_address(value: str, state_dir: Path | None = None) -> str:
     return value
 
 
+def _raise_orca_error(exc: orca_transport.OrcaError) -> None:
+    if isinstance(exc, orca_transport.OrcaTargetError):
+        raise PeerError(str(exc), EXIT_TARGET, outcome="not_sent") from exc
+    raise PeerError(str(exc), EXIT_TRANSPORT, outcome=exc.outcome) from exc
+
+
+def orca_address(value: str) -> str:
+    try:
+        return orca_transport.parse_orca_target(value)["canonical"]
+    except orca_transport.OrcaError as exc:
+        _raise_orca_error(exc)
+        raise AssertionError("unreachable")
+
+
 def dsh_host_address() -> str | None:
     values = [os.environ[key] for key in ("DSH_SESSION_ID", "GRU_DSH_SESSION_ID") if key in os.environ]
     if not values:
@@ -671,7 +691,11 @@ def auto_reply_address(sender: str) -> str | None:
         # Official Claude tools cannot reach a Codex thread by any address, so there
         # is no intersection to pick; peer.py is the only way back either way.
         return sender if sender != "local-script" else None
-    if antigravity_transport.is_antigravity_target(sender) or dsh_transport.is_dsh_target(sender):
+    if (
+        antigravity_transport.is_antigravity_target(sender)
+        or dsh_transport.is_dsh_target(sender)
+        or orca_transport.is_orca_target(sender)
+    ):
         return sender
     socket_path = os.environ.get("CLAUDE_CODE_MESSAGING_SOCKET")
     if socket_path:
@@ -1150,6 +1174,45 @@ def send_dsh(
     }
 
 
+def send_orca(
+    target: str,
+    body: str,
+    sender: str,
+    message_id: str,
+    *,
+    kind: str = "notice",
+    topic: str | None = None,
+    orca_bin: str | Path | None = None,
+    orca_type: str | None = None,
+    orca_priority: str = "normal",
+    orca_subject: str | None = None,
+    orca_chat: str | None = None,
+    orca_on: str | None = None,
+    orca_on_client: str | None = None,
+    orca_run: str | None = None,
+) -> dict[str, Any]:
+    try:
+        return orca_transport.send_message(
+            target,
+            body,
+            sender,
+            message_id=message_id,
+            kind=kind,
+            topic=topic,
+            orca_type=orca_type,
+            priority=orca_priority,
+            subject=orca_subject,
+            chat=orca_chat,
+            on_server=orca_on,
+            on_client=orca_on_client,
+            run_id=orca_run,
+            orca_bin=orca_bin,
+        )
+    except orca_transport.OrcaError as exc:
+        _raise_orca_error(exc)
+        raise AssertionError("unreachable")
+
+
 def claude_homes(primary: Path) -> list[Path]:
     homes = {primary.resolve(), (Path.home() / ".claude").resolve()}
     profile_roots = {Path.home() / ".claude-profiles"}
@@ -1368,7 +1431,13 @@ def verify(
     codex_home: Path,
     antigravity_home: Path | None = None,
     state_dir: Path | None = None,
+    orca_bin: str | Path | None = None,
 ) -> dict[str, Any] | None:
+    if orca_transport.is_orca_target(target):
+        try:
+            return orca_transport.verify_message(target, message_id, orca_bin=orca_bin)
+        except orca_transport.OrcaError as exc:
+            _raise_orca_error(exc)
     if dsh_transport.is_dsh_target(target):
         snapshot = read_dsh_inbox(state_dir or coordination.default_root(), target, include_drained=True)
         for item in snapshot["items"]:
@@ -1939,6 +2008,75 @@ def dsh_replies(target: str, message_id: str, limit: int, state_dir: Path) -> di
     return finalize_reply_result(target, message_id, limit, found, [store] if snapshot["exists"] else [])
 
 
+def _orca_reply_correlation(message_id: str, state_dir: Path | None) -> tuple[bool, list[str]]:
+    if isinstance(message_id, str) and message_id.startswith("msg_"):
+        return True, []
+    root = state_dir or coordination.default_root()
+    db_path = Path(root).expanduser() / "coordination.sqlite3"
+    if not db_path.is_file():
+        return False, []
+    board = coordination.Board(root, read_only=True)
+    try:
+        try:
+            row = board.find_message(message_id)
+        except coordination.CoordinationError:
+            return False, []
+    finally:
+        board.close()
+    if not row or not orca_transport.is_orca_target(row.get("target")):
+        return False, []
+    receipt = row.get("receipt")
+    orca_mid = receipt.get("orca_message_id") if isinstance(receipt, dict) else None
+    return True, ([orca_mid] if isinstance(orca_mid, str) and orca_mid else [])
+
+
+def _merge_orca_replies(
+    base_result: dict[str, Any],
+    target: str,
+    message_id: str,
+    limit: int,
+    state_dir: Path | None,
+    orca_bin: str | Path | None,
+) -> dict[str, Any]:
+    check_orca, alt_ids = _orca_reply_correlation(message_id, state_dir)
+    if not check_orca:
+        return base_result
+    try:
+        orca_result = orca_transport.read_replies(
+            target,
+            message_id,
+            alternate_ids=alt_ids,
+            limit=limit,
+            orca_bin=orca_bin,
+        )
+    except orca_transport.OrcaUnavailableError:
+        return base_result
+    except orca_transport.OrcaError as exc:
+        _raise_orca_error(exc)
+    extra = orca_result.get("replies") or []
+    if not extra:
+        return base_result
+    existing = list(base_result.get("replies") or [])
+    seen_ids = {item.get("reply_id") for item in existing if item.get("reply_id")}
+    merged = list(existing)
+    for item in extra:
+        rid = item.get("reply_id")
+        if rid and rid in seen_ids:
+            continue
+        if rid:
+            seen_ids.add(rid)
+        merged.append(item)
+    returned = merged[:limit]
+    return {
+        **base_result,
+        "reply_status": "replied" if merged else base_result.get("reply_status", "no_replies"),
+        "reply_count": len(merged),
+        "returned_count": len(returned),
+        "truncated": bool(base_result.get("truncated") or orca_result.get("truncated") or len(merged) > limit),
+        "replies": returned,
+    }
+
+
 def replies(
     target: str,
     message_id: str,
@@ -1947,20 +2085,29 @@ def replies(
     codex_home: Path,
     antigravity_home: Path | None = None,
     state_dir: Path | None = None,
+    orca_bin: str | Path | None = None,
 ) -> dict[str, Any]:
+    if orca_transport.is_orca_target(target):
+        try:
+            result = orca_transport.read_replies(target, message_id, limit=limit, orca_bin=orca_bin)
+        except orca_transport.OrcaError as exc:
+            _raise_orca_error(exc)
+        return {**result, "trust_boundary": REPLY_TRUST_BOUNDARY}
     if dsh_transport.is_dsh_target(target):
-        return dsh_replies(target, message_id, limit, state_dir or coordination.default_root())
-    if antigravity_transport.is_antigravity_target(target):
-        return antigravity_replies(
+        base = dsh_replies(target, message_id, limit, state_dir or coordination.default_root())
+    elif antigravity_transport.is_antigravity_target(target):
+        base = antigravity_replies(
             target,
             message_id,
             limit,
             antigravity_home or default_antigravity_home(),
             state_dir=state_dir,
         )
-    if target.startswith("codex:"):
-        return codex_replies(target, message_id, limit, codex_home)
-    return claude_replies(target, message_id, limit, claude_home)
+    elif target.startswith("codex:"):
+        base = codex_replies(target, message_id, limit, codex_home)
+    else:
+        base = claude_replies(target, message_id, limit, claude_home)
+    return _merge_orca_replies(base, target, message_id, limit, state_dir, orca_bin)
 
 
 def wait_for_verification(
@@ -1971,6 +2118,7 @@ def wait_for_verification(
     codex_home: Path,
     antigravity_home: Path | None = None,
     state_dir: Path | None = None,
+    orca_bin: str | Path | None = None,
 ) -> dict[str, Any] | None:
     deadline = time.monotonic() + max(wait_seconds, 0)
     while True:
@@ -1981,6 +2129,7 @@ def wait_for_verification(
             codex_home,
             antigravity_home=antigravity_home,
             state_dir=state_dir,
+            orca_bin=orca_bin,
         )
         if result or time.monotonic() >= deadline:
             return result
@@ -2017,6 +2166,16 @@ def send_one(
     antigravity_delivery: str = "auto",
     antigravity_timeout: float = antigravity_transport.DEFAULT_ANTIGRAVITY_TIMEOUT_SECONDS,
     dsh_thread_id: str | None = None,
+    orca_bin: str | Path | None = None,
+    orca_type: str | None = None,
+    orca_priority: str = "normal",
+    orca_subject: str | None = None,
+    orca_chat: str | None = None,
+    orca_on: str | None = None,
+    orca_on_client: str | None = None,
+    orca_run: str | None = None,
+    kind: str = "notice",
+    topic: str | None = None,
 ) -> dict[str, Any]:
     message_id = message_id or str(uuid.uuid4())
     effective_agy_home = antigravity_home or default_antigravity_home()
@@ -2024,7 +2183,25 @@ def send_one(
     for address in (sender, reply_to):
         if dsh_transport.is_dsh_target(address):
             dsh_address(address, effective_state_dir)
-    if dsh_transport.is_dsh_target(target):
+    if orca_transport.is_orca_target(target):
+        receipt = send_orca(
+            target,
+            body,
+            sender,
+            message_id,
+            kind=kind,
+            topic=topic,
+            orca_bin=orca_bin,
+            orca_type=orca_type,
+            orca_priority=orca_priority,
+            orca_subject=orca_subject,
+            orca_chat=orca_chat,
+            orca_on=orca_on,
+            orca_on_client=orca_on_client,
+            orca_run=orca_run,
+        )
+        target = receipt["target"]
+    elif dsh_transport.is_dsh_target(target):
         receipt = send_dsh(target, body, sender, reply_to, message_id, effective_state_dir, dsh_thread_id)
     elif antigravity_transport.is_antigravity_target(target):
         receipt = send_antigravity(
@@ -2047,7 +2224,7 @@ def send_one(
         receipt = send_claude(target, body, sender, reply_to, message_id, claude_home)
         target = receipt["target"]
     if wait_seconds <= 0:
-        if receipt["provider"] != "dsh":
+        if receipt["provider"] not in ("dsh", "orca"):
             receipt["delivery_status"] = "not_checked"
         return receipt
     verification_target = target
@@ -2060,12 +2237,13 @@ def send_one(
             verification_target = f"claude-session:{receipt['target_id']}"
     evidence = wait_for_verification(
         verification_target,
-        message_id,
+        receipt.get("orca_message_id") or message_id,
         wait_seconds,
         claude_home,
         codex_home,
         antigravity_home=effective_agy_home,
         state_dir=effective_state_dir,
+        orca_bin=orca_bin,
     )
     if evidence:
         receipt.update(evidence)
@@ -2213,6 +2391,28 @@ def cmd_list(args: argparse.Namespace) -> int:
                          "cwd": None, "delivery_hint": "durable_inbox"})
         if dsh_truncated:
             print(f"note: DSH endpoint list truncated at --limit {args.limit}", file=sys.stderr)
+    orca_bin = getattr(args, "orca_bin", None)
+    if provider == "orca" or (
+        provider == "all"
+        and not target_cwd
+        and (orca_bin is None or str(orca_bin).strip().lower() != "none")
+        and os.environ.get("ORCA_CLI_COMMAND", "").strip().lower() != "none"
+    ):
+        try:
+            orca_rows, orca_truncated, orca_warning = orca_transport.list_endpoints(
+                args.limit,
+                orca_bin=orca_bin,
+                strict=(provider == "orca"),
+            )
+        except orca_transport.OrcaError as exc:
+            if provider == "orca":
+                _raise_orca_error(exc)
+            orca_rows, orca_truncated, orca_warning = [], False, str(exc)
+        if orca_warning is not None and provider == "orca":
+            print(f"warning: Orca discovery partial: {orca_warning}", file=sys.stderr)
+        rows.extend(orca_rows)
+        if orca_truncated:
+            print(f"note: Orca endpoint list truncated at --limit {args.limit}", file=sys.stderr)
     if args.json:
         rendered = json.dumps(rows, ensure_ascii=False, sort_keys=True) + "\n"
     else:
@@ -2233,6 +2433,11 @@ def cmd_list(args: argparse.Namespace) -> int:
                 )
             elif row["provider"] == "dsh":
                 lines.append(f"{row['address']} status=inbox_present delivery=durable_inbox")
+            elif row["provider"] == "orca":
+                lines.append(
+                    f"{row['address']:<52} status={str(row['status']):<7} "
+                    f"kind={row.get('kind'):<8} title={row.get('title')!r}"
+                )
             else:
                 lines.append(
                     f"{row['address']:<44} status=saved name={row.get('name')!r} "
@@ -2384,6 +2589,7 @@ def cmd_verify(args: argparse.Namespace) -> int:
         args.codex_home,
         antigravity_home=args.antigravity_home,
         state_dir=args.state_dir,
+        orca_bin=getattr(args, "orca_bin", None),
     )
     if not result:
         result = {
@@ -2425,6 +2631,7 @@ def cmd_replies(args: argparse.Namespace) -> int:
         args.codex_home,
         antigravity_home=args.antigravity_home,
         state_dir=args.state_dir,
+        orca_bin=getattr(args, "orca_bin", None),
     )
     print_replies(result, args.json)
     if result["reply_status"] == "unknown_no_evidence_store":
@@ -2498,6 +2705,9 @@ def _resolve_inbox_identity(
     antigravity_home: Path,
 ) -> tuple[str, str, str, str]:
     """Return (provider, canonical_id, canonical_address, board_actor_key)."""
+    if orca_transport.is_orca_target(target):
+        canonical = orca_address(target)
+        return "orca", canonical.removeprefix("orca:"), canonical, canonical
     if dsh_transport.is_dsh_target(target):
         canonical = dsh_address(target)
         return "dsh", canonical.removeprefix("dsh:"), canonical, canonical
@@ -2730,12 +2940,37 @@ def collect_inbox(
     *,
     include_all: bool = False,
     ack: bool = False,
+    orca_bin: str | Path | None = None,
 ) -> dict[str, Any]:
     """Read a local transport inbox, advancing its cursor only for explicit --ack."""
     provider, session_id, canonical, board_actor = _resolve_inbox_identity(
         target, claude_home, codex_home, antigravity_home
     )
     coord_map = _load_coord_inbound_map(state_dir, board_actor, include_closed=include_all)
+    if provider == "orca":
+        if ack:
+            raise PeerError(
+                "Orca inbox read state is managed by Orca; use `orca orchestration check --ack` instead of `peer.py inbox --ack`",
+                EXIT_USAGE,
+                outcome="not_sent",
+            )
+        try:
+            snapshot = orca_transport.read_inbox(
+                canonical,
+                include_drained=include_all,
+                orca_bin=orca_bin,
+            )
+        except orca_transport.OrcaError as exc:
+            _raise_orca_error(exc)
+        items = [_enrich_inbox_item(item, coord_map) for item in snapshot["items"]]
+        return {
+            **snapshot,
+            "provider": "orca",
+            "target": canonical,
+            "status": "ok",
+            "items": items,
+            "trust_boundary": INBOUND_TRUST_BOUNDARY,
+        }
     if provider == "dsh":
         snapshot = read_dsh_inbox(state_dir, canonical, include_drained=include_all, ack=ack)
         items = [_enrich_inbox_item(item, coord_map) for item in snapshot["items"]]
@@ -2881,6 +3116,7 @@ def cmd_inbox(args: argparse.Namespace) -> int:
         args.state_dir,
         include_all=args.all,
         ack=args.ack,
+        orca_bin=getattr(args, "orca_bin", None),
     )
     if args.json:
         print(json.dumps(result, ensure_ascii=False, sort_keys=True))
@@ -3310,12 +3546,31 @@ def common_message_arguments(parser: argparse.ArgumentParser) -> None:
                         help="explicit relative lifetime instead of expires-at")
     parser.add_argument("--event", help="explicit new evidence/revision, not a retry counter")
     parser.add_argument("--in-reply-to", help="original coordination message id for reply")
+    parser.add_argument(
+        "--orca-type",
+        choices=orca_transport.ORCA_MESSAGE_TYPES,
+        default=None,
+        help="Orca orchestration message type override (bot targets: status|question|handoff; default derived from --kind)",
+    )
+    parser.add_argument(
+        "--orca-priority",
+        choices=orca_transport.ORCA_PRIORITIES,
+        default="normal",
+        help="Orca orchestration priority: normal (default), high, or urgent",
+    )
+    parser.add_argument("--orca-subject", help="explicit subject for Orca orchestration send")
+    parser.add_argument("--orca-chat", help="explicit Orca bot chat id (or embed as orca:bot:<Name>/<chat-id>)")
+    parser.add_argument("--orca-on", help="paired remote Orca server name for --on")
+    parser.add_argument("--orca-on-client", help="paired remote Orca computer name for --on-client")
+    parser.add_argument("--orca-run", help="explicit Orca orchestration run id")
 
 
 def canonical_address(value: str, args) -> str:
     """Resolve the original typed/legacy input, then serialize a Board equality key."""
     if value == "local-script":
         return value
+    if orca_transport.is_orca_target(value):
+        return orca_address(value)
     if dsh_transport.is_dsh_target(value):
         return dsh_address(value, args.state_dir)
     if antigravity_transport.is_antigravity_target(value):
@@ -3450,6 +3705,16 @@ def managed_send(args, target, body, sender, reply_to):
                     antigravity_transport.DEFAULT_ANTIGRAVITY_TIMEOUT_SECONDS,
                 ),
                 **({"dsh_thread_id": prepared.get("thread_id")} if dsh_transport.is_dsh_target(target) else {}),
+                orca_bin=getattr(args, "orca_bin", None),
+                orca_type=getattr(args, "orca_type", None),
+                orca_priority=getattr(args, "orca_priority", "normal"),
+                orca_subject=getattr(args, "orca_subject", None),
+                orca_chat=getattr(args, "orca_chat", None),
+                orca_on=getattr(args, "orca_on", None),
+                orca_on_client=getattr(args, "orca_on_client", None),
+                orca_run=getattr(args, "orca_run", None),
+                kind=getattr(args, "kind", "notice"),
+                topic=getattr(args, "topic", None),
             )
         except PeerError as exc:
             # Resolution failures are known pre-send failures. Transport errors
@@ -3730,6 +3995,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--state-dir", type=Path, default=coordination.default_root(),
                         help="shared local coordination state, auto-initialized on use")
+    parser.add_argument(
+        "--orca-bin",
+        default=None,
+        help="Orca CLI executable override (default: $ORCA_CLI_COMMAND, PATH, or Orca.app; pass 'none' to disable)",
+    )
     subparsers = parser.add_subparsers(dest="command", required=True)
 
     coord_parser = subparsers.add_parser("coord", help="maintain local ownership and message lifecycle")
@@ -3816,7 +4086,7 @@ def build_parser() -> argparse.ArgumentParser:
     list_parser = subparsers.add_parser("list", help="list local peer targets")
     list_parser.add_argument(
         "--provider",
-        choices=("all", "claude", "codex", "antigravity", "agy", "dsh"),
+        choices=("all", "claude", "codex", "antigravity", "agy", "dsh", "orca"),
         default="all",
     )
     list_parser.add_argument(
@@ -3978,12 +4248,12 @@ def build_parser() -> argparse.ArgumentParser:
     inbound_parser.set_defaults(handler=cmd_inspect_inbound)
 
     inbox_parser = subparsers.add_parser(
-        "inbox", help="read (or explicitly --ack) unread peer messages across Claude, Codex, Antigravity, or DSH"
+        "inbox", help="read (or explicitly --ack) unread peer messages across Claude, Codex, Antigravity, DSH, or Orca"
     )
     inbox_parser.add_argument(
         "target",
         nargs="?",
-        help="target address (claude-session:/codex:/antigravity:/agy:/dsh:); defaults to current host",
+        help="target address (claude-session:/codex:/antigravity:/agy:/dsh:/orca:); defaults to current host",
     )
     inbox_parser.add_argument("--all", action="store_true", help="include already-drained messages")
     inbox_parser.add_argument("--ack", action="store_true", help="atomically mark unread messages as drained")

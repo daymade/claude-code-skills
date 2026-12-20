@@ -158,6 +158,7 @@ class CliErrorReceiptTests(unittest.TestCase):
                 "--claude-home", str(self.root / "claude"),
                 "--codex-home", str(self.root / "codex"),
                 "--antigravity-home", str(self.root / "antigravity"),
+                "--orca-bin", "none",
                 "list", "--json",
             ])
         self.assertEqual((code, errors), (0, ""))

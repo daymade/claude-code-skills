@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **agent-message** (`agent-message` v2.1.7 → v2.2.0). Add first-class Orca CLI orchestration transport (`scripts/orca_transport.py`) integrated into `scripts/peer.py`:
+  - Supports `orca:bot:<Name>[/<chat-id>]`, `orca:session:<id>`, `orca:dispatch:<id>`, `orca:run:<id>`, and `orca:term:<handle>` addresses with strict token validation and injection-safe `--body-file -` UTF-8 stdin delivery (`orca orchestration send`), plus `--orca-type`, `--orca-priority`, `--orca-subject`, `--orca-chat`, `--orca-on`, `--orca-on-client`, and `--orca-run` options.
+  - Integrates Orca bots and active non-closed chats into `peer.py list --provider orca|all` (strict error on `--provider orca`, graceful skip on `--provider all` when Orca is unavailable, and Linux `orca-ide`-only resolution avoiding GNOME screen reader `/usr/bin/orca`).
+  - Adds receiver-side delivery/read verification (`verified_read` / `verified_delivered` / `verified_queued`), inbox reading (with fail-closed `--ack`), `--terminal` single-handle mailbox scoping, and automatic correlated reply lookup for both Orca and non-Orca senders via `orca orchestration inbox --full --json`.
+  - Adds 7 isolated unit test methods (`tests/test_orca_transport.py`, 356/356 total tests passing) and documents the Orca transport contract in `SKILL.md` and `references/protocol-and-discovery.md` (§3.7).
+
 - **tunnel-doctor** (`tunnel-doctor` v1.18.33 → v1.18.34). Verify outbound routing before treating a literal-IP probe as a DNS control, and scope pre-TLS failures using physical-interface and independent-exit evidence.
 
 - **terraform-skill** (`terraform-skill` v1.5.18 → v1.6.0). Add an existing-resource adoption runbook (`references/adopt-existing-resources.md`), hash certificate DER as raw bytes, and gate the extra no-drift plan on actual apply success.

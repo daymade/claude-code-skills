@@ -36,7 +36,8 @@ class DshEndpointTests(unittest.TestCase):
         self.state = self.root / "state"
         self.inboxes = self.state / "dsh-inbox"
         self.common = ["--state-dir", str(self.state), "--claude-home", str(self.root / "claude"),
-                       "--codex-home", str(self.root / "codex"), "--antigravity-home", str(self.root / "agy")]
+                       "--codex-home", str(self.root / "codex"), "--antigravity-home", str(self.root / "agy"),
+                       "--orca-bin", "none"]
 
     def command(self, *args, env=None, code=0, diagnostic=None):
         out, errors = io.StringIO(), io.StringIO()
