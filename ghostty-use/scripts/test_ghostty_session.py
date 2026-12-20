@@ -2520,6 +2520,85 @@ print("fifo rejected cleanly")
         self.assertEqual(completed.returncode, 0, completed.stderr)
         self.assertEqual(completed.stdout.strip(), "fifo rejected cleanly")
 
+    def test_head_cwd_keeps_verified_identity_when_later_line_overflows_head_bytes(self):
+        path = Path(self.temp.name) / f"{S_HEALTHY}.jsonl"
+        big_img = "A" * (gs.MAX_IDENTITY_HEAD_BYTES + 4096)
+        rows = [
+            {"type": "last-prompt", "sessionId": S_HEALTHY},
+            {"type": "attachment", "sessionId": S_HEALTHY, "cwd": "/tmp/demo"},
+            {"type": "user", "sessionId": S_HEALTHY, "cwd": "/tmp/demo", "image": big_img},
+        ]
+        path.write_text("\n".join(json.dumps(r) for r in rows) + "\n")
+        self.assertEqual(gs._head_cwd(str(path), expected_sid=S_HEALTHY), "/tmp/demo")
+
+        # Conflicting sessionId before the oversized line still fails closed
+        bad_conflict = Path(self.temp.name) / f"{S_PROSE}.jsonl"
+        bad_conflict.write_text("\n".join(json.dumps(r) for r in [
+            {"type": "attachment", "sessionId": S_PROSE, "cwd": "/tmp/demo"},
+            {"type": "user", "sessionId": S_HEALTHY, "cwd": "/tmp/demo"},
+            {"type": "user", "sessionId": S_PROSE, "image": big_img},
+        ]) + "\n")
+        self.assertIsNone(gs._head_cwd(str(bad_conflict), expected_sid=S_PROSE))
+
+        # Missing sessionId before oversized line still fails closed when expected_sid is required
+        bad_unverified = Path(self.temp.name) / f"{S_CODEX}.jsonl"
+        bad_unverified.write_text("\n".join(json.dumps(r) for r in [
+            {"type": "meta", "cwd": "/tmp/demo"},
+            {"type": "user", "sessionId": S_CODEX, "image": big_img},
+        ]) + "\n")
+        self.assertIsNone(gs._head_cwd(str(bad_unverified), expected_sid=S_CODEX))
+
+    def test_assign_agy_sessions_falls_back_to_default_cli_store_when_env_is_isolated(self):
+        fake_home = Path(self.temp.name) / "fake-home"
+        default_store = fake_home / ".gemini" / "antigravity-cli"
+        default_store.mkdir(parents=True)
+        dconn = sqlite3.connect(str(default_store / "conversation_summaries.db"))
+        dconn.execute(
+            "CREATE TABLE conversation_summaries "
+            "(conversation_id TEXT, nesting_depth INTEGER, parent_conversation_id TEXT)"
+        )
+        dconn.execute("INSERT INTO conversation_summaries VALUES (?, 0, '')", (S_HEALTHY,))
+        dconn.commit()
+        dconn.close()
+        tpath = default_store / "brain" / S_HEALTHY / ".system_generated" / "logs" / "transcript.jsonl"
+        tpath.parent.mkdir(parents=True)
+        ts = iso(1)
+        tpath.write_text(json.dumps({"step_index": 0, "created_at": ts}) + "\n")
+
+        isolated_store = Path(self.temp.name) / "isolated-host-store"
+        isolated_store.mkdir(parents=True)
+        iconn = sqlite3.connect(str(isolated_store / "conversation_summaries.db"))
+        iconn.execute(
+            "CREATE TABLE conversation_summaries "
+            "(conversation_id TEXT, nesting_depth INTEGER, parent_conversation_id TEXT)"
+        )
+        iconn.commit()
+        iconn.close()
+
+        lsof_out = f"p401\nn{default_store / 'presence' / (S_HEALTHY + '.lock')}\n"
+        with mock.patch.object(gs, "AGY_APP_DATA_DIR_OVERRIDE", None), \
+             mock.patch.object(gs, "HOME", str(fake_home)), \
+             mock.patch.dict(os.environ, {"ANTIGRAVITY_APP_DATA_DIR": str(isolated_store)}), \
+             mock.patch("ghostty_watch.run_bounded", return_value=lsof_out):
+            assigned = gs._assign_agy_sessions([{"pid": 401, "tty": "ttys001", "tool": "agy"}], seen={})
+            liveness = gs.agy_liveness(S_HEALTHY)
+        self.assertEqual((assigned[0]["sid"], assigned[0]["anchor"]), (S_HEALTHY, "lsof-presence"))
+        self.assertEqual(assigned[0]["transcript"], str(tpath))
+        self.assertEqual(liveness, (ts, "ok"))
+
+        # Mixed handles across both isolated and default stores for one PID fail closed
+        mixed_out = (
+            f"p401\nn{isolated_store / 'presence' / (S_PROSE + '.lock')}\n"
+            f"n{default_store / 'presence' / (S_HEALTHY + '.lock')}\n"
+        )
+        with mock.patch.object(gs, "AGY_APP_DATA_DIR_OVERRIDE", None), \
+             mock.patch.object(gs, "HOME", str(fake_home)), \
+             mock.patch.dict(os.environ, {"ANTIGRAVITY_APP_DATA_DIR": str(isolated_store)}), \
+             mock.patch("ghostty_watch.run_bounded", return_value=mixed_out):
+            mixed = gs._assign_agy_sessions([{"pid": 401, "tty": "ttys001", "tool": "agy"}], seen={})
+        self.assertNotIn("sid", mixed[0])
+        self.assertIn("multiple Antigravity stores", mixed[0]["reason"])
+
 
 if __name__ == "__main__":
     unittest.main()
