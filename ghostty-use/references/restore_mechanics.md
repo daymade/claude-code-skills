@@ -472,6 +472,50 @@ observed, not that the user must restore it. Exit 0 covers only the selected AI
 set; report captured ordinary terminals and unresolved TUIs separately. Their
 recorded cwd and raw process evidence are not automatically replayed.
 
+## Rotate an Antigravity (`agy`) tab after an account or quota switch
+
+A running `agy` TUI pins both the Google account credentials and the `agy` binary
+version that were active when that process launched. Signing into a different
+Google account with fresh quota does **not** migrate already-open `agy` tabs:
+those tabs keep failing with `Individual quota reached` or `0% remaining` until
+restarted in a fresh process.
+
+Never exit or close an active AI tab without authorization, and verify the tab is
+idle (not mid-turn and not waiting on user confirmation of an outbound draft)
+before rotating it.
+
+1. **Freeze live binding before exiting the old process.**
+   Run `ghostty_watch.py probe` joined with `ghostty_windows.capture_window_structure()`
+   to record the exact `sid`, `cwd`, `window_id`, `terminal_id`, `tty`, surface
+   `pid`, and displayed tab title / `name override` (no manual copy needed).
+   Exit the old `agy` process cleanly by sending bound `Ctrl+C` twice via Ghostty
+   native AppleScript (`send key "c" modifiers "control" to t`, checked against
+   `terminal_id + tty + pid`) so the old process releases its
+   `presence/<sid>.lock` flock without closing the tab. Verify with `ps -t <tty>`
+   that only the shell remains.
+2. **Open a new tab in the same window and restore its title.**
+   Create a new native Ghostty tab via `ghostty_windows.open_restore_tab` (carrying
+   the recorded `cwd`, `window_id`, and original tab title / `name override`).
+3. **Resume the same conversation under the new account.**
+   Launch `agy --dangerously-skip-permissions --conversation=<sid>` (or the user's
+   configured `agy` resume alias) in the new tab so the fresh process picks up the
+   currently signed-in Google account and current `agy` binary. Verify via
+   `ps -t <new-tty>` and `ghostty_watch.py probe` that the new process owns `<sid>`.
+4. **Rewind past the quota error and re-submit (`Escape × 2 → Up → Return → Return`).**
+   When the conversation tail stopped on `Individual quota reached` / `0% remaining`,
+   press `Escape` twice to open `Rewind Conversation (chat only)`.
+   - The picker opens with the cursor on `> (current)` at the bottom. Press `Up`
+     once to highlight the failed user prompt immediately above `(current)`, press
+     `Return` to rewind chat history and pre-fill that prompt into the composer,
+     confirm the pre-filled composer text, and press `Return` once more to submit
+     it under the new account.
+   - Do **not** send raw ANSI `ESC[A` (`\x1b[A`) to move up inside the picker: its
+     leading `ESC` byte cancels the rewind dialog. Use real UI key events (such as
+     Kimi computer use `pressKey({ keys: 'escape' / 'up' / 'return', activate: false })`).
+   - Verify actual recovery via independent transcript/database readback (new
+     steps in `transcript.jsonl` or updated state in `conversation_summaries.db`),
+     never from keystroke return codes alone.
+
 ## Snapshot schema (output contract)
 
 Use the [manual/reconstruction writer](../scripts/ghostty_session.py)
