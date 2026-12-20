@@ -8,8 +8,9 @@ Companion to SKILL.md. Load the section you need at action time.
 2. [Crop contract details](#crop-contract-details)
 3. [Alignment: ECC affine registration](#alignment-ecc-affine-registration)
 4. [Region color matching: three generations](#region-color-matching-three-generations)
-5. [Text projection helpers](#text-projection-helpers)
-6. [Verification recipes](#verification-recipes)
+5. [Smear cleaning: generation 4](#smear-cleaning-generation-4)
+6. [Text projection helpers](#text-projection-helpers)
+7. [Verification recipes](#verification-recipes)
 
 ---
 
@@ -157,6 +158,71 @@ Dilate radius: 11×11 kernel (5px) for gen 3 — wider than gen 2's 3px because
 the continuity property makes extra radius harmless, and it guarantees the
 anti-aliased glyph edges (which extend past the Otsu core) are covered.
 
+## Smear cleaning: generation 4
+
+When gen 3 removed the halo ring but the glyphs still carry smear clumps,
+vertical streaks or a mottled fog (the model's output artifact, not a color
+calibration problem), run `scripts/region_clean.py` on the gen-3 toned output.
+Validated 2026-12-19 on the passport "05 SEP 14" case (output 09): smear-band
+highpass energy 5.33 → 4.22, core anchor preserved at the lift target,
+zero changed pixels beyond dist 42.
+
+### Model
+
+```
+toned = gen-3 output (region_edit.py)
+B     = paper field: per-channel robust quadratic fit over clean pixels
+        (dist > 20 from the Otsu ink core AND gray > 175), 3 rounds of 3σ
+        rejection; evaluated over the whole canvas
+dist  = distanceTransform(1 - ink, L2)
+S     = toned*(1-f) + bilateral(toned)*f,   f = smoothstep((dist-1.5)/2)
+        (bilateral d=17, σcolor=35, σspace=8: flat smears average out,
+         glyph-edge gradients survive)
+a     = ink retention: core 1 → smear band s (default 0.45) via
+        smoothstep(down: dist 2-16, up: dist 24-40), then GaussianBlur σ2
+out   = B - (B - S)*a, then final band: smoothstep blend back to base over
+        dist 36-42; dist > 42 is the base image, byte-exact (hard assert)
+```
+
+The final band (dist 36-42) is what makes the far lock hold: the retention
+mask `a` already returns to 1 by dist 40, and the band guarantees a smooth
+handoff to the exact base pixels instead of a second edge at the lock radius.
+
+### Failure history (each variant is diagnosable)
+
+| Variant | Failure | Lesson |
+|---|---|---|
+| Paper field by morphological closing (51×51) + Gaussian (σ8) instead of the robust quadratic fit | Gray improved but highpass energy **rose** — the closing boundary became new contour texture around the glyphs | Gray metrics lie; measure highpass energy alongside |
+| Hard distance window (retention on/off by dist band, no feathering) | Visible band edge | Transitions must be smoothstep, not step |
+| Full-strength cleaning (retention 0 outside the core) | The natural glyph-edge falloff disappears → white outline | Retention s > 0 is what keeps a glyph edge looking like an edge |
+
+### Honest limit (recorded, not a defect)
+
+The halo fog and the glyph edge are one continuous field in the source image.
+Pushing cleaning to zero necessarily changes the natural glyph-edge shape;
+the accepted residue is a uniform faint fog. If the user rejects the residue,
+the question is retention strength (`--retain`), not more cleaning passes.
+
+### Acceptance views (the trio)
+
+The user asked twice for "diff 或者 overlay 图" — generate all three when
+accepting a gen-4 (or any region-edit) output; `scripts/check_views.py` writes
+them in one call:
+
+- `--overlay` (R = reference, G = B = output): coincident edges read black;
+  residual misregistration reads as colored fringes; background match gray.
+- `--diff` (R = base, G = B = output): cyan = brightened pixels — shows exactly
+  what the edit changed; untouched background stays gray.
+- `--diffheat` (|out − base| × gain, Turbo): where the change lives and how
+  hard; dark = zero change.
+
+Companion diagnosis: `scripts/region_diag.py --band-stats` prints the
+two-layer ring-band statistics (near-ring 2-4px, outer-halo 4-11px around the
+Otsu core — measured spans; the labels name the 3×3-kernel dilate-difference
+convention, not an exact ring width) with brighter/darker-than-background
+percentages; `--highpass` renders the 2× emboss view. Use band-stats to locate
+the residue, highpass to judge whether the texture is right.
+
 ## Text projection helpers
 
 `scripts/text_region.py` exposes the mask/projection/bbox chain standalone:
@@ -178,6 +244,12 @@ gen-2 diagnosis.
 (must be 0), quiet changed (must be 0); plus core-anchor after vs target.
 Changed-highlight diagnostic (base tinted red where changed) exposes rings,
 strays and missed edges.
+
+**Smear cleaning (gen 4)**: far-lock changed (must be 0 beyond dist 42),
+core-anchor after vs lift target, and the smear-band highpass energy pair
+(base → out; a gray win with a highpass loss is a reject). Then the
+acceptance trio (`check_views.py`) plus band-stats/highpass from
+`region_diag.py`.
 
 **Alignment**: NCC ≥ 0.99 on group bbox ±5px; red/cyan overlay; corner assert.
 

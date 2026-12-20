@@ -220,6 +220,90 @@ def test_paste_back(tmp, src_path):
     check("paste out-of-bounds rejected", rc3 != 0 and "out of bounds" in out3)
 
 
+def test_region_clean(tmp, src_path):
+    print("region_clean")
+    base = os.path.join(tmp, "base.png")
+    imwrite(base, imread(src_path))
+    ref = os.path.join(tmp, "ref.png")
+    cleaned = os.path.join(tmp, "cleaned.png")
+    rc, out = run("region_clean.py", "--base", base, "--ref", ref, "--out", cleaned,
+                  "--lift", "15", "--tau", "12", "--retain", "0.45", "--far-lock", "42")
+    far_line = [l for l in out.splitlines() if "beyond dist" in l]
+    check("region_clean exit 0", rc == 0,
+          far_line[0] if far_line else out.strip().splitlines()[-1] if out else "")
+    b, e = imread(base).astype(np.int32), imread(cleaned).astype(np.int32)
+    diff = np.any(b != e, axis=2)
+    check("cleaned differs somewhere", diff.sum() > 0, f"changed={diff.sum()}")
+    # independent falsification: recompute the distance mask from the Otsu ink
+    # core and assert nothing changed beyond the far lock (do not trust the
+    # script's own assert)
+    import cv2 as _cv2
+    gray = imread(base).astype(np.float64).mean(axis=2)
+    blur8 = _cv2.GaussianBlur(np.rint(gray).astype(np.uint8), (5, 5), 0)
+    _, ink = _cv2.threshold(blur8, 0, 255, _cv2.THRESH_BINARY_INV + _cv2.THRESH_OTSU)
+    dist = _cv2.distanceTransform(1 - (ink > 0).astype(np.uint8), _cv2.DIST_L2, 5)
+    far = dist > 42
+    check("far-locked pixels untouched", int((diff & far).sum()) == 0,
+          f"far mask {int(far.sum())} px, changed beyond = {int((diff & far).sum())}")
+    # adversarial: ink region too large -> too few clean pixels -> SystemExit
+    big = np.full((300, 400, 3), 70.0, np.float64)
+    big_path = os.path.join(tmp, "big.png")
+    imwrite(big_path, np.rint(big).astype(np.uint8))
+    rc2, out2 = run("region_clean.py", "--base", big_path, "--ref", big_path,
+                    "--out", os.path.join(tmp, "x.png"))
+    check("too-few-clean-pixels rejected", rc2 != 0 and "too few clean pixels" in out2)
+    # adversarial: tiny image + highpass must clamp (fixture 400x300 with a
+    # default 120,30,420,300 region exceeds the 400-wide image)
+    tiny = np.full((100, 100, 3), 200.0, np.float64)
+    tiny[40:60, 20:80] = [36.0, 58.0, 70.0]
+    tiny_path = os.path.join(tmp, "tiny.png")
+    imwrite(tiny_path, np.rint(tiny).astype(np.uint8))
+    rc3, out3 = run("region_clean.py", "--base", tiny_path, "--ref", tiny_path,
+                    "--out", os.path.join(tmp, "tiny-clean.png"),
+                    "--highpass", os.path.join(tmp, "tiny-hp.png"))
+    check("tiny-image highpass clamps, exit 0", rc3 == 0,
+          out3.strip().splitlines()[-1] if out3 else "")
+
+
+def test_region_diag(tmp, src_path):
+    print("region_diag")
+    rc, out = run("region_diag.py", "--image", src_path, "--band-stats")
+    check("region_diag band-stats exit 0", rc == 0,
+          out.strip().splitlines()[-1] if out else "")
+    check("near-ring stats printed", "near-ring" in out)
+    check("outer-halo stats printed", "outer-halo" in out)
+    hp = os.path.join(tmp, "hp.png")
+    rc2, out2 = run("region_diag.py", "--image", src_path, "--highpass", hp)
+    check("region_diag highpass exit 0", rc2 == 0 and os.path.exists(hp))
+    # adversarial: --region beyond the image bounds must clamp to the image,
+    # not crash on an empty slice (clamped region prints the actual bounds)
+    rc3, out3 = run("region_diag.py", "--image", src_path, "--highpass",
+                    os.path.join(tmp, "hp2.png"), "--region", "500,500,900,900")
+    check("region_diag OOB region clamps", rc3 == 0 and "399,299" in out3,
+          out3.strip().splitlines()[-1] if out3 else "")
+
+
+def test_check_views(tmp, src_path):
+    print("check_views")
+    base = os.path.join(tmp, "base.png")
+    imwrite(base, imread(src_path))
+    # a "patched" variant: darken the ink block a bit
+    p = imread(base).astype(np.float64)
+    p[120:180, 60:340] = [50.0, 66.0, 80.0]
+    patched = os.path.join(tmp, "patched.png")
+    imwrite(patched, np.rint(p).astype(np.uint8))
+    ov = os.path.join(tmp, "ov.png")
+    df = os.path.join(tmp, "df.png")
+    hm = os.path.join(tmp, "hm.png")
+    rc, out = run("check_views.py", "--out", patched, "--base", base, "--ref", base,
+                  "--overlay", ov, "--diff", df, "--diffheat", hm, "--gain", "8")
+    check("check_views exit 0", rc == 0, out.strip().splitlines()[-1] if out else "")
+    check("three views written", os.path.exists(ov) and os.path.exists(df) and os.path.exists(hm))
+    # adversarial: --overlay without --ref must fail
+    rc2, out2 = run("check_views.py", "--out", patched, "--overlay", os.path.join(tmp, "x.png"))
+    check("overlay without ref rejected", rc2 != 0 and "needs --ref" in out2)
+
+
 def main():
     with tempfile.TemporaryDirectory(prefix="ircp-tests-") as tmp:
         src_path, ref_path, _ = make_fixtures(tmp)
@@ -228,6 +312,9 @@ def main():
         test_align(tmp, src_path)
         test_region_edit(tmp, src_path)
         test_paste_back(tmp, src_path)
+        test_region_clean(tmp, src_path)
+        test_region_diag(tmp, src_path)
+        test_check_views(tmp, src_path)
     print(f"\n{len(PASS)} passed, {len(FAIL)} failed")
     if FAIL:
         print("failed:", ", ".join(FAIL))
