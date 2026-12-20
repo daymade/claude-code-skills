@@ -325,7 +325,7 @@ def _head_cwd_from_handle(handle, size, max_lines=40, *, expected_sid=None):
     head_cwd, verified_sid = None, False
     for _ in range(max_lines):
         if not remaining:
-            if limited:
+            if limited and (head_cwd is None or (expected_sid is not None and not verified_sid)):
                 return None
             break
         line = handle.readline(remaining)
@@ -333,7 +333,9 @@ def _head_cwd_from_handle(handle, size, max_lines=40, *, expected_sid=None):
             break
         remaining -= len(line)
         if not remaining and limited and not line.endswith(b"\n"):
-            return None
+            if head_cwd is None or (expected_sid is not None and not verified_sid):
+                return None
+            break
         try:
             rec = json.loads(line.decode("utf-8", errors="replace"))
         except (ValueError, RecursionError):
@@ -467,9 +469,28 @@ def _codex_parent_thread_id(meta):
     return next(iter(parents), None)
 
 
+def _safe_resolve(path):
+    try:
+        return Path(path).resolve(strict=False)
+    except (OSError, RuntimeError):
+        return Path(path)
+
+
 def _agy_app_data_dir():
-    return Path(AGY_APP_DATA_DIR_OVERRIDE or os.environ.get("ANTIGRAVITY_APP_DATA_DIR")
+    env_dir = (os.environ.get("ANTIGRAVITY_APP_DATA_DIR") or "").strip()
+    return Path(AGY_APP_DATA_DIR_OVERRIDE or env_dir
                 or Path(HOME) / ".gemini" / "antigravity-cli").expanduser()
+
+
+def _agy_candidate_stores():
+    """Candidate Antigravity stores: primary plus default CLI store when env-overridden."""
+    primary = _agy_app_data_dir()
+    stores = [primary]
+    if not AGY_APP_DATA_DIR_OVERRIDE:
+        default_dir = (Path(HOME) / ".gemini" / "antigravity-cli").expanduser()
+        if _safe_resolve(default_dir) != _safe_resolve(primary):
+            stores.append(default_dir)
+    return stores
 
 
 def _open_agy_summary_index(app_data_dir):
@@ -503,7 +524,7 @@ def _parse_agy_handles(lsof_text, pids, app_data_dir, *, presence=False):
     directory = "presence" if presence else "brain"
     prefixes = {
         str(Path(app_data_dir) / directory) + os.sep,
-        str(Path(app_data_dir).resolve(strict=False) / directory) + os.sep,
+        str(_safe_resolve(app_data_dir) / directory) + os.sep,
     }
     handles = {pid: set() for pid in pids}
     current = None
@@ -531,11 +552,9 @@ def _assign_agy_sessions(procs, seen, *, deadline=None, counters=None):
     """Anchor UUID-less Antigravity TUIs using process-owned, indexed top-level handles."""
     from ghostty_watch import run_bounded
 
-    app_data_dir = _agy_app_data_dir()
-    indexed = _agy_index_sets(app_data_dir)
-    if indexed is None:
+    store_indexes = [(store, _agy_index_sets(store)) for store in _agy_candidate_stores()]
+    if not any(indexed is not None for _, indexed in store_indexes):
         return [dict(proc, reason="Antigravity summary index unavailable") for proc in procs]
-    top_level, known_subagents = indexed
     pids = sorted({proc["pid"] for proc in procs})
     effective_deadline = deadline if deadline is not None else time.monotonic() + 10
     if effective_deadline - time.monotonic() <= 0:
@@ -555,32 +574,73 @@ def _assign_agy_sessions(procs, seen, *, deadline=None, counters=None):
             raise RecoveryError("observation deadline expired during Antigravity handle lookup: " + str(error)) from error
         return [dict(proc, reason="Antigravity open-handle inspection unavailable") for proc in procs]
 
-    handles = _parse_agy_handles(output, pids, app_data_dir)
-    presence = _parse_agy_handles(output, pids, app_data_dir, presence=True)
+    parsed_stores = [
+        (store, indexed,
+         _parse_agy_handles(output, pids, store),
+         _parse_agy_handles(output, pids, store, presence=True))
+        for store, indexed in store_indexes
+    ]
     claims = defaultdict(list)
     per_pid_parents = {}
     per_pid_unindexed = {}
     per_pid_presence = {}
+    per_pid_store = {}
+    per_pid_multi_store = set()
+    per_pid_unloaded_store = set()
     for proc in procs:
-        open_uuids = handles.get(proc["pid"], set())
-        presence_ids = presence.get(proc["pid"], set())
+        pid = proc["pid"]
+        matched = [
+            (store, indexed, handles.get(pid, set()), presence.get(pid, set()))
+            for store, indexed, handles, presence in parsed_stores
+            if handles.get(pid) or presence.get(pid)
+        ]
+        if len(matched) > 1:
+            per_pid_multi_store.add(pid)
+            per_pid_unindexed[pid] = []
+            per_pid_parents[pid] = []
+            per_pid_presence[pid] = False
+            for _, indexed, open_uuids, presence_ids in matched:
+                if indexed is not None:
+                    top_level = indexed[0]
+                    for sid in (open_uuids | presence_ids) & top_level:
+                        claims[sid].append(pid)
+            continue
+        if not matched:
+            per_pid_unindexed[pid] = []
+            per_pid_parents[pid] = []
+            per_pid_presence[pid] = False
+            continue
+        store, indexed, open_uuids, presence_ids = matched[0]
+        if indexed is None:
+            per_pid_unloaded_store.add(pid)
+            per_pid_unindexed[pid] = []
+            per_pid_parents[pid] = []
+            per_pid_presence[pid] = False
+            continue
+        top_level, known_subagents = indexed
         unindexed = sorted((open_uuids | presence_ids) - top_level - known_subagents)
         brain_parents = open_uuids & top_level
         presence_parents = presence_ids & top_level
         preferred = (len(presence_parents) == 1
                      and (not brain_parents or presence_parents <= brain_parents))
         parents = sorted(presence_parents if preferred else brain_parents | presence_parents)
-        per_pid_unindexed[proc["pid"]] = unindexed
-        per_pid_parents[proc["pid"]] = parents
-        per_pid_presence[proc["pid"]] = preferred
+        per_pid_unindexed[pid] = unindexed
+        per_pid_parents[pid] = parents
+        per_pid_presence[pid] = preferred
+        per_pid_store[pid] = store
         for sid in parents:
-            claims[sid].append(proc["pid"])
+            claims[sid].append(pid)
 
     out = []
     for proc in procs:
-        unindexed = per_pid_unindexed[proc["pid"]]
-        parents = per_pid_parents[proc["pid"]]
-        if unindexed:
+        pid = proc["pid"]
+        unindexed = per_pid_unindexed[pid]
+        parents = per_pid_parents[pid]
+        if pid in per_pid_multi_store:
+            out.append(dict(proc, reason="multiple Antigravity stores in open handles"))
+        elif pid in per_pid_unloaded_store:
+            out.append(dict(proc, reason="Antigravity summary index unavailable"))
+        elif unindexed:
             out.append(dict(proc, reason="unindexed Antigravity conversation in open handles"))
         elif not parents:
             out.append(dict(proc, reason="no top-level Antigravity conversation in open handles"))
@@ -591,9 +651,9 @@ def _assign_agy_sessions(procs, seen, *, deadline=None, counters=None):
             if sid in seen or len(claims[sid]) != 1:
                 out.append(dict(proc, reason="ambiguous Antigravity conversation claim"))
             else:
-                tpath = app_data_dir / "brain" / sid / ".system_generated" / "logs" / "transcript.jsonl"
+                tpath = per_pid_store[pid] / "brain" / sid / ".system_generated" / "logs" / "transcript.jsonl"
                 out.append(dict(
-                    proc, sid=sid, anchor="lsof-presence" if per_pid_presence[proc["pid"]] else "lsof-brain",
+                    proc, sid=sid, anchor="lsof-presence" if per_pid_presence[pid] else "lsof-brain",
                     transcript=str(tpath) if tpath.is_file() else None,
                 ))
     return out
@@ -709,7 +769,16 @@ def _agy_liveness_path(path):
 
 
 def agy_liveness(sid):
-    tpath = _agy_app_data_dir() / "brain" / sid / ".system_generated" / "logs" / "transcript.jsonl"
+    stores = _agy_candidate_stores()
+    for store in stores:
+        tpath = store / "brain" / sid / ".system_generated" / "logs" / "transcript.jsonl"
+        try:
+            exists = tpath.exists()
+        except OSError:
+            continue
+        if exists:
+            return _agy_liveness_path(str(tpath))
+    tpath = stores[0] / "brain" / sid / ".system_generated" / "logs" / "transcript.jsonl"
     return _agy_liveness_path(str(tpath))
 
 

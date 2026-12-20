@@ -2520,6 +2520,143 @@ print("fifo rejected cleanly")
         self.assertEqual(completed.returncode, 0, completed.stderr)
         self.assertEqual(completed.stdout.strip(), "fifo rejected cleanly")
 
+    def test_head_cwd_keeps_verified_identity_when_later_line_overflows_head_bytes(self):
+        path = Path(self.temp.name) / f"{S_HEALTHY}.jsonl"
+        big_img = "A" * (gs.MAX_IDENTITY_HEAD_BYTES + 4096)
+        rows = [
+            {"type": "last-prompt", "sessionId": S_HEALTHY},
+            {"type": "attachment", "sessionId": S_HEALTHY, "cwd": "/tmp/demo"},
+            {"type": "user", "sessionId": S_HEALTHY, "cwd": "/tmp/demo", "image": big_img},
+        ]
+        path.write_text("\n".join(json.dumps(r) for r in rows) + "\n")
+        self.assertEqual(gs._head_cwd(str(path), expected_sid=S_HEALTHY), "/tmp/demo")
+
+        # Conflicting sessionId before the oversized line still fails closed
+        bad_conflict = Path(self.temp.name) / f"{S_PROSE}.jsonl"
+        bad_conflict.write_text("\n".join(json.dumps(r) for r in [
+            {"type": "attachment", "sessionId": S_PROSE, "cwd": "/tmp/demo"},
+            {"type": "user", "sessionId": S_HEALTHY, "cwd": "/tmp/demo"},
+            {"type": "user", "sessionId": S_PROSE, "image": big_img},
+        ]) + "\n")
+        self.assertIsNone(gs._head_cwd(str(bad_conflict), expected_sid=S_PROSE))
+
+        # Missing sessionId before oversized line still fails closed when expected_sid is required
+        bad_unverified = Path(self.temp.name) / f"{S_CODEX}.jsonl"
+        bad_unverified.write_text("\n".join(json.dumps(r) for r in [
+            {"type": "meta", "cwd": "/tmp/demo"},
+            {"type": "user", "sessionId": S_CODEX, "image": big_img},
+        ]) + "\n")
+        self.assertIsNone(gs._head_cwd(str(bad_unverified), expected_sid=S_CODEX))
+
+        # Verified sessionId without any cwd before oversized line still returns None
+        no_cwd = Path(self.temp.name) / f"{S_DEAD}.jsonl"
+        no_cwd.write_text("\n".join(json.dumps(r) for r in [
+            {"type": "last-prompt", "sessionId": S_DEAD},
+            {"type": "user", "sessionId": S_DEAD, "cwd": "/tmp/demo", "image": big_img},
+        ]) + "\n")
+        self.assertIsNone(gs._head_cwd(str(no_cwd), expected_sid=S_DEAD))
+
+    def test_assign_agy_sessions_falls_back_to_default_cli_store_when_env_is_isolated(self):
+        fake_home = Path(self.temp.name) / "fake-home"
+        default_store = fake_home / ".gemini" / "antigravity-cli"
+        default_store.mkdir(parents=True)
+        dconn = sqlite3.connect(str(default_store / "conversation_summaries.db"))
+        dconn.execute(
+            "CREATE TABLE conversation_summaries "
+            "(conversation_id TEXT, nesting_depth INTEGER, parent_conversation_id TEXT)"
+        )
+        dconn.execute("INSERT INTO conversation_summaries VALUES (?, 0, '')", (S_HEALTHY,))
+        dconn.commit()
+        dconn.close()
+        tpath = default_store / "brain" / S_HEALTHY / ".system_generated" / "logs" / "transcript.jsonl"
+        tpath.parent.mkdir(parents=True)
+        ts = iso(1)
+        tpath.write_text(json.dumps({"step_index": 0, "created_at": ts}) + "\n")
+
+        isolated_store = Path(self.temp.name) / "isolated-host-store"
+        isolated_store.mkdir(parents=True)
+        iconn = sqlite3.connect(str(isolated_store / "conversation_summaries.db"))
+        iconn.execute(
+            "CREATE TABLE conversation_summaries "
+            "(conversation_id TEXT, nesting_depth INTEGER, parent_conversation_id TEXT)"
+        )
+        iconn.commit()
+        iconn.close()
+
+        lsof_out = f"p401\nn{default_store / 'presence' / (S_HEALTHY + '.lock')}\n"
+        with mock.patch.object(gs, "AGY_APP_DATA_DIR_OVERRIDE", None), \
+             mock.patch.object(gs, "HOME", str(fake_home)), \
+             mock.patch.dict(os.environ, {"ANTIGRAVITY_APP_DATA_DIR": str(isolated_store)}), \
+             mock.patch("ghostty_watch.run_bounded", return_value=lsof_out):
+            assigned = gs._assign_agy_sessions([{"pid": 401, "tty": "ttys001", "tool": "agy"}], seen={})
+            liveness = gs.agy_liveness(S_HEALTHY)
+        self.assertEqual((assigned[0]["sid"], assigned[0]["anchor"]), (S_HEALTHY, "lsof-presence"))
+        self.assertEqual(assigned[0]["transcript"], str(tpath))
+        self.assertEqual(liveness, (ts, "ok"))
+
+        # Mixed handles across both isolated and default stores for one PID fail closed,
+        # and also block a sibling PID from claiming a shared top-level SID from that overlap.
+        mixed_out = (
+            f"p401\nn{isolated_store / 'presence' / (S_PROSE + '.lock')}\n"
+            f"n{default_store / 'presence' / (S_HEALTHY + '.lock')}\n"
+            f"p402\nn{default_store / 'presence' / (S_HEALTHY + '.lock')}\n"
+        )
+        with mock.patch.object(gs, "AGY_APP_DATA_DIR_OVERRIDE", None), \
+             mock.patch.object(gs, "HOME", str(fake_home)), \
+             mock.patch.dict(os.environ, {"ANTIGRAVITY_APP_DATA_DIR": str(isolated_store)}), \
+             mock.patch("ghostty_watch.run_bounded", return_value=mixed_out):
+            mixed = gs._assign_agy_sessions([
+                {"pid": 401, "tty": "ttys001", "tool": "agy"},
+                {"pid": 402, "tty": "ttys002", "tool": "agy"},
+            ], seen={})
+        self.assertNotIn("sid", mixed[0])
+        self.assertIn("multiple Antigravity stores", mixed[0]["reason"])
+        self.assertNotIn("sid", mixed[1])
+        self.assertIn("ambiguous Antigravity conversation claim", mixed[1]["reason"])
+
+        # PermissionError probing the primary store falls back to default store instead of raising,
+        # and when all stores fail returns (None, "no-file").
+        orig_exists = Path.exists
+
+        def flaky_exists(path_self):
+            if str(path_self).startswith(str(isolated_store)):
+                raise PermissionError("EACCES")
+            return orig_exists(path_self)
+
+        with mock.patch.object(gs, "AGY_APP_DATA_DIR_OVERRIDE", None), \
+             mock.patch.object(gs, "HOME", str(fake_home)), \
+             mock.patch.dict(os.environ, {"ANTIGRAVITY_APP_DATA_DIR": str(isolated_store)}), \
+             mock.patch.object(Path, "exists", autospec=True, side_effect=flaky_exists):
+            self.assertEqual(gs.agy_liveness(S_HEALTHY), (ts, "ok"))
+            self.assertEqual(gs.agy_liveness(S_PROSE), (None, "no-file"))
+
+        # Missing DB in primary isolated store still parses handles from primary so mixed-store
+        # PIDs fail closed (and block sibling claims on shared default-store SIDs), and a PID
+        # touching only the unindexed primary store fails closed with index unavailable.
+        unindexed_primary = Path(self.temp.name) / "unindexed-primary-store"
+        unindexed_primary.mkdir(parents=True)
+        mixed_unindexed_out = (
+            f"p401\nn{unindexed_primary / 'presence' / (S_PROSE + '.lock')}\n"
+            f"n{default_store / 'presence' / (S_HEALTHY + '.lock')}\n"
+            f"p402\nn{default_store / 'presence' / (S_HEALTHY + '.lock')}\n"
+            f"p403\nn{unindexed_primary / 'presence' / (S_CODEX + '.lock')}\n"
+        )
+        with mock.patch.object(gs, "AGY_APP_DATA_DIR_OVERRIDE", None), \
+             mock.patch.object(gs, "HOME", str(fake_home)), \
+             mock.patch.dict(os.environ, {"ANTIGRAVITY_APP_DATA_DIR": str(unindexed_primary)}), \
+             mock.patch("ghostty_watch.run_bounded", return_value=mixed_unindexed_out):
+            mixed_unindexed = gs._assign_agy_sessions([
+                {"pid": 401, "tty": "ttys001", "tool": "agy"},
+                {"pid": 402, "tty": "ttys002", "tool": "agy"},
+                {"pid": 403, "tty": "ttys003", "tool": "agy"},
+            ], seen={})
+        self.assertNotIn("sid", mixed_unindexed[0])
+        self.assertIn("multiple Antigravity stores", mixed_unindexed[0]["reason"])
+        self.assertNotIn("sid", mixed_unindexed[1])
+        self.assertIn("ambiguous Antigravity conversation claim", mixed_unindexed[1]["reason"])
+        self.assertNotIn("sid", mixed_unindexed[2])
+        self.assertIn("summary index unavailable", mixed_unindexed[2]["reason"])
+
 
 if __name__ == "__main__":
     unittest.main()
