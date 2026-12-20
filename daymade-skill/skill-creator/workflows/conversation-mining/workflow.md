@@ -200,14 +200,20 @@ This is the most important gate. Read the synthesized outline and then read ever
 
 > "Does this read like a generic placeholder or a public entity, or like it was lifted from a real project / person / transcript?"
 
-Replace anything in the second category. Pay special attention to:
+Replace anything in the second category. When the source session involved
+personal, identity, legal, medical, or financial records, do **clean-room
+distillation** rather than redact-in-place: keep only the generalizable
+mechanism and invent benign synthetic examples, coordinates, and fixtures from
+scratch. Pay special attention to:
 
 - Project and product codenames
 - Person names (including CJK names)
 - Private instance nicknames (CJK pet names are invisible to scanners)
 - Business-specific entity names and field names
-- Internal folder structures and absolute paths
-- Verbatim spoken lines from a transcript
+- Internal folder structures, private repo/review paths, and absolute paths
+- Verbatim spoken lines or emotional verdicts from a transcript
+- Mosaic clues (operation dates + exact coordinates/sample values + sensitive document types)
+- Audit-receipt echoes in commit messages, changelogs, or PR descriptions
 
 Run the automated scan against the target Skill in verbose mode as a secondary check,
 using [Security Review](../../references/publishing-and-packaging.md#step-6-security-review).

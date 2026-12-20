@@ -64,7 +64,7 @@ write_fixture() {
   printf '%s\n' MB_SITE_ADDRESS MB_COOKIE_TOKEN > "$root/gateway/required-env.keys"
   jq -n --arg value "$value" --arg image "$image" '{
     services: {
-      "claude4dev-gateway": {
+      "demo-app-gateway": {
         image: $image,
         environment: {
           MB_SITE_ADDRESS: "example.invalid",
@@ -112,7 +112,7 @@ fi
 test ! -e "$tmp/required-empty.docker"
 
 write_fixture "$tmp/required-missing" token-value "$image_a"
-jq 'del(.services["claude4dev-gateway"].environment.MB_COOKIE_TOKEN)' \
+jq 'del(.services["demo-app-gateway"].environment.MB_COOKIE_TOKEN)' \
   "$tmp/required-missing/compose.rendered.json" > "$tmp/required-missing/compose.rendered.next.json"
 mv "$tmp/required-missing/compose.rendered.next.json" "$tmp/required-missing/compose.rendered.json"
 if run_documented_validator "$tmp/required-missing" "$image_a" "$tmp/required-missing.docker" 2>/dev/null; then

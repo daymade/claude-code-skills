@@ -61,7 +61,7 @@ Fixing only the direct cause (e.g., moving off CF) would leave factors 1-3. Fact
 
 Labels, tags, and names are metadata assigned by humans; they do not reflect runtime attributes. Verify via API, not by reading the name.
 
-**Example**: A cloud instance tagged `claude4dev-spot` was assumed to be a Spot pricing instance during an incident. The instance was actually PostPaid; the tag was legacy from a pre-migration period. The investigator spent 10 minutes down the wrong path (Spot reclamation theory) before checking `DescribeInstanceAttribute`.
+**Example**: A cloud instance tagged `demo-app-spot` was assumed to be a Spot pricing instance during an incident. The instance was actually PostPaid; the tag was legacy from a pre-migration period. The investigator spent 10 minutes down the wrong path (Spot reclamation theory) before checking `DescribeInstanceAttribute`.
 
 **Counter-move**: In incident response, the first step when a property matters is to query the authoritative API, not to read the name.
 

@@ -2,11 +2,11 @@
 """ECC affine registration: align SRC to REF at a common output size.
 
 Use when the same content exists at two different scales/sessions/resolutions
-and the edited image must match a reference crop geometrically.
+and an edited crop must match a reference crop geometrically.
 
-Recipe (validated on passport date crops, NCC 0.9968):
-  1. text-mask both images (GaussianBlur 5x5 + Otsu inverse)
-  2. split column projection at the two largest gaps -> groups
+Recipe (validated on scanned text crops, NCC >= 0.99):
+  1. text-mask both images (GaussianBlur 5x5 + Otsu)
+  2. split column projection into groups (--groups auto or integer N)
   3. --group N picks the group; its bbox gives the initial similarity estimate
   4. coarse warpAffine from bbox ratios
   5. findTransformECC(MOTION_AFFINE) from unit matrix on the coarse image
@@ -16,8 +16,10 @@ Recipe (validated on passport date crops, NCC 0.9968):
 Run:
   uv run --no-project --with pillow --with numpy --with opencv-python-headless \
     python3 -I align_crop.py --src src.png --ref ref.png --out aligned.png \
-    --width 1580 --height 320 --group 0
+    --width 1600 --height 400 --group 0
 """
+from __future__ import annotations
+
 import argparse
 import os
 import sys
@@ -31,7 +33,7 @@ from _imgio import imwrite_unicode, imread_unicode, ncc  # noqa: E402
 from text_region import bbox_of, groups_from_projection, text_mask  # noqa: E402
 
 
-def main():
+def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--src", required=True, help="image to be aligned")
     ap.add_argument("--ref", required=True, help="reference image (same content)")
@@ -39,11 +41,14 @@ def main():
     ap.add_argument("--width", type=int, required=True, help="output canvas width")
     ap.add_argument("--height", type=int, required=True, help="output canvas height")
     ap.add_argument("--group", type=int, default=0, help="text group index to match")
+    ap.add_argument("--groups", default="auto", help="group split mode: 'auto' or integer N")
+    ap.add_argument("--polarity", choices=["dark", "light"], default="dark")
     ap.add_argument("--ncc-threshold", type=float, default=0.99)
     ap.add_argument("--overlay", help="optional red/cyan overlay check image path")
     ap.add_argument("--no-ecc", action="store_true", help="coarse alignment only")
     args = ap.parse_args()
 
+    max_groups = None if args.groups == "auto" else int(args.groups)
     W, H = args.width, args.height
     src = imread_unicode(args.src)
     ref_small = imread_unicode(args.ref)
@@ -53,15 +58,14 @@ def main():
 
     sg = cv2.cvtColor(src, cv2.COLOR_BGR2GRAY)
     rg = cv2.cvtColor(ref, cv2.COLOR_BGR2GRAY)
-    sm, rm = text_mask(sg), text_mask(rg)
-    sgroups, rgroups = groups_from_projection(sm), groups_from_projection(rm)
+    sm = text_mask(sg, polarity=args.polarity)
+    rm = text_mask(rg, polarity=args.polarity)
+    sgroups = groups_from_projection(sm, max_groups=max_groups)
+    rgroups = groups_from_projection(rm, max_groups=max_groups)
     print(f"src groups: {sgroups}")
     print(f"ref groups: {rgroups}")
-    # emptiness first: it is the actionable diagnosis. A uniform/solid crop or
-    # text too faint for Otsu yields no group on at least one side, and the count
-    # check below would otherwise report it as a bare "N vs M mismatch" — which
-    # reads as a layout disagreement between the images rather than "neither side
-    # found text". Only reached when both sides found groups.
+    # Emptiness first: uniform/solid crop or faint text yields no group on at
+    # least one side; report that directly rather than as a layout count mismatch.
     if not sgroups or not rgroups:
         raise SystemExit(
             "error: no text groups found in both images (uniform/solid crop, or "
@@ -86,14 +90,14 @@ def main():
     sy = (rb["y1"] - rb["y0"]) / (sb["y1"] - sb["y0"])
     tx, ty = rb["x0"] - sx * sb["x0"], rb["y0"] - sy * sb["y0"]
     print(f"initial sx={sx:.6f} sy={sy:.6f} ratio={sx / sy:.4f}")
-    # dst->src sampling matrix (WARP_INVERSE_MAP semantics)
     m0inv = np.array([[1 / sx, 0, -tx / sx], [0, 1 / sy, -ty / sy]], dtype=np.float64)
     coarse = cv2.warpAffine(src, m0inv, (W, H),
                             flags=cv2.INTER_CUBIC | cv2.WARP_INVERSE_MAP,
                             borderMode=cv2.BORDER_REPLICATE)
     cg = cv2.cvtColor(coarse, cv2.COLOR_BGR2GRAY)
     pad = 5
-    sl = (slice(rb["y0"] - pad, rb["y1"] + pad), slice(rb["x0"] - pad, rb["x1"] + pad))
+    sl = (slice(max(0, rb["y0"] - pad), min(H, rb["y1"] + pad)),
+          slice(max(0, rb["x0"] - pad), min(W, rb["x1"] + pad)))
     print(f"coarse group NCC = {ncc(rg[sl], cg[sl]):.6f}")
 
     minv = m0inv
@@ -117,7 +121,6 @@ def main():
     final_ncc = ncc(rg[sl], og[sl])
     print(f"final group NCC = {final_ncc:.6f} (threshold {args.ncc_threshold})")
 
-    # four dst corners must sample inside the source bounds
     corners = np.array([[0, 0, 1], [W - 1, 0, 1], [0, H - 1, 1], [W - 1, H - 1, 1]],
                        dtype=np.float64).T
     mapped = (np.vstack([minv, [0, 0, 1]]) @ corners)[:2].T
@@ -132,9 +135,9 @@ def main():
 
     if args.overlay:
         overlay = np.zeros((H, W, 3), dtype=np.uint8)
-        overlay[..., 2] = rg   # R = reference
-        overlay[..., 1] = og   # G = output
-        overlay[..., 0] = og   # B = output  (coincident -> black)
+        overlay[..., 2] = rg
+        overlay[..., 1] = og
+        overlay[..., 0] = og
         imwrite_unicode(args.overlay, overlay)
         print(f"overlay written: {args.overlay} (R=ref, G/B=out)")
 
