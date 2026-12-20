@@ -810,7 +810,7 @@ def claude_envelope(body: str, sender: str, reply_to: str | None, message_id: st
             reply_to = antigravity_transport.canonical_antigravity_address(reply_to)
         except antigravity_transport.AntigravityError:
             pass
-    if reply_to and reply_to.startswith(("codex:", "antigravity:", "claude-session:", "claude-pid:", "dsh:")):
+    if reply_to and reply_to.startswith(("codex:", "antigravity:", "claude-session:", "claude-pid:", "dsh:", "orca:")):
         hint = f" [reply: peer.py send {reply_to}]"
     reply = f' from="{safe_attr(reply_to)}"' if reply_to else ""
     return (
@@ -1190,6 +1190,7 @@ def send_orca(
     orca_on: str | None = None,
     orca_on_client: str | None = None,
     orca_run: str | None = None,
+    orca_thread_id: str | None = None,
 ) -> dict[str, Any]:
     try:
         return orca_transport.send_message(
@@ -1206,6 +1207,7 @@ def send_orca(
             on_server=orca_on,
             on_client=orca_on_client,
             run_id=orca_run,
+            thread_id=orca_thread_id,
             orca_bin=orca_bin,
         )
     except orca_transport.OrcaError as exc:
@@ -2069,7 +2071,7 @@ def _merge_orca_replies(
     returned = merged[:limit]
     return {
         **base_result,
-        "reply_status": "replied" if merged else base_result.get("reply_status", "no_replies"),
+        "reply_status": "found" if merged else base_result.get("reply_status", "no_replies"),
         "reply_count": len(merged),
         "returned_count": len(returned),
         "truncated": bool(base_result.get("truncated") or orca_result.get("truncated") or len(merged) > limit),
@@ -2088,8 +2090,15 @@ def replies(
     orca_bin: str | Path | None = None,
 ) -> dict[str, Any]:
     if orca_transport.is_orca_target(target):
+        _, alt_ids = _orca_reply_correlation(message_id, state_dir)
         try:
-            result = orca_transport.read_replies(target, message_id, limit=limit, orca_bin=orca_bin)
+            result = orca_transport.read_replies(
+                target,
+                message_id,
+                alternate_ids=alt_ids,
+                limit=limit,
+                orca_bin=orca_bin,
+            )
         except orca_transport.OrcaError as exc:
             _raise_orca_error(exc)
         return {**result, "trust_boundary": REPLY_TRUST_BOUNDARY}
@@ -2174,6 +2183,7 @@ def send_one(
     orca_on: str | None = None,
     orca_on_client: str | None = None,
     orca_run: str | None = None,
+    orca_thread_id: str | None = None,
     kind: str = "notice",
     topic: str | None = None,
 ) -> dict[str, Any]:
@@ -2199,6 +2209,7 @@ def send_one(
             orca_on=orca_on,
             orca_on_client=orca_on_client,
             orca_run=orca_run,
+            orca_thread_id=orca_thread_id,
         )
         target = receipt["target"]
     elif dsh_transport.is_dsh_target(target):
@@ -2235,18 +2246,24 @@ def send_one(
             pass
         else:
             verification_target = f"claude-session:{receipt['target_id']}"
-    evidence = wait_for_verification(
-        verification_target,
-        receipt.get("orca_message_id") or message_id,
-        wait_seconds,
-        claude_home,
-        codex_home,
-        antigravity_home=effective_agy_home,
-        state_dir=effective_state_dir,
-        orca_bin=orca_bin,
-    )
+    try:
+        evidence = wait_for_verification(
+            verification_target,
+            receipt.get("orca_message_id") or message_id,
+            wait_seconds,
+            claude_home,
+            codex_home,
+            antigravity_home=effective_agy_home,
+            state_dir=effective_state_dir,
+            orca_bin=orca_bin,
+        )
+    except PeerError as exc:
+        receipt["delivery_status"] = "accepted_unverified"
+        receipt["verify_error"] = str(exc)
+        return receipt
     if evidence:
-        receipt.update(evidence)
+        receipt.update({k: v for k, v in evidence.items() if k != "message_id"})
+        receipt["message_id"] = message_id
     else:
         receipt["delivery_status"] = "accepted_unverified"
     return receipt
@@ -2392,11 +2409,14 @@ def cmd_list(args: argparse.Namespace) -> int:
         if dsh_truncated:
             print(f"note: DSH endpoint list truncated at --limit {args.limit}", file=sys.stderr)
     orca_bin = getattr(args, "orca_bin", None)
-    if provider == "orca" or (
-        provider == "all"
-        and not target_cwd
-        and (orca_bin is None or str(orca_bin).strip().lower() != "none")
-        and os.environ.get("ORCA_CLI_COMMAND", "").strip().lower() != "none"
+    orca_rows: list[dict[str, Any]] = []
+    orca_truncated = False
+    orca_disabled_for_all = (
+        (orca_bin is not None and str(orca_bin).strip().lower() == "none")
+        or (orca_bin is None and os.environ.get("ORCA_CLI_COMMAND", "").strip().lower() == "none")
+    )
+    if (provider == "orca" and not target_cwd) or (
+        provider == "all" and not target_cwd and not orca_disabled_for_all
     ):
         try:
             orca_rows, orca_truncated, orca_warning = orca_transport.list_endpoints(
@@ -2461,6 +2481,8 @@ def cmd_list(args: argparse.Namespace) -> int:
             receipt["antigravity_truncated"] = antigravity_truncated
         if provider == "dsh" or dsh_ids:
             receipt["dsh_truncated"] = dsh_truncated
+        if provider == "orca" or orca_rows:
+            receipt["orca_truncated"] = orca_truncated
         print(json.dumps(receipt))
     elif size > 65536:
         raise PeerError("discovery exceeds 65536 UTF-8 bytes; narrow --provider/--limit or export with --output")
@@ -2508,6 +2530,7 @@ def _wait_for_reply_after_send(
         args.codex_home,
         getattr(args, "antigravity_home", None) or default_antigravity_home(),
         args.state_dir,
+        orca_bin=getattr(args, "orca_bin", None),
     )
     receipt["reply_wait"] = wait_result
     return 0 if wait_result["status"] == "ready" else EXIT_NO_REPLIES
@@ -2895,7 +2918,10 @@ def _enrich_inbox_item(
 ) -> dict[str, Any]:
     """Merge coordination metadata and shell-safe next_command onto an inbox item."""
     mid = str(item.get("message_id") or "")
-    c = coord_map.get(mid)
+    coord_mid = str(item.get("coord_message_id") or "")
+    c = coord_map.get(coord_mid) if coord_mid else None
+    if c is None:
+        c = coord_map.get(mid)
     enriched = dict(item)
     if drained is not None:
         enriched["drained"] = drained
@@ -2909,8 +2935,10 @@ def _enrich_inbox_item(
         enriched.setdefault("topic", None)
         enriched.setdefault("ack_required", False)
         enriched.setdefault("expires_in", None)
+    reply_ref = coord_mid if (coord_mid and c is not None) else mid
+    short_ref = reply_ref[:8] if (len(reply_ref) >= 8 and coordination.is_hex_prefix(reply_ref[:8])) else reply_ref
     enriched["next_command"] = (
-        f"peer.py reply {shlex.quote(mid[:8])} --message '...'" if mid else None
+        f"peer.py reply {shlex.quote(short_ref)} --message '...'" if short_ref else None
     )
     return enriched
 
@@ -3197,6 +3225,8 @@ def wait_for_reply_event(
     codex_home: Path,
     antigravity_home: Path,
     state_dir: Path,
+    *,
+    orca_bin: str | Path | None = None,
 ) -> dict[str, Any]:
     _, _, canonical, _ = _resolve_inbox_identity(target, claude_home, codex_home, antigravity_home)
     resolved_message_id = _expand_wait_message_id(message_id, state_dir)
@@ -3221,6 +3251,7 @@ def wait_for_reply_event(
             codex_home,
             antigravity_home=antigravity_home,
             state_dir=state_dir,
+            orca_bin=orca_bin,
         )
         return res if res["reply_status"] == "found" else None
 
@@ -3257,6 +3288,8 @@ def wait_for_inbox_event(
     codex_home: Path,
     antigravity_home: Path,
     state_dir: Path,
+    *,
+    orca_bin: str | Path | None = None,
 ) -> dict[str, Any]:
     _, _, canonical, _ = _resolve_inbox_identity(target, claude_home, codex_home, antigravity_home)
     timeout = peer_wait.clamp_timeout(timeout_seconds)
@@ -3280,6 +3313,7 @@ def wait_for_inbox_event(
             state_dir,
             include_all=False,
             ack=False,
+            orca_bin=orca_bin,
         )
         return snap if snap["unread_count"] > 0 else None
 
@@ -3311,6 +3345,7 @@ def cmd_wait(args: argparse.Namespace) -> int:
         getattr(args, "antigravity_home", None),
     )
     agy_home = getattr(args, "antigravity_home", None) or default_antigravity_home()
+    orca_bin = getattr(args, "orca_bin", None)
     if args.message_id:
         result = wait_for_reply_event(
             target,
@@ -3320,6 +3355,7 @@ def cmd_wait(args: argparse.Namespace) -> int:
             args.codex_home,
             agy_home,
             args.state_dir,
+            orca_bin=orca_bin,
         )
     else:
         result = wait_for_inbox_event(
@@ -3329,6 +3365,7 @@ def cmd_wait(args: argparse.Namespace) -> int:
             args.codex_home,
             agy_home,
             args.state_dir,
+            orca_bin=orca_bin,
         )
     if args.json:
         print(json.dumps(result, ensure_ascii=False, sort_keys=True))
@@ -3425,7 +3462,17 @@ def _find_reply_parent(
     except PeerError:
         return None, False
 
-    if provider == "dsh":
+    if provider == "orca":
+        try:
+            snap = orca_transport.read_inbox(
+                canonical,
+                include_drained=True,
+                orca_bin=getattr(args, "orca_bin", None),
+            )
+        except orca_transport.OrcaError as exc:
+            _raise_orca_error(exc)
+        transport_items = snap["items"]
+    elif provider == "dsh":
         transport_items = read_dsh_inbox(args.state_dir, canonical, include_drained=True)["items"]
     elif provider == "antigravity":
         snap = antigravity_transport.read_inbox(args.state_dir, session_id, include_drained=True)
@@ -3486,6 +3533,12 @@ def cmd_reply(args: argparse.Namespace) -> int:
     send_args.expires_at = None
     send_args.expires_in = None
     send_args.event = None
+    parent_receipt = parent.get("receipt") if isinstance(parent.get("receipt"), dict) else {}
+    orca_parent_id = parent_receipt.get("orca_message_id")
+    if isinstance(orca_parent_id, str) and orca_parent_id:
+        send_args.orca_thread_id = orca_parent_id
+    elif isinstance(full_parent_id, str) and full_parent_id.startswith("msg_"):
+        send_args.orca_thread_id = full_parent_id
     receipt = managed_send(send_args, target, body, sender, reply_to)
     receipt["in_reply_to"] = full_parent_id
     receipt["thread_id"] = thread_id
@@ -3674,6 +3727,13 @@ def prepare_coordination(board, args, target, body, sender, *, dsh_return_addres
 
 
 def managed_send(args, target, body, sender, reply_to):
+    if orca_transport.is_orca_target(target):
+        try:
+            target = orca_transport.canonicalize_target(
+                target, chat=getattr(args, "orca_chat", None)
+            )["canonical"]
+        except orca_transport.OrcaError as exc:
+            _raise_orca_error(exc)
     prepare_options = {}
     if dsh_transport.is_dsh_target(reply_to):
         prepare_options["dsh_return_address"] = dsh_address(reply_to, args.state_dir)
@@ -3689,7 +3749,7 @@ def managed_send(args, target, body, sender, reply_to):
             receipt = send_one(
                 target,
                 prepared["body"],
-                sender,
+                actor if orca_transport.is_orca_target(target) else sender,
                 reply_to,
                 args.wait,
                 args.claude_home,
@@ -3713,6 +3773,7 @@ def managed_send(args, target, body, sender, reply_to):
                 orca_on=getattr(args, "orca_on", None),
                 orca_on_client=getattr(args, "orca_on_client", None),
                 orca_run=getattr(args, "orca_run", None),
+                orca_thread_id=getattr(args, "orca_thread_id", None),
                 kind=getattr(args, "kind", "notice"),
                 topic=getattr(args, "topic", None),
             )

@@ -176,29 +176,100 @@ def parse_orca_target(target: str) -> dict[str, Any]:
     )
 
 
+def canonicalize_target(target: str, *, chat: str | None = None) -> dict[str, Any]:
+    """Parse target and fold optional --orca-chat into a single canonical Orca address."""
+    parsed = parse_orca_target(target)
+    effective_chat = parsed.get("chat")
+    if chat is not None:
+        cleaned_chat = _reject_unsafe_token(chat, "chat id")
+        if parsed["kind"] != "bot":
+            raise OrcaTargetError("--orca-chat is only valid for orca:bot:<Name> targets")
+        if effective_chat is not None and effective_chat != cleaned_chat:
+            raise OrcaTargetError(
+                f"conflicting Orca chat ids: target specifies {effective_chat!r}, --orca-chat specifies {cleaned_chat!r}"
+            )
+        effective_chat = cleaned_chat
+    if parsed["kind"] == "bot" and effective_chat:
+        return {
+            **parsed,
+            "chat": effective_chat,
+            "to_handle": f"orca_session_id:{effective_chat}",
+            "canonical": f"orca:bot:{parsed['bot']}/{effective_chat}",
+        }
+    return parsed
+
+
+def handle_to_canonical_address(handle: str | None) -> str | None:
+    """Convert raw Orca inbox handles to canonical peer.py addresses when possible."""
+    if not isinstance(handle, str) or not handle.strip():
+        return None
+    raw = handle.strip()
+    if raw == "local-script" or raw.startswith(
+        ("claude-session:", "claude-pid:", "codex:", "antigravity:", "agy:", "dsh:", "orca:")
+    ):
+        return raw
+    if raw.startswith("orca_session_id:"):
+        ident = raw.removeprefix("orca_session_id:")
+        try:
+            _reject_unsafe_token(ident, "session id")
+            return f"orca:session:{ident}"
+        except OrcaTargetError:
+            return raw
+    if raw.startswith("bot:"):
+        name = raw.removeprefix("bot:")
+        try:
+            _reject_unsafe_token(name, "bot name", allow_unicode=True)
+            return f"orca:bot:{name}"
+        except OrcaTargetError:
+            return raw
+    if raw.startswith("dispatch:"):
+        ident = raw.removeprefix("dispatch:")
+        try:
+            _reject_unsafe_token(ident, "dispatch id")
+            return f"orca:dispatch:{ident}"
+        except OrcaTargetError:
+            return raw
+    if raw.startswith("run:"):
+        ident = raw.removeprefix("run:")
+        try:
+            _reject_unsafe_token(ident, "run id")
+            return f"orca:run:{ident}"
+        except OrcaTargetError:
+            return raw
+    try:
+        _reject_unsafe_token(raw, "terminal handle")
+        return f"orca:term:{raw}"
+    except OrcaTargetError:
+        return raw
+
+
+def _resolve_candidate_binary(candidate: str, label: str) -> str:
+    if "\x00" in candidate or _CONTROL_CHARS_RE.search(candidate):
+        raise OrcaUnavailableError(f"invalid {label}: control characters are not allowed")
+    if os.sep in candidate or candidate.startswith("~"):
+        expanded = os.path.expanduser(candidate)
+        if os.path.isfile(expanded) and os.access(expanded, os.X_OK):
+            return expanded
+        raise OrcaUnavailableError(f"{label} is not executable: {candidate}")
+    resolved = shutil.which(candidate)
+    if not resolved:
+        raise OrcaUnavailableError(f"{label} is not executable: {candidate}")
+    return resolved
+
+
 def resolve_orca_binary(explicit: str | Path | None = None) -> str:
     """Resolve the Orca CLI executable without falling back to GNOME Orca on Linux."""
     if explicit is not None:
         candidate = str(explicit).strip()
         if not candidate or candidate.lower() == "none":
             raise OrcaUnavailableError("Orca transport disabled (--orca-bin none)")
-        resolved = shutil.which(candidate) if os.sep not in candidate else (
-            candidate if os.path.isfile(candidate) and os.access(candidate, os.X_OK) else None
-        )
-        if not resolved:
-            raise OrcaUnavailableError(f"configured Orca CLI is not executable: {candidate}")
-        return resolved
+        return _resolve_candidate_binary(candidate, "configured Orca CLI")
 
     env_cmd = os.environ.get("ORCA_CLI_COMMAND", "").strip()
     if env_cmd:
         if env_cmd.lower() == "none":
             raise OrcaUnavailableError("Orca transport disabled (ORCA_CLI_COMMAND=none)")
-        resolved = shutil.which(env_cmd) if os.sep not in env_cmd else (
-            env_cmd if os.path.isfile(env_cmd) and os.access(env_cmd, os.X_OK) else None
-        )
-        if not resolved:
-            raise OrcaUnavailableError(f"ORCA_CLI_COMMAND is not executable: {env_cmd}")
-        return resolved
+        return _resolve_candidate_binary(env_cmd, "ORCA_CLI_COMMAND")
 
     if sys.platform == "linux":
         linux_bin = shutil.which("orca-ide")
@@ -392,14 +463,41 @@ def list_endpoints(
     return rows, truncated, warning
 
 
+def _sanitize_auto_subject(raw: str) -> str:
+    cleaned = " ".join(_CONTROL_CHARS_RE.sub(" ", raw).split())
+    cleaned = cleaned.lstrip("-").strip()
+    if not cleaned:
+        return "peer message"
+    return cleaned[:120]
+
+
 def _default_subject(body: str, topic: str | None) -> str:
     if isinstance(topic, str) and topic.strip():
-        candidate = _CONTROL_CHARS_RE.sub(" ", topic.strip())
-    else:
-        first_line = next((ln.strip() for ln in body.splitlines() if ln.strip()), "peer message")
-        candidate = _CONTROL_CHARS_RE.sub(" ", first_line)
-    candidate = " ".join(candidate.split())
-    return candidate[:120] or "peer message"
+        return _sanitize_auto_subject(topic)
+    for ln in body.splitlines():
+        stripped = ln.strip()
+        if not stripped:
+            continue
+        if stripped.startswith((
+            "[peer-coordination:",
+            "[fan-out:",
+            "[peer-message-id:",
+            "Before acting on this coordination,",
+        )):
+            continue
+        return _sanitize_auto_subject(stripped)
+    return "peer message"
+
+
+def _validate_explicit_subject(subject: str) -> str:
+    if not isinstance(subject, str) or not subject.strip():
+        raise OrcaTargetError("invalid --orca-subject: must be nonempty")
+    if _CONTROL_CHARS_RE.search(subject):
+        raise OrcaTargetError("invalid --orca-subject: control characters are not allowed")
+    cleaned = " ".join(subject.strip().split())
+    if cleaned.startswith("-"):
+        raise OrcaTargetError("invalid --orca-subject: must not start with '-'")
+    return cleaned[:120]
 
 
 def _resolve_orca_type(parsed: dict[str, Any], kind: str, explicit_type: str | None) -> str:
@@ -422,7 +520,7 @@ def _normalize_sender_handle(sender: str) -> str:
     if is_orca_target(sender):
         parsed = parse_orca_target(sender)
         return parsed.get("to_handle") or parsed["cli_to"]
-    return _reject_unsafe_token(sender, "sender handle")
+    return _reject_unsafe_token(sender, "sender handle", allow_unicode=True)
 
 
 def send_message(
@@ -440,32 +538,23 @@ def send_message(
     on_server: str | None = None,
     on_client: str | None = None,
     run_id: str | None = None,
+    thread_id: str | None = None,
     orca_bin: str | Path | None = None,
     timeout: float = DEFAULT_SEND_TIMEOUT_SECONDS,
 ) -> dict[str, Any]:
     """Send one message through `orca orchestration send --body-file - --json`."""
-    parsed = parse_orca_target(target)
+    parsed = canonicalize_target(target, chat=chat)
     if priority not in ORCA_PRIORITIES:
         raise OrcaTargetError(f"invalid --orca-priority {priority!r}; choose from {', '.join(ORCA_PRIORITIES)}")
     resolved_type = _resolve_orca_type(parsed, kind, orca_type)
-
     effective_chat = parsed.get("chat")
-    if chat is not None:
-        cleaned_chat = _reject_unsafe_token(chat, "chat id")
-        if parsed["kind"] != "bot":
-            raise OrcaTargetError("--orca-chat is only valid for orca:bot:<Name> targets")
-        if effective_chat is not None and effective_chat != cleaned_chat:
-            raise OrcaTargetError(
-                f"conflicting Orca chat ids: target specifies {effective_chat!r}, --orca-chat specifies {cleaned_chat!r}"
-            )
-        effective_chat = cleaned_chat
 
-    if on_server and on_client:
+    if on_server is not None and on_client is not None:
         raise OrcaTargetError("use either --orca-on or --orca-on-client, not both")
 
     effective_subject = (
-        _CONTROL_CHARS_RE.sub(" ", subject.strip())[:120]
-        if isinstance(subject, str) and subject.strip()
+        _validate_explicit_subject(subject)
+        if subject is not None
         else _default_subject(body, topic)
     )
 
@@ -483,12 +572,14 @@ def send_message(
         cmd.extend(["--chat", effective_chat])
     if sender:
         cmd.extend(["--from", _normalize_sender_handle(sender)])
-    if on_server:
+    if on_server is not None:
         cmd.extend(["--on", _reject_unsafe_token(on_server, "remote server", allow_unicode=True)])
-    if on_client:
+    if on_client is not None:
         cmd.extend(["--on-client", _reject_unsafe_token(on_client, "remote client", allow_unicode=True)])
-    if run_id:
+    if run_id is not None:
         cmd.extend(["--run", _reject_unsafe_token(run_id, "run id")])
+    if thread_id is not None:
+        cmd.extend(["--thread-id", _reject_unsafe_token(thread_id, "thread id")])
 
     result = _run_orca_json(
         cmd,
@@ -552,10 +643,53 @@ def _fetch_inbox_messages(
     if run_id:
         cmd.extend(["--run", _reject_unsafe_token(run_id, "run id")])
     if terminal:
-        cmd.extend(["--terminal", _reject_unsafe_token(terminal, "terminal handle")])
+        cmd.extend(["--terminal", _reject_unsafe_token(terminal, "terminal handle", allow_unicode=True)])
     result = _run_orca_json(cmd, orca_bin=orca_bin, timeout=timeout)
     messages = result.get("messages")
     return [m for m in messages if isinstance(m, dict)] if isinstance(messages, list) else []
+
+
+def extract_coordination_header(body: str | None) -> dict[str, Any] | None:
+    """Parse leading `[peer-coordination: {...}]` metadata line from an Orca body."""
+    if not isinstance(body, str) or not body:
+        return None
+    first_line = body.splitlines()[0].strip()
+    prefix = "[peer-coordination: "
+    if not (first_line.startswith(prefix) and first_line.endswith("]")):
+        return None
+    try:
+        parsed = json.loads(first_line[len(prefix):-1])
+    except ValueError:
+        return None
+    return parsed if isinstance(parsed, dict) else None
+
+
+def extract_coordination_message_id(body: str | None) -> str | None:
+    header = extract_coordination_header(body)
+    if header and isinstance(header.get("id"), str) and header["id"].strip():
+        return header["id"].strip()
+    if isinstance(body, str):
+        for ln in body.splitlines()[:3]:
+            stripped = ln.strip()
+            if stripped.startswith("[peer-message-id: ") and stripped.endswith("]"):
+                candidate = stripped[len("[peer-message-id: "):-1].strip()
+                if candidate:
+                    return candidate
+    return None
+
+
+def _extract_in_reply_to(body: str | None) -> str | None:
+    header = extract_coordination_header(body)
+    if header and isinstance(header.get("in_reply_to"), str) and header["in_reply_to"].strip():
+        return header["in_reply_to"].strip()
+    if isinstance(body, str):
+        for ln in body.splitlines():
+            stripped = ln.strip()
+            if stripped.startswith("in_reply_to:"):
+                val = stripped.split(":", 1)[1].strip()
+                if val:
+                    return val
+    return None
 
 
 def _message_matches_id(msg: dict[str, Any], message_id: str) -> bool:
@@ -563,8 +697,8 @@ def _message_matches_id(msg: dict[str, Any], message_id: str) -> bool:
         return False
     if msg.get("id") == message_id:
         return True
-    body = msg.get("body")
-    if isinstance(body, str) and message_id in body:
+    coord_id = extract_coordination_message_id(msg.get("body"))
+    if coord_id is not None and coord_id == message_id:
         return True
     return False
 
@@ -651,14 +785,19 @@ def read_inbox(
             unread_count += 1
         if drained and not include_drained:
             continue
+        raw_sender = msg.get("from_handle") or msg.get("from")
+        canonical_sender = handle_to_canonical_address(raw_sender) or "unknown"
+        body = msg.get("body")
         matched.append({
             "message_id": msg.get("id"),
             "orca_message_id": msg.get("id"),
-            "sender": msg.get("from_handle") or msg.get("from") or "unknown",
-            "reply_to": msg.get("from_handle") or msg.get("from"),
+            "coord_message_id": extract_coordination_message_id(body),
+            "sender": canonical_sender,
+            "reply_to": canonical_sender if canonical_sender != "unknown" else None,
+            "from_handle": raw_sender,
             "to_handle": to_handle,
             "subject": msg.get("subject"),
-            "envelope": msg.get("body"),
+            "envelope": body,
             "orca_type": msg.get("type"),
             "orca_priority": msg.get("priority"),
             "delivered_at": msg.get("delivered_at"),
@@ -719,11 +858,13 @@ def read_replies(
             continue
         body = msg.get("body") if isinstance(msg.get("body"), str) else ""
         thread_id = msg.get("thread_id")
-        if thread_id not in candidate_ids and not any(cid in body for cid in candidate_ids):
+        in_reply_to = _extract_in_reply_to(body)
+        if thread_id not in candidate_ids and in_reply_to not in candidate_ids:
             continue
+        raw_sender = msg.get("from_handle") or msg.get("from")
         matched.append({
             "reply_id": msg_id,
-            "sender": msg.get("from_handle") or msg.get("from") or "unknown",
+            "sender": handle_to_canonical_address(raw_sender) or "unknown",
             "envelope": body,
             "evidence": {
                 "kind": "orca_orchestration_inbox",
@@ -738,7 +879,7 @@ def read_replies(
         "provider": "orca",
         "target": canonical,
         "message_id": message_id,
-        "reply_status": "replied" if matched else "no_replies",
+        "reply_status": "found" if matched else "no_replies",
         "reply_count": len(matched),
         "returned_count": len(returned),
         "truncated": len(matched) > limit,
