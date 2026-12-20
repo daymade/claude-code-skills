@@ -98,7 +98,19 @@ coverage stopped at the archive timestamp: consecutive `state: "unchanged"`
 rounds with `error: null` and `window_capture: "unavailable"` indicate that
 AppleScript/window capture timed out during a GUI freeze while CLI process
 inventory kept confirming the saved session set stayed unchanged through
-`last_successful_observation_at`. When the archive is missing or
+`last_successful_observation_at`. When `latest.json` is a manual
+`--scope all-cli` snapshot whose `unresolved` list includes live Ghostty tabs
+(for example, `ambiguous Antigravity conversation claim` caused by a
+`non-ghostty` process holding a handle to the same conversation) or whose
+`sessions` include `terminal_owner: non-ghostty` entries (which `restore --all`
+selects without filtering by terminal owner), compare its captured `windows`
+tab tree (`terminal_id`, `title_override`) and shared `restore_cmd` outputs
+against the nearest clean Ghostty-only `snapshot-auto-*.json` archive
+(`error: null`, `unresolved: 0`). When the Ghostty tabs and shared restore
+commands match and the Ghostty-only archive resolves the collided tab cleanly,
+prefer that explicit Ghostty-only archive (or pass `--exclude` for unintended
+`non-ghostty` IDs) and report the excluded `non-ghostty` and ordinary-terminal
+records separately. When the archive is missing or
 incomplete, follow [candidate selection](session_liveness.md#select-recovery-candidates-by-a-time-window)
 before filling gaps with verified IDs.
 
@@ -303,10 +315,19 @@ For a complete no-foreground GUI pass, keep this acceptance separate from tab
 creation and run a bounded traversal:
 
 1. Freeze the selected manifest as the coverage ledger and observe the initiating
-   tab. Read current `next_tab`, `previous_tab` and `goto_tab` bindings with
-   `ghostty +list-keybinds`; do not assume default keys. Use `press_key` with
-   `activate:false`. If AXPress or any other route is observed to foreground the
-   window, stop that route; omitting `activate` does not prove no foregrounding.
+   tab. Before sending any tab-navigation keystroke, check whether `restore`
+   reported `selection=left-unchanged-after-external-selection` or a read-only
+   `get_app_state` shows the user already switched to another tab in that window
+   (for example, starting or continuing work elsewhere): `press_key` with
+   `activate:false` avoids foregrounding the window, but `next_tab` /
+   `previous_tab` still switches tabs out from under an active user. If human
+   takeover is already present, stop input and yield immediately rather than
+   traversing tabs, and report process presence separately with readable-history
+   coverage marked unverified. Otherwise read current `next_tab`, `previous_tab`
+   and `goto_tab` bindings with `ghostty +list-keybinds`; do not assume default
+   keys. Use `press_key` with `activate:false`. If AXPress or any other route is
+   observed to foreground the window, stop that route; omitting `activate` does
+   not prove no foregrounding.
 2. Move one tab at a time, then independently re-observe with `get_app_state`.
    When the current response supports it, use `mode=ax,
    ax_filter=AXRadioButton` to obtain both the selected tab and current
