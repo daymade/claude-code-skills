@@ -263,3 +263,27 @@ check above, and verify its own target result rather than assuming access.
   ```bash
   lark-cli api GET "/open-apis/sheets/v3/spreadsheets/<spreadsheet_token>/sheets/query"
   ```
+- **Docx `docs +update` v2 flags and targeted image placement.** Legacy v1 flags
+  `--mode` and `--markdown` are retired in `lark-cli` 1.0.96+; use
+  `--command <op> --doc-format markdown --content <payload>` (inspect
+  `lark-cli docs +update --help` when uncertain). To place a local image at a
+  specific section inside a document, insert it via `docs +media-insert` and then
+  move the returned `block_id` with `docs +update --command block_move_after`.
+- **Image upload integrity (pointer-only Git LFS trap).** Uploading a non-image
+  file such as a ~131-byte Git LFS pointer text file to `docs +media-insert` or
+  `docs +media-upload` can still return `ok: true` and show an `<img>` tag in
+  `docs +fetch`, while the live document renders a broken "Click to retry" tile
+  with `100x100` block dimensions. Before uploading from a pointer-only LFS repo,
+  verify real image bytes/dimensions (hydrate to a temp file via
+  `git -c filter.lfs.smudge="git-lfs smudge -- %f" -c lfs.fetchexclude= lfs smudge < <file>`
+  without modifying `.git/config`), confirm non-degenerate `width`/`height` on
+  readback, and verify actual visual rendering in the document viewer. To repair
+  an existing broken image block in place without reordering blocks, upload real
+  image bytes via `docs +media-upload --parent-type docx_image --parent-node <block_id>`
+  and `PATCH /open-apis/docx/v1/documents/<doc_id>/blocks/<block_id>` with
+  `replace_image`.
+- **Bulk attachment upload QPS throttling.** Concurrent uploads to Base/Drive
+  (for example 6+ parallel workers uploading hundreds of cover thumbnails) hit
+  tenant QPS rate limits mid-batch. Default bulk attachment uploaders to
+  `<= 2` concurrent workers with exponential backoff retries (`>= 4` attempts)
+  and reconcile uploaded vs. failed counts explicitly.
