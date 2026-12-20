@@ -181,9 +181,11 @@ For Codex Code Mode source reads or provisional loading receipts, enter its
 [Code Mode receipt procedure](references/bounded-io.md#codex-code-mode-receipt).
 Keep invocation, selection and incomplete-read semantics in those owners.
 
-For plugin/Skill naming, source registration or release labels, use
-[source location and activation](daymade-skill/skill-creator/references/source-location-and-activation.md)
-and [delivery identity](daymade-skill/skill-creator/references/delivery-identity.md).
+For plugin/Skill naming, source registration, release labels, or GUI-hosted stdio MCP
+environment probes and layered read-only acceptance, use
+[source location and activation](daymade-skill/skill-creator/references/source-location-and-activation.md).
+For delivery identity, use
+[delivery identity](daymade-skill/skill-creator/references/delivery-identity.md).
 
 For a Chinese illustrated recipient guide from a manufacturer PDF, enter
 [docs-router](daymade-docs/docs-router/SKILL.md) and its
