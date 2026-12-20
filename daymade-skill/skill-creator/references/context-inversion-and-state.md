@@ -136,6 +136,29 @@ invariants:
   any format change with
   [persisted-format compatibility](stateful-script-verification.md#persisted-format-compatibility).
 
+## 4b. Lightweight single-skill user preferences and fail-closed thresholds
+
+When a Skill needs **per-user operating preferences or authorization thresholds**
+(such as an autonomous spend cap, quota reporting defaults, or output resolution
+defaults) rather than full multi-project domain profiles, use a single-file store
+instead of hardcoding values inside a shared Skill or keeping tool-specific caps
+in global `CLAUDE.md` / `AGENTS.md`:
+
+- **Storage path & permissions:** `${XDG_CONFIG_HOME:-~/.config}/<skill-name>/preferences.json`
+  with an env override (e.g. `<SKILL_NAME>_CONFIG_DIR`) for isolated tests,
+  `0o700` directory / `0o600` file, atomic same-directory temp + `os.replace()`,
+  and exit `2` on symlinked, malformed, non-UTF-8, or negative/invalid values.
+- **Fail-closed default invariant for risk/spend caps:** Any autonomous spend,
+  budget, or approval-bypass threshold MUST default to `0` (or the strictest
+  confirmation-required setting) when the file is absent or the field is unset.
+  Installing a shared team or public Skill on another user's machine must never
+  silently inherit the author's personal allowance.
+- **Entry-routing pairing:** When moving a personal standing authorization out
+  of a global instruction file into a Skill's local preference store, verify that
+  the active host's Skill discovery or prompt-boundary routing reliably loads the
+  Skill whenever the user invokes that service, and run `resolve` before any
+  spend or external action.
+
 ## 5. Verify the inversion and persistence contract
 
 Select the affected controls below in an isolated temporary directory (using the

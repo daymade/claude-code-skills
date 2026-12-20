@@ -135,6 +135,24 @@ Keep the key path unquoted, as in `-c mcp_servers.my-server.enabled=false`.
 `-c 'mcp_servers={}'` leaves individually declared `[mcp_servers.<name>]` tables
 from `~/.codex/config.toml` in effect.
 
+#### Headless read-only reviews and stateful Stop hooks
+
+When delegating an automated read-only review (`codex exec --ephemeral -s read-only`),
+user-level `UserPromptSubmit` or `Stop` hooks registered in `~/.codex/hooks.json`
+can still fire on the delegated prompt. If the prompt quotes user text that arms a
+stateful receipt hook, the read-only sandbox cannot write that receipt to disk,
+and the Stop hook can intercept the final turn and overwrite `-o <output-file>`
+with a refusal notice instead of the review body.
+
+Before relying on `-o <output-file>` for headless read-only reviews:
+- Check `~/.codex/hooks.json` for active `UserPromptSubmit` / `Stop` hooks.
+- When the installed hook contract recognizes a non-user delegation envelope
+  (for example `<codex_delegation>...</codex_delegation>`), wrap automated
+  delegated review prompts in that declared envelope rather than sending raw
+  unwrapped text.
+- Redirect stdout/stderr to a companion log file alongside `-o` so an intercepted
+  final turn can still be diagnosed without losing earlier output.
+
 ### 2. Code review
 
 ```bash
