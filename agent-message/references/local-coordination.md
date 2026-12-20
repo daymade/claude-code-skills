@@ -107,6 +107,8 @@ python3 "$PEER_SKILL_ROOT/scripts/peer.py" coord release --scope '<project>' --t
 返回 `released`。未释放的陈旧项定向核对，不能通过删库、假身份、超时或重启绕过。
 原生 parent/subagent 已有任务树关联，不为每条内部消息调用此板。
 
+**共享 checkout 的写者生命周期与 PR 集成**：同一 checkout 可能有多个写者（peer 会话、并行 agent），进程退场不等于写者消失——2026-12-20 实测：peer 进程按 socket 消失 + registry 零命中 + `ps` 无进程三证判定退场后，同一 checkout 上的写者仍继续推进（rebase、merge main 进分支、squash merge、分支退役）直至 merge 前 1 分钟。判定一个写者是否退场用三证合一：`/tmp/cc-socks/` 消息 socket 消失、session registry 全量扫描零命中（含 `~/.claude` 与全部 `~/.claude-profiles/*/sessions`）、`ps -eo` 全量无该进程（`-r <session>` 恢复的进程带 `-r` flag；无 flag 的裸 `claude --settings` 无法归属）；辅助信号：teams manifest 消失、transcript 尾部只剩 cost-state、仓库提交停更。**收尾前重读现场**：`git branch --show-current`、`ls-remote`、reflog——不拿数小时前的观测当当前态；共享 checkout 上每次 HEAD/远端变更都可能被并行写者推进（`shared-repo-head-drift` 类观测只报变化，不替你判定归属）。**rebase 后重推前核远端**：远端 tip 可能被手改版本号（不在 main 的 marketplace 版本叠加）或被 merge 追上；`--force-with-lease` 报 `stale info` = 远端已动，先 fetch 核内容等价（5 个 skill 文件哈希 + tree diff）再决定 force，不盲推。**PR 集成会自己演进**：base-move 契约要求 rebase 时先 `merge-tree --write-tree` 核内容冲突——GitHub 的 `CONFLICTING/DIRTY` 可能是 mergeability 缓存重算的误报（单树退出 0 即无内容冲突）；集成裁定（rebase 替代 merge、attestation 迁移）归档到 pro 仓后再动 PR。
+
 交接独立会话的声明时，由原负责人和接手者各在自己的真实身份下执行；不替对方 release：
 
 ```bash
