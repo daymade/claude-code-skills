@@ -237,6 +237,14 @@ IP-CIDR,100.64.0.0/10,DIRECT
 - `tun-excluded-routes` — NO, never include `100.64.0.0/10` (would hijack routing)
 - `[Rule]` — YES, include `IP-CIDR,100.64.0.0/10,DIRECT` (TUN passthrough)
 
+### Literal-IP Controls and DIRECT Path Failures
+
+With an explicit HTTP proxy, record CONNECT status separately from the origin HTTP status. A failed CONNECT with origin status `000` is a tunnel failure before any origin HTTP response. It cannot establish an application outage.
+
+`curl --connect-to` preserves the TLS hostname and HTTP authority while changing the connection target. In a proxy tunnel, verify the actual CONNECT target and outbound rule for each probe. A hostname can match `DIRECT` while the corresponding literal IP falls through to `PROXY`. Success in that comparison proves reachability through the alternate path. Use a literal-IP control to isolate DNS or fake-IP handling only after confirming that both probes used the same outbound path. Match each probe to the proxy's native rule log or its actual socket.
+
+If the hostname resolves correctly, inspect the TCP handshake on the physical interface. Repeated SYN retransmissions with no SYN-ACK or RST establish that the observed path failed before TLS. Probe the same endpoint from authorized peers on verified exits before asking the user to switch networks. Compare the same client, endpoint, TLS identity and proxy rule across exits when feasible. Record the actual exit for each test. A healthy alternate exit narrows the affected path. Attribute the drop to a specific hop, ISP or filtering mechanism only with evidence that identifies it.
+
 ### Shadowrocket DIRECT Plane vs. Upstream UDP/53 DNS Failure
 
 When Shadowrocket uses system DNS (inheriting DHCP router DNS such as `192.168.0.1`) and the venue router or ISP drops UDP/53, the failure mimics Step 2J TUN DIRECT split-brain almost identically:
