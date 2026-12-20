@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **github-contributor** (`github-contributor` v1.3.5 → v1.3.6). Align E2E and case-study guidance with the visual demo publishing workflow.
+
 - **github-contributor** (`github-contributor` v1.3.4 → v1.3.5). Put visual evidence for UI changes in the PR and verify that reviewers can see, play, or download it.
 - **frontend-visual-qa** (`frontend-visual-qa` v1.24.3 → v1.24.4). Verify in-place preview scrolling, control input, and canvas gestures on a shared canvas.
 

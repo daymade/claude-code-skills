@@ -408,6 +408,8 @@ For a layout jump or lost selection during a view switch, use the
 [pending-response transition check](frontend-visual-qa/references/browser-driving-and-observation-traps.md#check-layout-and-selection-during-a-pending-response).
 For continuous zoom and level-of-detail changes on the same map, use its
 [continuous-map recipe](frontend-visual-qa/references/journey-and-page-contracts.md#continuous-zoomable-maps).
+For comparing and operating source pages directly on a shared canvas, use its
+[inline preview checks](frontend-visual-qa/references/journey-and-page-contracts.md#inline-previews-on-a-shared-canvas).
 For same-page map scope switches, use its
 [scope-switch journey](frontend-visual-qa/references/journey-and-page-contracts.md#same-page-scope-switches).
 For collection readiness, exact report reading or retained drafts and return state, use its
@@ -1124,9 +1126,8 @@ For repository copies across GitHub accounts, use its
 [multi-account copy and sync procedure](github-ops/references/multi_account_repository_sync.md).
 For reauthentication during an authorized operation, use its
 [named-write authentication procedure](github-ops/SKILL.md#8-authenticate-only-for-the-named-write).
-For upstream contributions and desktop E2E acceptance, enter
-[github-contributor](github-contributor/SKILL.md) and its
-[quality/E2E workflow](github-contributor/references/phase3_quality_gates_and_e2e.md).
+For upstream contributions, including desktop E2E acceptance and visual PR demos,
+enter [github-contributor](github-contributor/SKILL.md).
 For an explicitly requested independent evaluation of your own contribution,
 follow the contributor entry's route to [github-review-pr](github-review-pr/SKILL.md).
 For behavioral changes and review-led repairs, the review Skill's
