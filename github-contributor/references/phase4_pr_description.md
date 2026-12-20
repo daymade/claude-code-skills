@@ -1,6 +1,6 @@
 # Phase 4 — Writing the PR Description
 
-Detailed playbook for the PR description: structure, the test-coverage-matrix pattern, the AI-Assisted Disclosure block, and screenshot embedding without polluting the repo.
+Detailed playbook for the PR description: structure, the test-coverage-matrix pattern, the AI-Assisted Disclosure block, and visual demo delivery.
 
 ## 1. What the PR description is for
 
@@ -36,7 +36,7 @@ A PR description optimizes for the reviewer's time, not yours. Write longer if t
 ## Security Considerations
 <only if the change touches auth, untrusted input, or shared state>
 
-## Screenshots / 截图
+## Demo / 演示
 <placeholder for the user to drag images into the GitHub web UI>
 
 ## Related Issue
@@ -127,66 +127,42 @@ Per CONTRIBUTING.md §<section-number>:
 
 The disclosure does not excuse poor work — but missing it on a project that requires it is an instant trust hit. Treat it as a hard requirement when CONTRIBUTING.md mentions AI contributions.
 
-## 6. Screenshot embedding without polluting the repo
+## 6. Visual demo delivery
 
-### 6.1 The problem
+Record the changed build through its normal UI. For appearance, show the relevant
+before and after states. For interaction, show where input lands, what changes,
+and what stays stable. For example, scroll one of two visible previews while its
+neighbor and the canvas stay put, then wheel over the background to zoom.
 
-`gh` CLI does **not** support image attachments to PR descriptions. GitHub's upload endpoint at `uploads.github.com` requires browser session cookies + CSRF tokens, not PAT tokens. Community tools (`gh-attach`, `gh-pic`) reverse-engineer the undocumented API and break intermittently.
+When a self-contained example is practical, provide a synthetic fixture and
+short run instructions. Open the delivered example offline before claiming it
+runs offline. Review pixels and embedded sources against the destination's
+publication rules.
 
-### 6.2 The cleanest approach: placeholders + user drag-drop
+### 6.1 Publication paths
 
-1. In your local PR draft (e.g., `/tmp/pr_body.md`), leave clearly-named placeholders:
-
-   ```markdown
-   ### Screenshot 1: import dialog
-   
-   [E2E_SCREENSHOT_1_PLACEHOLDER — drag screenshot_1_import_dialog.png here]
-   
-   ### Screenshot 2: edit provider showing env block
-   
-   [E2E_SCREENSHOT_2_PLACEHOLDER — drag screenshot_2_env_block.png here]
-   ```
-
-2. Push the description: `gh pr edit <pr> --body-file /tmp/pr_body.md`.
-
-3. Tell the user (or do yourself): open the PR in browser, click Edit (pencil icon), find each placeholder, delete it, drag the corresponding image file from Finder into the markdown area. GitHub uploads to `user-images.githubusercontent.com` and replaces the placeholder with `![](url)`.
-
-4. Save.
-
-Zero repo pollution. Images live on GitHub's CDN.
-
-### 6.3 Fallback: orphan branch on your fork
-
-If you can't have a human do the drag-drop step (e.g., automation pipeline):
-
-```bash
-# Create an orphan branch holding only screenshots
-git worktree add -b assets/pr-<N>-screenshots /tmp/assets-worktree
-cd /tmp/assets-worktree
-git rm -rf .  # remove everything from the orphan branch
-cp /tmp/screenshot_*.png .
-git add .
-git commit -m "screenshots for PR #<N>"
-git push fork assets/pr-<N>-screenshots
-cd -
-git worktree remove /tmp/assets-worktree
-```
-
-Reference in PR body:
+- **Native GitHub attachment:** Attach the media in the PR editor when the
+  authorized upload workflow is available. Keep draft placeholders local.
+- **Dedicated assets branch on a fork:** With CLI publication, commit only the
+  demo files as the delta from a verified public base. Push to the authorized
+  fork and pin the embed to the asset commit. This keeps media outside the
+  upstream PR source diff. The standard `gh` PR body arguments accept the URLs
+  but do not upload media files.
+- **Project-approved media host:** Use it only for an authorized audience and
+  verify access and retention.
 
 ```markdown
-![](https://raw.githubusercontent.com/<your-fork-user>/<repo>/assets/pr-<N>-screenshots/screenshot_1_import_dialog.png)
+![One preview scrolls while the other stays in place.](https://raw.githubusercontent.com/OWNER/FORK/ASSET_COMMIT/inline-preview.gif)
+
+[Download the interactive example](https://raw.githubusercontent.com/OWNER/FORK/ASSET_COMMIT/inline-preview.zip)
 ```
 
-This pollutes your fork (extra branch) but not the PR diff (the orphan branch is independent).
+### 6.2 Verify the published demo as a reviewer
 
-### 6.4 Last resort: third-party image host
-
-Imgur, Cloudinary, etc. Be aware:
-
-- Privacy of the image is unclear (some hosts make uploads public regardless of "private" flags).
-- Persistence is unclear (free hosts may garbage-collect).
-- Don't use for anything sensitive (internal URLs, screenshots of UI showing user data).
+Open the PR in a browser using the intended audience's access. Confirm the
+image renders in the description and use the playback control for a recording.
+Follow the download link and open the delivered example when included. A passing
+test suite or a direct asset URL leaves the rendered PR unverified.
 
 ## 7. Length guidance
 
