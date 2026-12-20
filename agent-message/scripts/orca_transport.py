@@ -465,7 +465,7 @@ def list_endpoints(
 
 def _sanitize_auto_subject(raw: str) -> str:
     cleaned = " ".join(_CONTROL_CHARS_RE.sub(" ", raw).split())
-    cleaned = cleaned.lstrip("-").strip()
+    cleaned = cleaned.lstrip("- \t").strip()
     if not cleaned:
         return "peer message"
     return cleaned[:120]

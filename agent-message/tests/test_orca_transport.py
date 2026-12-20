@@ -576,7 +576,7 @@ class OrcaTransportTests(unittest.TestCase):
         self.assertEqual(json.loads(inb_cn)["provider"], "orca")
 
         # Blocking #6 regression: default subject skips [peer-coordination: ...] JSON and strips leading '-'
-        self._run("send", "orca:bot:Coordinator/chat-home-1", "--message", "- bullet body line", "--json")
+        self._run("send", "orca:bot:Coordinator/chat-home-1", "--message", "- -- bullet body line", "--json")
         subj = self._read_orca_state()["sent"][-1]["record"]["subject"]
         self.assertFalse(subj.startswith("[peer-coordination:"))
         self.assertFalse(subj.startswith("-"))
@@ -589,16 +589,8 @@ class OrcaTransportTests(unittest.TestCase):
         self._run("send", "orca:bot:Coordinator", "--orca-run", "", "--message", "hi", "--json", expected_code=peer.EXIT_TARGET)
 
         # NB #1 regression: explicit --orca-bin overrides ORCA_CLI_COMMAND=none on list --provider all
-        prev = os.environ.get("ORCA_CLI_COMMAND")
-        os.environ["ORCA_CLI_COMMAND"] = "none"
-        try:
-            out_all, _ = self._run("list", "--provider", "all", "--json")
-            self.assertTrue(any(r["provider"] == "orca" for r in json.loads(out_all)))
-        finally:
-            if prev is None:
-                os.environ.pop("ORCA_CLI_COMMAND", None)
-            else:
-                os.environ["ORCA_CLI_COMMAND"] = prev
+        out_all, _ = self._run("list", "--provider", "all", "--json", env_extra={"ORCA_CLI_COMMAND": "none"})
+        self.assertTrue(any(r["provider"] == "orca" for r in json.loads(out_all)))
 
         # NB #2 regression: --cwd filters out Orca rows on --provider orca
         out_cwd, _ = self._run("list", "--provider", "orca", "--cwd", str(self.root), "--json")
