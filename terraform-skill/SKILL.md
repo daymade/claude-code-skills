@@ -19,6 +19,9 @@ green wrappers, or process completeness.
 - Release, restoration, shared gateway, saved plan, staging receipt, or production promotion: read
   [release-safety-and-environment-parity.md](references/release-safety-and-environment-parity.md)
   and [pre-deploy-validation.md](references/pre-deploy-validation.md) before approval or mutation.
+- Adopt existing live resources into one stack without recreation: read
+  [adopt-existing-resources.md](references/adopt-existing-resources.md) and
+  [pre-deploy-validation.md](references/pre-deploy-validation.md).
 - Environment isolation, including cached initialization, environment retirement, shared data backend, DNS ownership, state, or snapshots: read
   [multi-env-isolation.md](references/multi-env-isolation.md).
 - Pre-deploy checks or a validator: read

@@ -195,6 +195,9 @@ with the approved Git identity, and separately with a known prior public commit 
 distinguishing new exposure from existing public metadata. Keep a missing baseline or
 unread field unknown. Preserve configured identities and history unless changing them
 is explicitly authorized; an audit finding alone does not authorize either change.
+Private repositories also require the first-push email-protection preflight in
+[repository operations](repository_operations.md#apply-email-protection-preflight-to-private-repositories-too);
+repository visibility does not relax it.
 
 Create or edit the PR from the reviewed text, then use a fresh read to compare its exact
 title/body and head SHA with that reviewed input:

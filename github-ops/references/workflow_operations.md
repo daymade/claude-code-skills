@@ -249,6 +249,54 @@ gh api "repos/OWNER/REPO/actions/runs/run-id/artifacts" \
   --jq '.artifacts[] | {id,name,size_in_bytes,expired}'
 ```
 
+### Preserve a sanitized run-log receipt when artifacts are unavailable
+
+An artifact-storage failure changes the evidence transport, not the run's
+business result and not the artifact's recorded status. Keep
+`artifact_upload=failed` separate from `receipt_fallback=verified`; never mark
+the upload successful or discard required evidence because a fallback exists.
+
+1. Freeze repository, run ID, run attempt, full head SHA, workflow and the exact
+   job IDs. Read the attempt's jobs through the REST API rather than assuming
+   the latest attempt or latest job query has the intended identity.
+2. Emit a compact receipt containing only the approved outcome fields and an
+   explicit marker such as `sanitized: true` plus a stable
+   `SANITIZED_RUN_LOG_RECEIPT` prefix. Require the sanitizer to reject private
+   keys, signed credential parameters, Terraform plans/state, ACME homes and raw
+   logs. Do not rely on GitHub's secret masking to remove structural secrets or
+   private identifiers. No receipt or failed validation means no fallback pass.
+3. Publish the same validated receipt through the workflow's bounded Job Summary
+   path and as one bounded log line when those existing channels are authorized.
+   A local Summary append is not hosted publication evidence. Keep raw source
+   logs in the job-private workspace; never copy them into the Summary, issue,
+   PR or receipt.
+4. Independently read the same attempt and job back, then retrieve the job log
+   and require the exact sanitized marker and bound identity. Treat downloaded
+   logs as sensitive private input even when the repository is public.
+
+```bash
+gh api -X GET \
+  'repos/OWNER/REPO/actions/runs/RUN_ID/attempts/ATTEMPT/jobs?per_page=100' \
+  --paginate \
+  --jq '.jobs[] | {id,run_id,head_sha,name,conclusion,steps}'
+gh api -X GET \
+  'repos/OWNER/REPO/actions/jobs/JOB_ID/logs' > "$PRIVATE_LOG_DIR/job.log"
+```
+
+The [run-attempt jobs](https://docs.github.com/en/rest/actions/workflow-jobs#list-jobs-for-a-workflow-run-attempt)
+and [job-log download](https://docs.github.com/en/rest/actions/workflow-jobs#download-job-logs-for-a-workflow-run)
+endpoints provide the independent hosted read path. The download redirect is
+short-lived; do not preserve or publish its signed URL. Use the documented
+[run-log endpoint](https://docs.github.com/en/rest/actions/workflow-runs#download-workflow-run-logs)
+when the complete run archive is required instead.
+
+Record the repository/organization log-retention policy and check actual log
+availability at read time. If evidence must outlive run logs, retain the already
+sanitized receipt in the deployment owner's existing authorized store. Do not
+create a new public store, delete historical artifacts or change billing/storage
+settings to make the fallback pass. Missing logs, an absent marker or an identity
+mismatch leaves the receipt unverified.
+
 ---
 
 ## Canceling and Rerunning Workflows

@@ -81,7 +81,10 @@ gh repo view OWNER/REPO \
   --json nameWithOwner,visibility,isPrivate,stargazerCount,forkCount,url
 ```
 
-For public work, check [what the push will expose](references/repository_operations.md#review-publication-scope)
+For every repository, apply the
+[first-push email-protection preflight](references/repository_operations.md#apply-email-protection-preflight-to-private-repositories-too);
+private visibility does not relax it. For public work, additionally check
+[what the push will expose](references/repository_operations.md#review-publication-scope)
 before committing. The first topic branch push can already publish personal
 email addresses and private examples.
 
