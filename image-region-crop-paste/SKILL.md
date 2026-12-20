@@ -1,12 +1,12 @@
 ---
 name: image-region-crop-paste
 description: >
-  Crop a designated region out of an image (photo, scan, document), edit it,
-  and paste it back at the recorded geometry (e.g. 160x40+200+300) so the seam
-  is invisible — 严丝合缝, no halo ring (一圈水印). Use for crop-and-paste-back
-  workflows, aligning a crop to a reference (像素对齐 / ECC registration),
-  halo/seam diagnosis, or reproducing recorded crop parameters. Not for meme
-  compositing or image generation.
+  Crop a region out of an image (photo, scan, document), edit it, and paste it
+  back at recorded geometry (e.g. 160x40+200+300) so the seam is invisible —
+  严丝合缝, no halo ring (一圈水印). Use for crop-and-paste-back workflows,
+  ECC reference alignment (像素对齐), halo/seam/smear diagnosis (涂抹/晕圈),
+  smear cleaning, diff/overlay acceptance views, or reproducing recorded crop
+  parameters. Not for meme compositing or generation.
 ---
 
 # Image Region Crop & Paste
@@ -85,6 +85,7 @@ are recorded because each fails in a specific, diagnosable way.
 | 1 | Full-region dual-anchor per-channel linear map: `out = in*gain + bias`, dark anchor = mean of lowest-10%-gray pixels (ink core), bright anchor = mean of highest-10% (paper) | Edits background noise texture too; acceptable only when the whole region is being replaced |
 | 2 | Hard-mask (ink-only): Otsu ink core dilated 3px + noise threshold + column-projection bbox allow-region; map applied inside mask only | **Halo accident**: mask interior is brightened but exterior is identity → a visible ring ("一圈水印") outlines the text |
 | 3 | **Continuous ink-subtraction (default)**: `out = p + k*max(0, d − τ)` where `d = B − p` is per-channel "ink depth" vs the bright anchor `B`, τ ≈ 12 noise tolerance, active only inside a dilated ink region | Pixels with `d ≤ τ` (background noise) are strictly untouched; lift → 0 continuously at the region boundary → no halo |
+| 4 | **Smear cleaning** (`region_clean.py`, optional post-step): robust quadratic paper field + edge-preserving bilateral + distance-feathered ink retention (default keep 45% of the ink depth in the smear band), far-locked beyond dist 42 | Residual smearing/halo fog around glyphs after gen 3; the honest limit is a uniform faint fog — pushing retention to 0 erases the natural glyph-edge falloff |
 
 Calibration rule for all three: measure anchors on both images first
 (`anchors()` = 10th/90th gray percentile pixel means per channel), then solve
@@ -95,6 +96,23 @@ Verification every generation must pass: region-exterior `changed = 0`
 (hard assert), background-quiet (`d ≤ τ`) pixels `changed = 0`, dark-anchor
 after ≈ target. Run `scripts/region_edit.py`, which implements gen 3;
 `--changed-highlight` writes a diagnostic image with changed pixels tinted red.
+
+**Gen-4 smear cleaning** is an optional post-step for when gen 3 still leaves
+smear clumps or halo fog around the glyphs (the model's output, not the
+region edit, is the smear source). `scripts/region_clean.py` takes the gen-3
+toned output and reconstructs a smooth paper field (robust quadratic fit over
+far-from-stroke pixels), smooths the glyph neighborhood with an edge-preserving
+bilateral filter, and blends with distance-feathered ink retention — core
+untouched, smear band keeps ~45% of the ink depth, far background (dist > 42)
+byte-identical (hard assert). It does **not** replace gen 3: it runs on top of
+it. Honest limit: the halo and the glyph edge are one continuous field in the
+source, so a uniform faint fog is the accepted residue; retention 0 would
+remove the fog but also the natural glyph-edge falloff (a white outline).
+Gray-level metrics can mislead here: a cleaner pass can fix the gray while
+*raising* highpass texture energy (new contour texture around the glyphs).
+Measure both when accepting a gen-4 output (`--band-stats` in
+`region_diag.py`, `--highpass` in `region_clean.py`); a gray win with a
+highpass loss is a reject.
 
 ## Alignment (optional) — when the edited image and reference disagree geometrically
 
@@ -163,6 +181,9 @@ this skill records the geometry, pastes, and verifies.
 | Pasted region shows a ring / halo / 水印轮廓 | Gen-3 region_edit (check `k`, `τ`, dilate radius) |
 | Ink too dark/light vs reference | region_edit dual-anchor calibration; verify dark anchors |
 | Color close but background texture edited | Gen-2 → Gen-3: hard mask edge is the culprit |
+| Color matched but glyphs still show smear clumps / halo fog | Gen-4 region_clean (paper field + feathered retention); check highpass energy, not just gray |
+| User wants diff / overlay views to check the edit | check_views.py (overlay / diff / diffheat trio) |
+| Where is the halo residue / is the texture right | region_diag.py (`--band-stats`, `--highpass`) |
 | Only need text bbox from a region | `scripts/text_region.py --crop ...` (Otsu + projection groups) |
 | Patch came from a generative edit model, not `region_edit.py` | Constrain the prompt (size/aspect/no smear/several candidates) → Paste-back directly |
 
@@ -172,6 +193,9 @@ this skill records the geometry, pastes, and verifies.
   file + side-by-side; no further iteration.
 - User rejects the *look* (color/weight), not the seam → that is an Edit-mode
   calibration question: change `lift` / anchors, not the paste geometry.
+- Gen-4 output accepted (far-lock assert + core anchor + highpass energy not
+  raised) → deliver; a residual uniform fog is the accepted limit, not a defect
+  to iterate away (see the honest limit above).
 - ECC NCC < 0.99 after convergence → report the measured NCC and overlay
   instead of iterating silently; the coarse bbox init or group matching is
   wrong, not the ECC iteration count.
@@ -182,12 +206,15 @@ this skill records the geometry, pastes, and verifies.
 ## Progressive disclosure
 
 - [references/methods.md](references/methods.md) — full ECC registration
-  recipe, gen-1/2/3 math with the halo incident, text-projection helpers,
+  recipe, gen-1/2/3/4 math with the halo incident, text-projection helpers,
   toolchain pitfalls, verification recipes. Load when a script's parameters or
   a failure mode needs explanation.
 - `scripts/region_crop.py` — crop + record + repro-verify (deterministic).
 - `scripts/verify_repro.py` — standalone re-crop pixel comparison.
 - `scripts/align_crop.py` — ECC affine registration to a reference.
 - `scripts/region_edit.py` — gen-3 continuous ink-subtraction color match.
+- `scripts/region_clean.py` — gen-4 smear cleaning (paper field + feathered retention).
+- `scripts/region_diag.py` — ring-band statistics + highpass texture diagnosis.
+- `scripts/check_views.py` — overlay / diff / diffheat human-review views.
 - `scripts/paste_back.py` — composite + region-exterior + seam verification.
 - `scripts/text_region.py` — text bbox extraction from a crop.
