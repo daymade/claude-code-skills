@@ -343,6 +343,121 @@ def test_decided_historical_retry_requires_unique_applied_context(isolated, tmp_
     assert isolated.get(item_id).status == "accepted"
 
 
+@pytest.mark.parametrize("decision,correction,gap", [
+    ("accepted", "the", 0), ("overridden", "this", 5),
+])
+def test_applied_short_utterance_never_claims_a_later_typo(
+        isolated, tmp_path, monkeypatch, decision, correction, gap):
+    file = tmp_path / "transcript.txt"
+    middle = f"{correction}, elsewhere\r\n" * gap
+    file.write_bytes(f"teh,\r\n{middle}teh, other words\r\n".encode())
+    first = {"file": str(file), "line": 1, "original": "teh", "suggested": "the",
+             "context": "teh,", "kind": "wording", "evidence": "opening"}
+    later = {**first, "line": gap + 2, "context": "teh, other words", "evidence": "continuation"}
+    if gap:
+        monkeypatch.chdir(tmp_path)
+        first["actions"] = [{"type": "file_edit", "path": file.name, "old": "teh", "new": "the"}]
+    first_id, = isolated.enqueue([first])["added"]
+    isolated.resolve(first_id, decision, override_to=correction if decision == "overridden" else None)
+    monkeypatch.chdir(tmp_path.parent)
+    assert file.read_bytes() == f"{correction},\r\n{middle}teh, other words\r\n".encode()
+    original = isolated.get(first_id).to_dict()
+    with sqlite3.connect(isolated.db_path) as conn:
+        anchors = list(conn.execute("SELECT * FROM review_anchors WHERE item_id=?", (first_id,)))
+        result = isolated.enqueue([later])
+        assert result["skipped_duplicates"] == 0 and not result["merged_candidates"]
+        later_id, = result["added"]
+        assert later_id != first_id and isolated.get(later_id).status == "pending"
+        assert list(conn.execute("SELECT * FROM review_anchors WHERE item_id=?", (first_id,))) == anchors
+    assert isolated.consolidate(str(file))["verdict_conflicts"] == []
+    assert isolated.enqueue([first, later])["skipped_duplicates"] == 2
+    assert isolated.stats(file_path=str(file))["pending_total"] == 1
+    isolated.resolve(later_id, "accepted")
+    assert file.read_bytes() == f"{correction},\r\n{middle}the, other words\r\n".encode()
+    reopened = ReviewQueue(isolated.db_path)
+    assert reopened.enqueue([first, later])["skipped_duplicates"] == 2
+    assert reopened.get(first_id).to_dict() == original
+    assert reopened.get(later_id).status == "accepted"
+    assert [c["evidence"] for c in reopened.get(later_id).candidates] == ["continuation"]
+
+
+@pytest.mark.parametrize("order", ["retry-first", "later-first", "queued-before-edit"])
+@pytest.mark.parametrize("gap", [[], ["pause"] * 5, ["the,"] * 5])
+def test_retry_of_applied_partial_line_never_transfers_evidence(isolated, tmp_path, order, gap):
+    file = tmp_path / "transcript.txt"
+    lines = ["read teh, then continue", *gap, "teh, other words"]
+    file.write_bytes("\r\n".join(lines).encode())
+    first = {"file": str(file), "line": 1, "original": "teh", "suggested": "the",
+             "context": "teh,", "evidence": "opening"}
+    later = {**first, "line": len(lines), "context": lines[-1], "suggested": "this", "evidence": "closing"}
+    if order == "queued-before-edit":
+        later_id, = isolated.enqueue([later])["added"]
+    first_id, = isolated.enqueue([first])["added"]
+    isolated.resolve(first_id, "accepted")
+    lines[0] = "read the, then continue"
+    if order == "later-first":
+        later_id, = isolated.enqueue([later])["added"]
+    with sqlite3.connect(isolated.db_path) as conn:
+        anchors = list(conn.execute("SELECT * FROM review_anchors ORDER BY item_id, fingerprint"))
+        retry = isolated.enqueue([first])
+        assert not retry["added"] and not retry["merged_candidates"] and retry["skipped_duplicates"] == 1
+        assert list(conn.execute("SELECT * FROM review_anchors ORDER BY item_id, fingerprint")) == anchors
+    if order == "retry-first":
+        later_id, = isolated.enqueue([later])["added"]
+    assert file.read_bytes() == "\r\n".join(lines).encode()
+    assert [c["evidence"] for c in isolated.get(later_id).candidates] == ["closing"]
+    isolated.resolve(later_id, "accepted")
+    lines[-1] = "this, other words"
+    assert file.read_bytes() == "\r\n".join(lines).encode()
+    assert isolated.get(first_id).resolved_text == "the"
+
+
+def test_uncertain_applied_retry_neither_creates_nor_joins_another_slot(isolated, tmp_path):
+    file = tmp_path / "transcript.txt"
+    file.write_text("read teh, then continue\nthe, elsewhere\nteh, other words")
+    first = {"file": str(file), "line": 1, "original": "teh", "suggested": "the",
+             "context": "teh,", "evidence": "opening"}
+    first_id, = isolated.enqueue([first])["added"]
+    isolated.resolve(first_id, "accepted")
+    # A separate edit prevents proof by reconstructing the original file.
+    edited = "read the, then continue\nthe, again\nteh, other words"
+    file.write_text(edited)
+    assert isolated.enqueue([first])["rejected_unanchored"]
+    later_id, = isolated.enqueue([{**first, "line": 3, "context": "teh, other words",
+                                   "suggested": "this", "evidence": "closing"}])["added"]
+    before = [row.to_dict() for row in isolated.list_items()]
+    assert len(before) == 2
+    assert isolated.enqueue([first])["rejected_unanchored"]
+    assert [row.to_dict() for row in isolated.list_items()] == before
+    assert isolated.get(later_id).status == "pending" and file.read_text() == edited
+
+
+def test_applied_retry_cannot_claim_a_raw_line_that_moved_into_its_place(isolated, tmp_path):
+    file = tmp_path / "transcript.txt"
+    file.write_text("teh,\nteh,\n")
+    row = {"file": str(file), "line": 1, "context": "teh,", "original": "teh", "suggested": "the"}
+    first, = isolated.enqueue([row])["added"]
+    isolated.resolve(first, "accepted")
+    file.write_text("teh,\nthe,\n")
+    second, = isolated.enqueue([row])["added"]
+    assert isolated.get(first).status == "accepted" and isolated.get(second).status == "pending"
+    assert isolated.consolidate(str(file))["verdict_conflicts"] == []
+
+
+def test_note_only_acceptance_keeps_the_original_slot_live(isolated, tmp_path):
+    file = tmp_path / "transcript.txt"
+    file.write_text("read teh, then continue")
+    note = tmp_path / "notes.md"
+    note.write_text("# Notes\n")
+    row = {"file": str(file), "line": 1, "context": file.read_text(),
+           "original": "teh", "suggested": "the", "actions": [
+               {"type": "append_note", "path": str(note), "anchor": "# Notes", "text": "checked"}]}
+    item_id, = isolated.enqueue([row])["added"]
+    isolated.resolve(item_id, "accepted")
+    assert isolated.enqueue([{**row, "context": "read teh,"}])["skipped_duplicates"] == 1
+    assert file.read_text() == "read teh, then continue"
+
+
 def test_ambiguous_legacy_exact_retry_does_not_gain_a_new_file_version(isolated, tmp_path):
     file = tmp_path / "meeting.md"
     text = "deploy actor then inspect actor"

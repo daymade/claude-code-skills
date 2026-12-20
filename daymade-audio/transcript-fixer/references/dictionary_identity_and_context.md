@@ -282,27 +282,21 @@ inference you can make from the audio, because a human typed them:
   work at once. The group itself is findable from something the transcript
   already contains — a trainer's name, a brand, a cohort label.
 
-  **`displayName` is sparse; `nickName` is not.** Setting a per-group nickname
-  is optional — measured 2026-09-16 in a 34-person cohort group, 7 had one. All
-  34 had a `nickName`. Treating the other 27 as unreachable is what leaves a
-  cohort mostly unregistered, so read both: the group nickname decides the
-  canonical spelling when the two disagree, and the WeChat nickname is what you
-  have for everyone else.
+  **Read both `displayName` and `nickName`.** A per-group nickname is optional.
+  In a fictional four-member puppet troupe, only one performer sets a group
+  nickname. Prefer the group spelling when both fields identify the same
+  person but disagree. For the other members, inspect `nickName`.
 
-  A `nickName` is often decorated, and the real name is usually still in there:
-  `文案有为王乙霖🐱京杭传媒` → 王乙霖 (a *fuller* name than the group nickname's
-  `乙霖`), `踏雪无痕（戊悦）` → 戊悦, `Eric@己强|某商学院` → 己强, `HerX庚流` → 庚流.
-  Take the name, record the decorated form as `别名`, and never convert either
-  into an `ASR 变体` — a 花名 is a name the person actually uses, not a mishearing,
-  so it is findable but never rewritten. Still never fill a gap from `remark`.
+  A decorated nickname can supply a fuller name. For example, `纸偶师·乔舟黎`
+  supplies a surname missing from the group name `舟黎`. In `月台灯（纸莺）`,
+  the text in parentheses names the performer. Mixed forms like `Ink@画梢|木偶组`
+  and `Pip雨铃` may also include a name. Record the decorated form as
+  `别名` so a lookup can find it. Keep valid aliases out of `ASR 变体` and never
+  fill a gap from `remark`.
 
-  **Register the whole group, not just the names today's file needed.** The
-  roster's second job is answering "is this string even a person" *before*
-  anyone decides it is an ASR error, and that only works for people who are in
-  it. Same 2026-09-16 cohort: 6 of the 34 had entries, and the two names that
-  got overwritten with phonetic neighbours were both in the unregistered 28.
-  A member with no known mishearing still gets a `###` entry with `身份` — it
-  costs one line and it is the line that refuses the collapse.
+  **Register the whole group.** A missing entry can make a valid name look
+  like a transcription error. Give each member a `###` heading and an `身份`
+  line even when the transcript contains no known mishearing of their name.
 - **Project delivery docs, attendee lists, contracts, reimbursement ledgers** —
   already rung 2 of the native ladder; the point here is only that they are not
   optional once the rosters come up empty.
@@ -311,15 +305,11 @@ inference you can make from the audio, because a human typed them:
 Then read the roster entry the group hands you *as a name*, not as a variant to
 be normalized away.
 
-**Real case (2026-09-16, cost two wrong fixes shipped to a pushed commit).** A
-post-class debrief named a classmate four ways across one file — `乙林/乙琳/乙玲/
-乙灵` — plus a second person as `丙胜/丙盛`. Neither was in the global roster nor
-the project ledger. Both were "resolved" by collapsing each family onto its
-transcript-majority form, which is exactly the banned move; the two fixes went
-out in a commit. The user then pointed out that the class had a WeChat group,
-whose nicknames read `乙霖-老板IP操盘-第一期` and `丙盛-ip变现-第一期` — **both
-canonical forms were the minority spellings, and both of my fixes were wrong.**
-One `--find` would have settled it before any edit was made.
+**Fictional rehearsal example.** The transcript uses `舟梨` more often than
+`舟黎`. Neither spelling appears in the roster or the project ledger. Before
+editing, run `--find` for the troupe and check the speaker's own group name,
+`舟黎-道具`. Confirm the role against the conversation. The less frequent
+spelling is correct for this speaker. Check each other speaker separately.
 
 **The shape to remember: a homophone family with no roster entry is a question,
 not a coin flip.** Enumerate the family, find the user-controlled source, and if
@@ -336,9 +326,7 @@ next run reads it instead of re-deriving. A project whose people live in a
 nicknamed group should say so in its context file, with the room's findable
 label.
 
-**The engine now refuses the banned move at both write points.** Everything
-above was prose when the 2026-09-16 pair shipped; it is since a fail-closed
-gate (`scripts/core/name_convergence_guard.py`), not a reminder. The gate
+**Check both write points.** The gate in `scripts/core/name_convergence_guard.py`
 fires when the mapping is a person-name question — the review item's `kind`
 is `entity`/`homophone`, or the pair is 2-4 CJK characters one edit apart
 (the phonetic-neighbour shape, so `--add` is gated without any kind) — at
@@ -393,10 +381,9 @@ artifact classes, not prose. (2026-10-28: first applied end-to-end on a
 **Each field line has a distinct job.** `ASR 变体` is the only one that changes
 text: each variant is rewritten to the heading. `别名` and the heading itself are
 *findable but never rewritten* — `--lookup` reports them so "is this string a
-real person" is answerable, while nothing edits them. That distinction is why a
-花名 goes on `别名`: `踏雪无痕` is a name its owner uses, and auto-replacing it
-with `戊悦` would destroy information, but a run that cannot find `踏雪无痕` at
-all is one step from deciding it is a mishearing of something else.
+real person" is answerable, while nothing edits them. In the fictional troupe,
+register `月台灯` as a `别名` for `纸莺`. Preserve the stage name in the
+transcript whenever the speaker actually used it.
 
 So an entry with no `ASR 变体` line is not a dead entry. It is the normal state
 for someone who has never been misheard, and it still does the roster's other
@@ -406,18 +393,14 @@ already gotten wrong.
 **The shape is load-bearing and a wrong one fails silently.** The loader keys on
 the `###` heading and on `- **别名**:` / `- **ASR 变体**:` lines under it. Write
 the same facts as a bullet list, a table row, or under a different heading level
-and nothing is loaded — no warning, no error, exit 0. The entry looks filed and
-is inert. A 34-person cohort written up as a markdown table scored zero on every
-one of them while reading, to a human, like a complete ledger.
+and the loader can silently miss every entry, even in a complete roster.
 
 Cheap verification checks catch silent load failures. The run prints what it actually took:
 `👥 People roster: +N person-name corrections (people.md)` — N should climb by
 roughly the variants you added. And `--lookup <the canonical name>` should
-answer from the roster; a `no trace anywhere` on a name you just filed means the
-shape is wrong, not that the file is unsaved. (2026-09-16: six new people were
-added as `- **Name**（role）— **ASR 变体**：…` bullets; `--lookup` returned zero
-for every one of them, and the rules were dead until they were rewritten as
-headings.)
+answer from the roster. If a newly added name yields `no trace anywhere`,
+check the field layout. Change entries written as `- **Name**（role）— **ASR 变体**：…`
+to headings with separate field lines and repeat the lookup.
 
 Both example shapes are worth copying. An English given name spoken inside
 Chinese speech produces misspellings (`Aida`) and

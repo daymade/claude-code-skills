@@ -24,7 +24,7 @@ uv run scripts/fix_transcription.py --list-review --review-file /absolute/canoni
 uv run scripts/fix_transcription.py --show-review 12         # full evidence + action pack
 # Decide (agent path — humans use the dashboard)
 uv run scripts/fix_transcription.py --resolve-review 12 --decision accepted --by reviewer
-uv run scripts/fix_transcription.py --resolve-review 12 --decision overridden --override-to "正确词" --authority "用户 2026-09-20 裁定：以群 displayName 为准" --note "<你的理由>"
+uv run scripts/fix_transcription.py --resolve-review 12 --decision overridden --override-to "正确词" --authority "用户裁定依据演练组 displayName" --note "<你的理由>"
 uv run scripts/fix_transcription.py --resolve-review 12 --decision kept_original   # transcript was right
 uv run scripts/fix_transcription.py --resolve-review 12 --decision reopen          # undo (reverts applied edits)
 ```
@@ -100,8 +100,15 @@ candidate conflict is retained; aggregation supplies no new authority.
 Exact recorded coordinates are a retry identity only while the strictly decoded
 UTF-8 file has its recorded content fingerprint. Changed files and old anchors
 without that fingerprint require independently unique context; they cannot borrow
-an old line number. Historical decided retries also require the actual unique
-applied context. Replaying an identical proposal for an unresolved multi-slot
+an old line number. After a body edit, the queue checks the corrected context
+before considering pending items. A short corrected phrase may appear on
+several lines. The queue can still verify a unique whole line or reconstruct
+the recorded file fingerprint by reversing the selected edit in memory.
+If the retry is ambiguous, inspect `rejected_unanchored` and submit the
+current occurrence with its exact context. A surviving typo elsewhere
+remains a separate question.
+
+Replaying an identical proposal for an unresolved multi-slot
 legacy report retains that same ambiguous question without attaching a new
 candidate, refreshing its version or claiming a physical slot.
 

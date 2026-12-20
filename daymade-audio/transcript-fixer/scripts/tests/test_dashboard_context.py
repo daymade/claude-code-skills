@@ -222,6 +222,7 @@ class TestStatusFeatureMatrix:
             "file": str(env["transcript"]), "line": 7,
             "context": "第一句话，含有目标错词在里面。",
             "kind": "wording", "domain": "other-domain", "source": "manual",
+            "domain_reason": "Test file totals across two review domains.",
         }])["added"][0]
         env["queue"].resolve(decided_id, "kept_original")
 
@@ -356,6 +357,7 @@ class TestDashboardDeepLink:
             "file": str(env["transcript"]), "line": 7,
             "context": "第一句话，含有目标错词在里面。",
             "kind": "wording", "domain": "other-domain", "source": "manual",
+            "domain_reason": "Test file totals across two review domains.",
         }])
         env["queue"].resolve(first, "kept_original")
 

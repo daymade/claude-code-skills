@@ -1043,9 +1043,8 @@ def cmd_add_correction(args: argparse.Namespace) -> None:
         sys.exit(2)
 
     # Guard 2 (fail-closed): name-convergence gate. Fires only when the new
-    # mapping is person-name shaped (2-4 char CJK, one edit apart — the
-    # 2026-09-16 乙琳→乙林 collapse shape); --note carries the authority
-    # evidence when the target is deliberately unrostered.
+    # mapping is person-name shaped (2-4 CJK characters, one edit apart).
+    # --note carries the authority evidence for unrostered targets.
     _name_convergence_refusal(
         args, args.from_text, args.to_text,
         getattr(args, "review_note", None), None,
@@ -3174,10 +3173,8 @@ def cmd_resolve_review(args: argparse.Namespace) -> None:
                          "choose --authority or --authority-record, not both", code=2)
 
     # Name-convergence gate on the two decisions that WRITE (accepted applies
-    # the suggestion, overridden applies --override-to). The 2026-09-16
-    # incident pair (乙琳→乙林, 丙盛→丙胜) entered exactly here: a majority-
-    # spelling collapse accepted with no authority named. kept_original /
-    # skipped / reopen write no target form, so they are not gated.
+    # the suggestion, overridden applies --override-to). A popular spelling
+    # still needs independent support. The other decisions write no target.
     if decision in ("accepted", "overridden"):
         nonperson_reference_validated = False
         wording_reference_validated = False
@@ -3200,11 +3197,8 @@ def cmd_resolve_review(args: argparse.Namespace) -> None:
         candidate_kind = selected_candidate.get("kind", item.kind) if selected_candidate is not None else item.kind
         candidate_evidence = selected_candidate.get("evidence") if selected_candidate is not None else item.evidence
         # An authority named AT VERDICT TIME (audio check since enqueue, a
-        # user ruling in review) has to reach the guard: the evidence column
-        # was write-once at enqueue, which deadlocked every row whose target
-        # is claimed nowhere and whose authority arrived later (2026-09-20:
-        # 67 live rows). --note deliberately does NOT feed the gate: a reason
-        # is not a citable source.
+        # user ruling in review) has to reach the guard. --note records the
+        # reason for a decision and cannot supply the authority citation.
         #
         # The authority is handed to the guard BEFORE it is persisted. It used
         # to be appended to the evidence column first, so a REFUSED verdict

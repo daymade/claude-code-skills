@@ -57,17 +57,15 @@ Source section: `references/native_ai_full_workflow.md Correction sequence 1–2
 
 Source section: `native_ai_full_workflow.md metadata provenance`.
 
-Real case (2026-09-16): a native pass corrected a name family one way, was later
-overturned by better evidence, and applied the reversal with a whole-file
-`replace('乙林', '乙霖')`. That swept the frontmatter too, turning the ledger's
-`乙玲×3/乙灵×2/乙琳→乙林` — the decision actually taken, and later found wrong —
-into `→乙霖`. The file then read as though the first pass had judged correctly;
-the misjudgment it existed to record was gone. A sibling entry degraded into the
-self-referential `丙盛→丙盛`.
+Fictional rehearsal example. An early pass records `星芽→星雅` in `asr_note`.
+A later roster check establishes `星娅`. A whole-file replacement of `星雅`
+would also change the recorded decision to `星芽→星娅`. Reversing the first
+edit globally could even leave `星芽→星芽`. Mask the ledger, correct the body,
+and record the reversal separately so both decisions remain visible.
 
 ## Evidence 10
 
 Source section: `SKILL.md action sections`.
 
-(2026-09-16: 9 rows hit these three shapes; picking
-wrong cost six retries)
+Classify each pending item before choosing a review action. Retrying an
+unchanged action does not fix a missing citation or a stale anchor.

@@ -1558,10 +1558,9 @@ class TestLedgerFrontmatterIsNotRewritten:
 
 
 class TestLedgerSafeRevertAndReanchor:
-    """asr_note 台账行故意引用旧形（"修正含：<旧形>→<正确形>"）。reopen 的回退
-    与 reanchor 的重定位都必须在台账屏蔽后工作——2026-09-20 #2241：reopen 的
-    全文计数回退把台账里唯一幸存的新形改回旧形，asr_note 一度变成「旧词→旧词」；
-    #1107：reanchor 把行重锚到 asr_note 自己那一行。"""
+    """Mask ledger citations during rollback and reanchoring. Reopening a
+    correction must not undo the ledger's copy of the new spelling. Reanchoring
+    must not select a citation when the original is gone from the body."""
 
     BODY = "正文里说的是旧词的事情。\n"
 
@@ -1572,14 +1571,14 @@ class TestLedgerSafeRevertAndReanchor:
         # 新形只活在台账里（正文从没落改）时，reopen 不许动台账、还原正文。
         p = tmp_path / "ledgered.md"
         p.write_text(self._doc(
-            ledger='asr_note: "2026-09-20 修正含：旧词->新词"\n'), encoding="utf-8")
+            ledger='asr_note: "合成示例 修正含：旧词->新词"\n'), encoding="utf-8")
         ids = queue.enqueue([_item(p, original="旧词", suggested="新词", actions=[
             {"type": "file_edit", "path": str(p), "old": "旧词", "new": "新词"},
         ])])["added"]
         queue.resolve(ids[0], "accepted")
         # 手工把正文也改掉，再撤回正文那处，让台账成为唯一幸存
         p.write_text(self._doc(
-            ledger='asr_note: "2026-09-20 修正含：旧词->新词"\n',
+            ledger='asr_note: "合成示例 修正含：旧词->新词"\n',
             body="正文里说的是新词的事情。\n"), encoding="utf-8")
         result = queue.resolve(ids[0], "reopen", note="误裁回退")
         text = p.read_text(encoding="utf-8")
@@ -1590,7 +1589,7 @@ class TestLedgerSafeRevertAndReanchor:
     def test_reopen_revert_refuses_when_only_ledger_has_it(self, queue, tmp_path):
         # 极端形状：新形全文只出现在台账行——什么都不写，并说明原因。
         p = tmp_path / "ledgered.md"
-        before = self._doc(ledger='asr_note: "2026-09-20 修正含：旧词->新词"\n')
+        before = self._doc(ledger='asr_note: "合成示例 修正含：旧词->新词"\n')
         p.write_text(before, encoding="utf-8")
         ids = queue.enqueue([_item(p, original="旧词", suggested="新词", actions=[
             {"type": "file_edit", "path": str(p), "old": "旧词", "new": "新词"},
@@ -1604,15 +1603,15 @@ class TestLedgerSafeRevertAndReanchor:
 
     def test_reanchor_ignores_ledger_occurrence(self, queue, tmp_path):
         # 旧形从正文消失、只在台账行幸存时，reanchor 必须报「不在文件里」，
-        # 而不是把行重锚到 asr_note 自己那一行（2026-09-20 #1107 形状）。
+        # 而不是把行重锚到 asr_note 自己那一行。
         p = tmp_path / "ledgered.md"
         p.write_text(self._doc(
-            ledger='asr_note: "2026-09-20 修正含：旧词->新词"\n'), encoding="utf-8")
+            ledger='asr_note: "合成示例 修正含：旧词->新词"\n'), encoding="utf-8")
         ids = queue.enqueue([_item(p, line=6, original="旧词",
                                    suggested="新词")])["added"]
         # 入队后正文那处被删掉，台账仍引用旧词
         p.write_text(self._doc(
-            ledger='asr_note: "2026-09-20 修正含：旧词->新词"\n',
+            ledger='asr_note: "合成示例 修正含：旧词->新词"\n',
             body="正文说的是别的事情。\n"), encoding="utf-8")
         with pytest.raises(ReviewQueueError, match="no longer in"):
             queue.reanchor(ids[0])
@@ -1639,14 +1638,14 @@ class TestRevertCountsOccurrencesNotLines:
 
     def _prepare(self, queue, p):
         p.write_text(self._doc(
-            ledger='asr_note: "2026-09-20 修正含：旧词->新词"\n'), encoding="utf-8")
+            ledger='asr_note: "合成示例 修正含：旧词->新词"\n'), encoding="utf-8")
         ids = queue.enqueue([_item(p, line=5, original="旧词", suggested="新词",
                                    context="旧词在后。", actions=[
             {"type": "file_edit", "path": str(p), "old": "旧词", "new": "新词"},
         ])])["added"]
         queue.resolve(ids[0], "accepted")
         assert p.read_text(encoding="utf-8") == self._doc(
-            ledger='asr_note: "2026-09-20 修正含：旧词->新词"\n',
+            ledger='asr_note: "合成示例 修正含：旧词->新词"\n',
             body="新词在先，新词在后。\n")
         return ids[0]
 
@@ -1665,7 +1664,7 @@ class TestRevertCountsOccurrencesNotLines:
         # 收窄判据不能把正常的单处还原一起拦掉
         p = tmp_path / "once.md"
         p.write_text(self._doc(
-            ledger='asr_note: "2026-09-20 修正含：旧词->新词"\n',
+            ledger='asr_note: "合成示例 修正含：旧词->新词"\n',
             body="正文里说的是旧词的事情。\n"), encoding="utf-8")
         ids = queue.enqueue([_item(p, line=5, original="旧词", suggested="新词",
                                    context="正文里说的是旧词的事情。", actions=[
@@ -1677,7 +1676,7 @@ class TestRevertCountsOccurrencesNotLines:
         (entry,) = result["revert_log"]
         assert entry["ok"] is True
         assert p.read_text(encoding="utf-8") == self._doc(
-            ledger='asr_note: "2026-09-20 修正含：旧词->新词"\n',
+            ledger='asr_note: "合成示例 修正含：旧词->新词"\n',
             body="正文里说的是旧词的事情。\n")
 
 
@@ -1694,7 +1693,7 @@ class TestRevertLedgerIsTheAsrNoteKeyNotTheWholeFrontmatter:
 
     def _doc(self, title="旧词相关会议", body="正文说的是别的事情。\n"):
         return (f"---\ntitle: {title}\n"
-                'asr_note: "2026-09-20 修正含：别的->新词"\n'
+                'asr_note: "合成示例 修正含：别的->新词"\n'
                 f"---\n\n{body}")
 
     def test_non_ledger_frontmatter_key_reverted_on_reopen(self, queue, tmp_path):
@@ -1984,22 +1983,34 @@ def test_stage1_cancelled_applied_changes_still_keep_null_offsets(stage1_deferra
     assert all(row.context_offset is None for row in stage1_deferral_queue.list_items())
 
 
-def test_stage1_prefix_overlap_preserves_independent_candidates(stage1_deferral_queue, tmp_path):
+@pytest.mark.parametrize("overlap", [True, False])
+def test_stage1_prefix_overlap_preserves_independent_candidates(stage1_deferral_queue, tmp_path, overlap):
     from core.dictionary_processor import DictionaryProcessor
 
     path = tmp_path / "prefixes.md"
-    text = "先读 actorish，再读 actor。\n"
+    if overlap:
+        # The longest variant owns its span. The short rule has two raw
+        # matches but only one deferral, so its offset must not be guessed.
+        text = "先读 actorish，再读 actor。\n"
+        expected = {(1, "actorish", text.index("actorish")), (1, "actor", None)}
+    else:
+        second = "Then actor, torish, and actor."
+        text = f"Read actorish.\n{second}\n"
+        expected = {(1, "actorish", text.index("actorish")), (2, "actor", second.index("actor")),
+                    (2, "actor", second.rindex("actor")), (2, "torish", second.index("torish"))}
     path.write_text(text, encoding="utf-8")
     pairs = {"actorish": "agentic", "actor": "agent", "torish": "tail"}
     processor = DictionaryProcessor(pairs, [], {key: {"confidence": 0.5} for key in pairs})
     output, changes = processor.process(text, review_mode=True, boundary_check=False)
     assert output == text
-    assert len(changes) == 4
+    assert len(changes) == len(expected)
     assert commands_module._enqueue_deferrals(changes, path, text, "synthetic",
-                                             original_bytes=text.encode(), stage1_text=output) == 4
+                                             original_bytes=text.encode(), stage1_text=output) == len(expected)
     rows = stage1_deferral_queue.list_items()
-    assert {(row.original_text, row.context_offset) for row in rows} == {
-        ("actorish", text.index("actorish")), ("actor", text.index("actor")),
-        ("actor", text.rindex("actor")), ("torish", text.index("torish")),
-    }
+    assert {(row.line_number, row.original_text, row.context_offset) for row in rows} == expected
+    if overlap:
+        short = next(row for row in rows if row.original_text == "actor")
+        with pytest.raises(ReAnchorNeeded):
+            stage1_deferral_queue.resolve(short.id, "accepted")
+        assert stage1_deferral_queue.get(short.id).status == "pending"
     assert path.read_text(encoding="utf-8") == text
