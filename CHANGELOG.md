@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **cloudflare-troubleshooting** (`cloudflare-troubleshooting` v1.1.3 → v1.1.4). Add an evidence-first checklist to `SKILL.md` and `references/email-routing.md` for auditing unfamiliar or Email Routing Workers before deletion (falling back from `GET .../content` 405 to `GET .../scripts/{name}`, checking `handlers`, all-zone Email Routing rules and catch-alls, and 30-day GraphQL `workersInvocationsAdaptive`, plus hardening cron-only Workers by disabling `workers.dev`).
+
 - **tunnel-doctor** (`tunnel-doctor` v1.18.33 → v1.18.34). Verify outbound routing before treating a literal-IP probe as a DNS control, and scope pre-TLS failures using physical-interface and independent-exit evidence.
 
 - **terraform-skill** (`terraform-skill` v1.5.18 → v1.6.0). Add an existing-resource adoption runbook (`references/adopt-existing-resources.md`), hash certificate DER as raw bytes, and gate the extra no-drift plan on actual apply success.
