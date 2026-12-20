@@ -69,23 +69,35 @@ cannot yet contain the candidate; do not claim that probe proves installation.
 
 For local stdio MCP servers or executable entries that invoke external CLIs under a
 GUI host (which typically spawns with a minimal `PATH` such as `/usr/bin:/bin`), also
-run the configured command `argv` under `env -i HOME="$HOME" PATH="/usr/bin:/bin:/usr/sbin:/sbin"`
-and exercise a real protocol handshake plus one read-only tool or probe call. Passing
-only in an interactive login shell misses `exit 127` failures when tools installed in
+run the configured command and arguments under a stripped environment, then exercise
+a real protocol handshake plus one bounded read-only tool or probe call. Passing only
+in an interactive login shell misses `exit 127` failures when tools installed in
 `~/.local/bin` or Homebrew paths are absent from the host's minimal `PATH`.
 
-`env -i` also removes session variables such as macOS `TMPDIR`. When the server
-discovers an already-running desktop app through session-scoped state, inspect
-its documented discovery input and preserve the actual required value in both
-the probe and real client configuration. A stripped-probe failure does not
-prove the real GUI client or desktop application is broken. Do not print
-credentials or tokens from discovery files.
+Build the probe from the actual configured command rather than copying a fixed
+environment. In Bash, store the configured executable and each argument in the `argv`
+array. For a Node/npx entry, set `NODE_DIR` to the selected Node installation's `bin`
+directory. When the current macOS discovery implementation requires session-scoped
+`TMPDIR`, use:
+
+```bash
+# argv contains the configured command and arguments; preserve the real TMPDIR.
+env -i HOME="$HOME" TMPDIR="${TMPDIR:?set to the real session value}" \
+  PATH="/usr/bin:/bin:/usr/sbin:/sbin:$NODE_DIR" \
+  "${argv[@]}"
+```
+
+The `TMPDIR` guard fails instead of silently selecting another discovery context.
+Inspect the current discovery implementation or official documentation and preserve
+only the session inputs it actually requires; do not invent a `TMPDIR` requirement
+for every server. A stripped-probe failure does not prove the real GUI client or
+desktop application is broken. Do not print credentials or tokens from discovery files.
 
 An absolute Node path is not enough when `npx` subsequently launches a package
-binary or another child process that resolves `node` through `PATH`; include
-the selected Node directory in the minimal probe `PATH`. Keep configuration
-readback, process startup, MCP `initialize`, `tools/list`, and the read-only
-business call as separate observations.
+binary or another child process that resolves `node` through `PATH`; this is why the
+example includes the selected Node directory. Keep configuration readback, process
+startup, MCP `initialize`, `tools/list`, and the read-only business call as separate
+observations.
 
 After release and synchronization, run the applicable task smoke through the actual
 installed entry when local use is in scope. Keep source, distribution-form, installed
