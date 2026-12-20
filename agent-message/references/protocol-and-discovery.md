@@ -77,6 +77,8 @@ Claude Code 当前在 `<claude-config>/sessions/<pid>.json` 登记顶层 session
 
 socket 接受字节不等于 inbound delivered。当前 receiver policy、permission-mode 与 hold/refuse 行为按 `references/official-feature.md` 判断；协议层不得伪造 permission 字段绕过。
 
+**Native send guard 被拦时的诊断顺序（2026-12-20 四次拦截实测）**：guard 的 catch-all 文本（"Native send blocked"）会吞掉多种根因——同一文本下实测三种：prepared 信封字节不匹配（Write 吃尾部换行，digest 对不上）、claim 行残留他人 `tool_use_id`（真实事件 id-less 被判 "prepared id already used"）、target 不在 session registry（`resolve_claude` 抛 `PeerError`）。被拦时先查 `~/.local/state/peer-message/coordination.sqlite3` 的 `messages` 与 `native_sends` 两表（列名是 `envelope_digest`，不是 `digest`；`messages` 看 state：reserved/accepted/not_sent，`native_sends` 看 claim 三字段），再归因。结构性根因：`native_guard.check()` 里 `resolve_claude(target)` 在 `claim_native` **之前**执行，target 已退场时 `PeerError: no Claude session matches` 在 claim 之前抛出、无 claim 写入、落入 catch-all——#2108（f47b61b45，plugin 2.1.5）修了 claim 层的 None 拒绝，未动 resolve/claim 顺序。**探针重放 `installed_check` 必须走隔离副本**：真实 DB 会被写入 claim 行（污染后续真实事件）；`default_root` 返回目录、Board 拼 `coordination.sqlite3`，隔离副本指向临时目录即可。
+
 当前 key 文件规则：
 
 ```text
