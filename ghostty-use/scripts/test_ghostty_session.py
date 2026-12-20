@@ -2548,6 +2548,14 @@ print("fifo rejected cleanly")
         ]) + "\n")
         self.assertIsNone(gs._head_cwd(str(bad_unverified), expected_sid=S_CODEX))
 
+        # Verified sessionId without any cwd before oversized line still returns None
+        no_cwd = Path(self.temp.name) / f"{S_DEAD}.jsonl"
+        no_cwd.write_text("\n".join(json.dumps(r) for r in [
+            {"type": "last-prompt", "sessionId": S_DEAD},
+            {"type": "user", "sessionId": S_DEAD, "cwd": "/tmp/demo", "image": big_img},
+        ]) + "\n")
+        self.assertIsNone(gs._head_cwd(str(no_cwd), expected_sid=S_DEAD))
+
     def test_assign_agy_sessions_falls_back_to_default_cli_store_when_env_is_isolated(self):
         fake_home = Path(self.temp.name) / "fake-home"
         default_store = fake_home / ".gemini" / "antigravity-cli"
@@ -2586,18 +2594,41 @@ print("fifo rejected cleanly")
         self.assertEqual(assigned[0]["transcript"], str(tpath))
         self.assertEqual(liveness, (ts, "ok"))
 
-        # Mixed handles across both isolated and default stores for one PID fail closed
+        # Mixed handles across both isolated and default stores for one PID fail closed,
+        # and also block a sibling PID from claiming a shared top-level SID from that overlap.
         mixed_out = (
             f"p401\nn{isolated_store / 'presence' / (S_PROSE + '.lock')}\n"
             f"n{default_store / 'presence' / (S_HEALTHY + '.lock')}\n"
+            f"p402\nn{default_store / 'presence' / (S_HEALTHY + '.lock')}\n"
         )
         with mock.patch.object(gs, "AGY_APP_DATA_DIR_OVERRIDE", None), \
              mock.patch.object(gs, "HOME", str(fake_home)), \
              mock.patch.dict(os.environ, {"ANTIGRAVITY_APP_DATA_DIR": str(isolated_store)}), \
              mock.patch("ghostty_watch.run_bounded", return_value=mixed_out):
-            mixed = gs._assign_agy_sessions([{"pid": 401, "tty": "ttys001", "tool": "agy"}], seen={})
+            mixed = gs._assign_agy_sessions([
+                {"pid": 401, "tty": "ttys001", "tool": "agy"},
+                {"pid": 402, "tty": "ttys002", "tool": "agy"},
+            ], seen={})
         self.assertNotIn("sid", mixed[0])
         self.assertIn("multiple Antigravity stores", mixed[0]["reason"])
+        self.assertNotIn("sid", mixed[1])
+        self.assertIn("ambiguous Antigravity conversation claim", mixed[1]["reason"])
+
+        # PermissionError probing the primary store falls back to default store instead of raising,
+        # and when all stores fail returns (None, "no-file").
+        orig_exists = Path.exists
+
+        def flaky_exists(path_self):
+            if str(path_self).startswith(str(isolated_store)):
+                raise PermissionError("EACCES")
+            return orig_exists(path_self)
+
+        with mock.patch.object(gs, "AGY_APP_DATA_DIR_OVERRIDE", None), \
+             mock.patch.object(gs, "HOME", str(fake_home)), \
+             mock.patch.dict(os.environ, {"ANTIGRAVITY_APP_DATA_DIR": str(isolated_store)}), \
+             mock.patch.object(Path, "exists", autospec=True, side_effect=flaky_exists):
+            self.assertEqual(gs.agy_liveness(S_HEALTHY), (ts, "ok"))
+            self.assertEqual(gs.agy_liveness(S_PROSE), (None, "no-file"))
 
 
 if __name__ == "__main__":

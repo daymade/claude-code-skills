@@ -594,6 +594,9 @@ def _assign_agy_sessions(procs, seen, *, deadline=None, counters=None):
             per_pid_unindexed[pid] = []
             per_pid_parents[pid] = []
             per_pid_presence[pid] = False
+            for _, top_level, _, open_uuids, presence_ids in matched:
+                for sid in (open_uuids | presence_ids) & top_level:
+                    claims[sid].append(pid)
             continue
         if not matched:
             per_pid_unindexed[pid] = []
@@ -753,7 +756,11 @@ def agy_liveness(sid):
     stores = _agy_candidate_stores()
     for store in stores:
         tpath = store / "brain" / sid / ".system_generated" / "logs" / "transcript.jsonl"
-        if tpath.exists():
+        try:
+            exists = tpath.exists()
+        except OSError:
+            continue
+        if exists:
             return _agy_liveness_path(str(tpath))
     tpath = stores[0] / "brain" / sid / ".system_generated" / "logs" / "transcript.jsonl"
     return _agy_liveness_path(str(tpath))
