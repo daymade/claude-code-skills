@@ -177,7 +177,8 @@ Paste this matrix into the PR description. It's denser and more verifiable than 
 
 ## 5. Capturing GUI screenshots
 
-For the PR's "Screenshots" section, capture only what's relevant to your change. Don't paste full-screen screenshots — they contain noise.
+Use this capture procedure for still images. For motion, input routing, and
+published playback checks, follow [visual demo delivery](phase4_pr_description.md#6-visual-demo-delivery).
 
 ### 5.1 macOS
 
@@ -229,7 +230,7 @@ crop = img.crop((<left>, <top>, <right>, <bottom>))
 crop.save('/tmp/screenshot_cropped.png', optimize=True)
 ```
 
-Aim for tight crops that show one piece of UI clearly. A reviewer should be able to understand the screenshot in 2 seconds.
+Crop to the changed control and the surroundings needed to understand it.
 
 ## 6. Self-audit: did you actually do everything you're about to claim?
 
@@ -249,4 +250,4 @@ For each claim, can you produce the evidence in 5 seconds? If not, the claim is 
 
 **Why this matters**: the single fastest way to lose maintainer trust is to claim something you didn't actually do, and have the maintainer try to reproduce it. Maintainers have long memories about contributors who waste their time.
 
-This is also why screenshots are valuable — they're evidence the GUI behavior you describe actually exists. Prose alone is not evidence.
+A screenshot verifies the rendered state. Use the recorded interaction when a claim depends on how that state changes.

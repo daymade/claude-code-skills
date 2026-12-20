@@ -207,7 +207,7 @@ Replying as a comment (not in PR body) means the resolution appears next to the 
 4. **Fabrication near-miss**: the first draft of the PR body said "tested with `pnpm dev` and `deplink.html` flow" — but the manual GUI flow had not actually been run yet. Caught during self-audit; rewritten to list only what was real. This is now a Phase 3 rule.
 5. **Rebase-time scope creep should be acknowledged** in the body, not hidden.
 6. **Bot reply via `gh api in_reply_to`** keeps the resolution next to the finding.
-7. **Screenshot placeholders > image hosting hacks**. The clean path is to leave `[SCREENSHOT_N_PLACEHOLDER]` in the PR body and let the user drag images into the GitHub web editor.
+7. For the current screenshot and recording workflow, use [visual demo delivery](phase4_pr_description.md#6-visual-demo-delivery).
 8. **`code-simplifier` cleanups should be a separate commit** (or a separate PR) — bundling them into a fix commit makes review harder and risks scope creep.
 9. **`--force-with-lease`, never plain `--force`** — review threads are too easy to destroy.
 10. **Self-audit "what's my evidence?" pass** before publishing the PR body catches fabrication-by-default.
