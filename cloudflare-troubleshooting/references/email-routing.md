@@ -45,6 +45,16 @@ Use a different configured source mailbox for a forwarding test: forwarding a me
 
 If local DNS uses fake-IP answers, verify MX through the project’s established independent resolver or DNS-over-HTTPS route. Diagnose records or routing only from actual provider and DNS evidence.
 
+## Auditing Unknown or Email Workers Before Deletion
+
+Before removing an unfamiliar Worker (especially an auto-named Quick Editor script with zero HTTP routes), inspect all attachment surfaces rather than assuming zero HTTP routes means unused:
+
+1. **Read the actual script source:** `GET /accounts/{account_id}/workers/scripts/{name}/content` can return `HTTP 405 method_not_allowed` on single-module or Quick Editor Workers; fetch `GET /accounts/{account_id}/workers/scripts/{name}` instead (returns multipart module source).
+2. **Check handler type and bindings:** inspect the script metadata (`handlers`, e.g. `["email"]` vs `["fetch"]` vs `["scheduled"]`), `/settings` (`bindings`), `/schedules`, `/subdomain`, `/accounts/{account_id}/workers/domains`, and every zone's `/zones/{zone_id}/workers/routes`.
+3. **Cross-check Email Routing across every active zone:** a Worker with `handlers: ["email"]` can be actively receiving mail without any HTTP route or cron. Scan `/zones/{zone_id}/email/routing/rules` and `/zones/{zone_id}/email/routing/rules/catch_all` across all zones in the account for references to the script name.
+4. **Verify recent invocations:** query Cloudflare GraphQL (`workersInvocationsAdaptive`, e.g. 30-day window filtered by `scriptName`) to confirm zero recent traffic before deleting, then re-list `/accounts/{account_id}/workers/scripts` after deletion to confirm removal.
+5. **Hardening cron-only utility Workers:** when deploying a scheduled-only Worker (such as a periodic health/keepalive job), omit the `fetch` handler, store tokens in `secret_text` bindings, and disable the `workers.dev` subdomain (`POST /accounts/{account_id}/workers/scripts/{name}/subdomain` with `{"enabled": false, "previews_enabled": false}`) so no public HTTP endpoint is exposed.
+
 ## Reference contract
 
 See the official [Email Routing API](https://developers.cloudflare.com/api/resources/email_routing/) and [Email Routing documentation](https://developers.cloudflare.com/email-routing/). The endpoint sequence above was exercised against a configured forwarding domain in September 2026; an enabled explicit alias, verified destination and unchanged catch-all were read through the API, then actual destination Inbox arrival was checked. That observation supports this readback workflow, not a claim that every account uses the same mail product.

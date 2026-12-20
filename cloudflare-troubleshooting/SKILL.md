@@ -100,7 +100,7 @@ curl -X POST "https://api.cloudflare.com/client/v4/zones/{zone_id}/purge_cache" 
 
 ### Email Routing and Forwarding
 
-For alias delivery, destination verification, catch-all behavior or forwarding MX issues, follow [Email Routing](references/email-routing.md). It supplies the account/zone API read sequence and separates saved configuration from actual Inbox arrival.
+For alias delivery, destination verification, catch-all behavior, forwarding MX issues, or auditing an unknown/orphan Worker before deletion (including `handlers: ["email"]` Workers and cron-only Workers), follow [Email Routing](references/email-routing.md). It supplies the account/zone API read sequence and separates saved configuration from actual Inbox arrival.
 
 ### DNS Issues
 
