@@ -115,6 +115,23 @@ profile setup; intercepting a shell function named `claude` cannot cover `comman
 claude` or an absolute native path. Ordinary `claude-profile` calls retain their
 existing behavior.
 
+### Desktop orchestrators and non-OAuth CLI wrappers
+
+When a third-party desktop IDE or multi-agent orchestrator (such as Orca) runs
+its structured native Chat mode against Claude, it typically requires official
+Anthropic OAuth sign-in and rejects custom API-key profiles. To wire a
+third-party or self-hosted profile without official login:
+
+1. Switch that agent's launch mode in the orchestrator settings from native Chat
+   to **CLI** mode.
+2. Point its command to a secret-free executable wrapper (e.g.,
+   `~/.local/bin/orca-<profile>`) that sources the host's own shell profile for
+   its per-profile auth token, sets `CLAUDE_CONFIG_DIR="$HOME/.claude-profiles/<profile>"`,
+   and `exec`s the resolved `claude` binary with `--settings "$HOME/.claude/settings/<profile>.json" "$@"`.
+3. On multi-host setups, install the secret-free wrapper on each host so every
+   machine reads its own local environment variables — never copy plaintext
+   tokens across machines.
+
 ## One-Click Setup Workflow
 
 When the user says something like "set up Claude Code profiles" or "I want to use Kimi and DeepSeek in different windows":
