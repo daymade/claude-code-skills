@@ -851,7 +851,9 @@ For a native payload limit or a rejected preparation, use its
 Keep native-guard installation, recovery and actual-host acceptance in that workflow;
 do not duplicate its parameters here. Reply lookup, transport and discovery
 details belong in [the transport and receiver-evidence SOP](agent-message/references/protocol-and-discovery.md).
-Enter that SOP when diagnosing delayed Codex coordination or comparing live and queued receipts.
+Enter that SOP when diagnosing delayed Codex coordination, comparing live and queued receipts,
+or messaging Orca bots/chats/workers/runs/terminals (including isolated Orca Bot sessions) via
+its [Orca orchestration transport section](agent-message/references/protocol-and-discovery.md#37-orca-编排通道).
 Before a diagnostic pause, marker-only reply or no-tools request to a running session, enter
 [diagnostic coordination](agent-message/references/coordination-and-learning-loop.md#诊断消息与执行隔离).
 Before asking about mutable ownership or a publication window, use the

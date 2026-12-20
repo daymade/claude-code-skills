@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Bridge local Claude Code, Codex, and Antigravity sessions not covered by native tools.
+"""Bridge local agent sessions not covered by native tools (Claude Code, Codex, Antigravity, DSH, Orca).
 
 Use the current host's native discovery, messaging, and return channel first.
 Use this CLI only for uncovered targets or script callers, never to bypass
@@ -7,7 +7,8 @@ denied or Held messages. This script cannot inspect a model's available tools.
 
 Discovery targets use `claude-session:<uuid>`, `claude-pid:<pid>`,
 `codex:<thread-id>`, `antigravity:<conversation-id>` (alias `agy:<uuid>`),
-or `dsh:<endpoint-id>`.
+`dsh:<endpoint-id>`, or `orca:<bot|session|dispatch|run|term>:<id>`
+(including `orca:bot:<Name>/<chat-id>`).
 Unambiguous >=8-hex-digit UUID prefixes expand automatically (failing closed on
 collisions). Legacy targets use `claude:<pid-or-name-or-session-id>` or
 `codex:<thread-id-or-exact-name>`. Shared state resolves via
@@ -3552,7 +3553,7 @@ def common_message_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--message", help="inline message text")
     parser.add_argument(
         "--from", "--from-name", dest="sender",
-        help="resolvable Claude, Codex, Antigravity or DSH sender address, or 'local-script'; "
+        help="resolvable Claude, Codex, Antigravity, DSH, or Orca sender address, or 'local-script'; "
         "when omitted, auto-detects the current Claude/Codex/Antigravity/DSH host (failing closed if "
         "multiple host envs are set) and falls back to 'local-script' outside agent hosts",
     )
@@ -3711,7 +3712,7 @@ def prepare_coordination(board, args, target, body, sender, *, dsh_return_addres
     except PeerError as exc:
         if exc.exit_code == EXIT_TARGET and sender != "local-script":
             raise PeerError(
-                f"{exc}; --from must be a resolvable Claude/Codex/Antigravity/DSH address or 'local-script' "
+                f"{exc}; --from must be a resolvable Claude/Codex/Antigravity/DSH/Orca address or 'local-script' "
                 "(omit --from for a one-way --kind notice from an unsupported host and "
                 "state sender identity in the message body)",
                 EXIT_TARGET,

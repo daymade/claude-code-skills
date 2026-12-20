@@ -276,7 +276,7 @@ claude plugin install github-repo-rescue@daymade-skills
 # Teams 通信
 claude plugin install teams-channel-post-writer@daymade-skills
 
-# 本机 Claude/Codex/Antigravity Agent 通讯（替代 peer-message）
+# 本机跨宿主 Agent 通讯与协调（替代 peer-message）
 claude plugin install agent-message@daymade-skills
 
 # Repomix 提取
@@ -570,23 +570,21 @@ CC-Switch 支持以下中国 AI 服务提供商：
 
 ---
 
-### **agent-message** - 本机 Claude/Codex/Antigravity Agent 通讯
+### **agent-message** - 本机跨宿主 Agent 通讯与协调
 
-替代原 `peer-message`（原包保留为兼容别名与可执行转发层）。内置本机共享协调记录，维护任务与资源声明、软租约（`--ttl` / `coord renew`）、重复请求抑制和短时窗口有效期。
-首次调用自动初始化，不依赖 Agent Fleet 或常驻进程；原生通信仍走原生工具，
-按[协调流程](agent-message/references/local-coordination.md)执行发送前检查与收件分流。
+替代原 `peer-message`（原包保留为兼容别名与可执行转发层）。任务与资源声明、软租约、原生前置检查与收件分流按[协调流程](agent-message/references/local-coordination.md)执行。
 
 原跨机器配对预览已退役；跨机器或跨用户零信任 Agent 通信请改用 **Agent Use**（`https://useagent.app`）。
 
 > **安装**：`claude plugin install agent-message@daymade-skills`
 
-当前宿主原生工具能覆盖目标时，直接使用其发现、发送、回传和等待机制。仅为原生工具未覆盖的本机 Claude Code / Codex / Antigravity（`agy`）目标补齐脚本通信，或在协调证据需要核实时加载本 Skill。
+支持的目标范围（Claude Code / Codex / Antigravity / DSH / Orca）、原生优先原则与补缺通道见[路由合同](agent-message/SKILL.md)。
 
 **使用场景：**
 - 向已确认、原生工具未覆盖的独立目标发送依赖、暂停、交接或完成通知
-- 一键回复（`reply <id>`）、基于 `kqueue` 的零轮询等待（`wait`）与三产品统一收件箱（`inbox`）
+- 一键回复（`reply <id>`）、基于 `kqueue` 的零轮询等待（`wait`）与跨宿主统一收件箱（`inbox`）
 - 按原消息查询对应回复，无需手工检查本地消息存储
-- 从脚本或其他产品访问原生工具未覆盖的 Claude/Codex/Antigravity inbox；第三方 provider 本身不是使用补缺通道的依据
+- 从脚本或其他产品访问原生工具未覆盖的本机收件箱或 Orca 编排目标；第三方 provider 本身不是使用补缺通道的依据
 - 共享 checkout 上别人的未提交改动、锁或分支挡住了你——先核实它是否真在飞，再问属主，别自己停手或绕开
 - 向经过确认的目标清单广播同一条协调消息
 

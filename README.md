@@ -282,7 +282,7 @@ claude plugin install github-repo-rescue@daymade-skills
 # Teams communication
 claude plugin install teams-channel-post-writer@daymade-skills
 
-# Local Claude/Codex/Antigravity agent messaging (replaces peer-message)
+# Local cross-agent messaging & coordination (replaces peer-message)
 claude plugin install agent-message@daymade-skills
 
 # Ghostty terminal session snapshot/restore
@@ -560,7 +560,7 @@ Creates educational Teams channel posts for internal knowledge sharing.
 
 ---
 
-### **agent-message** - Local Claude/Codex/Antigravity Agent Communication
+### **agent-message** - Local Cross-Agent Communication & Coordination
 
 Replaces `peer-message` (retained as a thin compatibility alias/forwarder shim). Follow the [local coordination workflow](agent-message/references/local-coordination.md)
 for task/resource declarations, soft TTL leases, native preflight installation, recovery and receiver checks.
@@ -569,13 +569,13 @@ The former cross-machine paired-network preview has been retired; for cross-mach
 
 > **Install**: `claude plugin install agent-message@daymade-skills`
 
-Follow the [routing contract](agent-message/SKILL.md) for native communication and transport gaps.
+Follow the [routing contract](agent-message/SKILL.md) for supported targets (Claude Code, Codex, Antigravity, DSH, Orca), native communication, and transport gaps.
 
 **When to use:**
-- Sending a dependency, pause, handoff, or completion notice to an independently identified Claude Code, Codex, or Antigravity (`agy`) target outside the current native tools' scope
-- One-command replies (`reply <id>`), OS-level zero-polling waiting (`wait`), and unified 3-provider inbox (`inbox`)
+- Sending a dependency, pause, handoff, or completion notice to an independently identified local agent target outside the current native tools' scope
+- One-command replies (`reply <id>`), OS-level zero-polling waiting (`wait`), and unified cross-host inbox (`inbox`)
 - Finding replies to a specific coordination message without manually inspecting local message stores
-- Reaching a Claude/Codex/Antigravity inbox from a script or another product when native tools do not cover it; a third-party provider alone is not a reason to use the fallback
+- Reaching an uncovered local inbox or Orca orchestration target from a script or another product when native tools do not cover it; a third-party provider alone is not a reason to use the fallback
 - Unblocking messages held for per-message manual approval on an unattended endpoint (`crossSessionInbound`)
 - An inbound peer message asserting facts about your session or shared state, or asking you to pause/release — verify the premise against its own authority before acting
 - Another session's uncommitted edits, lock, or branch is in your way on a shared checkout — verify it is live, then ask the owner before waiting or working around it
