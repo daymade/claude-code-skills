@@ -73,6 +73,9 @@ def main():
                     help="dist beyond this is strictly base (hard assert)")
     ap.add_argument("--highpass",
                     help="optional diagnostic: base vs cleaned highpass stack (2x, text region)")
+    ap.add_argument("--region", default="120,30,420,300",
+                    help="text region x0,y0,x1,y1 for the highpass view (default: "
+                         "120,30,420,300; clamped to the image)")
     args = ap.parse_args()
 
     base = imread_unicode(args.base).astype(np.float64)  # BGR
@@ -158,8 +161,15 @@ def main():
     print(f"cleaned written: {args.out}")
 
     if args.highpass:
-        # 2x highpass stack of the text region (base on top, cleaned below)
-        x0, y0, x1, y1 = 120, 30, 420, 300
+        # 2x highpass stack of the text region (base on top, cleaned below).
+        # Default region is the dogfooded 120,30,420,300; clamp to the image so
+        # smaller inputs cannot produce an empty slice.
+        x0, y0, x1, y1 = (int(v) for v in args.region.split(","))
+        H, W = base8.shape[:2]
+        x0, x1 = max(0, min(x0, W - 1)), min(x1, W)
+        y0, y1 = max(0, min(y0, H - 1)), min(y1, H)
+        if x1 <= x0 or y1 <= y0:
+            raise SystemExit("error: highpass region is empty after clamping to the image")
         g0, g1 = cv2.cvtColor(base8, cv2.COLOR_BGR2GRAY).astype(np.float64), \
                  cv2.cvtColor(out8, cv2.COLOR_BGR2GRAY).astype(np.float64)
         def hpvis(g):

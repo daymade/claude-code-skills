@@ -217,10 +217,11 @@ them in one call:
   hard; dark = zero change.
 
 Companion diagnosis: `scripts/region_diag.py --band-stats` prints the
-two-layer ring-band statistics (near-ring 1-3px, outer-halo 3-8px around the
-Otsu core) with brighter/darker-than-background percentages; `--highpass`
-renders the 2× emboss view. Use band-stats to locate the residue, highpass to
-judge whether the texture is right.
+two-layer ring-band statistics (near-ring 2-4px, outer-halo 4-11px around the
+Otsu core — measured spans; the labels name the 3×3-kernel dilate-difference
+convention, not an exact ring width) with brighter/darker-than-background
+percentages; `--highpass` renders the 2× emboss view. Use band-stats to locate
+the residue, highpass to judge whether the texture is right.
 
 ## Text projection helpers
 

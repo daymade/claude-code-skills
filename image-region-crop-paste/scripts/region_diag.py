@@ -35,8 +35,8 @@ def ring_stats(gray, label, bg_mean):
     d1 = cv2.dilate(ink, k, iterations=1) > 0
     d3 = cv2.dilate(ink, k, iterations=3) > 0
     d8 = cv2.dilate(ink, k, iterations=8) > 0
-    for name, m in [("near-ring(1-3px outside ink)", d3 & ~d1),
-                    ("outer-halo(3-8px)", d8 & ~d3)]:
+    for name, m in [("near-ring(2-4px outside ink)", d3 & ~d1),
+                    ("outer-halo(4-11px)", d8 & ~d3)]:
         v = gray[m]
         if v.size == 0:
             print(f"{label} {name}: n=0")
@@ -67,12 +67,19 @@ def main():
         ring_stats(gray, "base", bg)
 
     if args.highpass:
+        H, W = gray.shape
         if args.region:
             x0, y0, x1, y1 = (int(v) for v in args.region.split(","))
+            x0, x1 = max(0, min(x0, W - 1)), min(x1, W)
+            y0, y1 = max(0, min(y0, H - 1)), min(y1, H)
+            if x1 <= x0 or y1 <= y0:
+                raise SystemExit("error: --region is empty after clamping to the image")
         else:
             blur8 = cv2.GaussianBlur(np.rint(gray).astype(np.uint8), (5, 5), 0)
             _, ink = cv2.threshold(blur8, 0, 255, cv2.THRESH_BINARY_INV + cv2.THRESH_OTSU)
             ys, xs = np.nonzero(ink)
+            if len(xs) == 0:
+                raise SystemExit("error: no ink detected (all-ink image, degenerate Otsu)")
             m = 30
             x0, x1 = max(0, int(xs.min()) - m), min(gray.shape[1], int(xs.max()) + m)
             y0, y1 = max(0, int(ys.min()) - m), min(gray.shape[0], int(ys.max()) + m)

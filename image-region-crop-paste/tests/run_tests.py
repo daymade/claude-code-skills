@@ -252,6 +252,17 @@ def test_region_clean(tmp, src_path):
     rc2, out2 = run("region_clean.py", "--base", big_path, "--ref", big_path,
                     "--out", os.path.join(tmp, "x.png"))
     check("too-few-clean-pixels rejected", rc2 != 0 and "too few clean pixels" in out2)
+    # adversarial: tiny image + highpass must clamp (fixture 400x300 with a
+    # default 120,30,420,300 region exceeds the 400-wide image)
+    tiny = np.full((100, 100, 3), 200.0, np.float64)
+    tiny[40:60, 20:80] = [36.0, 58.0, 70.0]
+    tiny_path = os.path.join(tmp, "tiny.png")
+    imwrite(tiny_path, np.rint(tiny).astype(np.uint8))
+    rc3, out3 = run("region_clean.py", "--base", tiny_path, "--ref", tiny_path,
+                    "--out", os.path.join(tmp, "tiny-clean.png"),
+                    "--highpass", os.path.join(tmp, "tiny-hp.png"))
+    check("tiny-image highpass clamps, exit 0", rc3 == 0,
+          out3.strip().splitlines()[-1] if out3 else "")
 
 
 def test_region_diag(tmp, src_path):
@@ -264,6 +275,12 @@ def test_region_diag(tmp, src_path):
     hp = os.path.join(tmp, "hp.png")
     rc2, out2 = run("region_diag.py", "--image", src_path, "--highpass", hp)
     check("region_diag highpass exit 0", rc2 == 0 and os.path.exists(hp))
+    # adversarial: --region beyond the image bounds must clamp to the image,
+    # not crash on an empty slice (clamped region prints the actual bounds)
+    rc3, out3 = run("region_diag.py", "--image", src_path, "--highpass",
+                    os.path.join(tmp, "hp2.png"), "--region", "500,500,900,900")
+    check("region_diag OOB region clamps", rc3 == 0 and "399,299" in out3,
+          out3.strip().splitlines()[-1] if out3 else "")
 
 
 def test_check_views(tmp, src_path):
