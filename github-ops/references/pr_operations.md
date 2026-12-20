@@ -353,7 +353,11 @@ source scans and the checked `gh` wrapper do not perform or enforce this UI dele
    require an empty diff or accept a missing/error response as proof. Check the refreshed UI's
    deleted marker when API evidence is unavailable or ambiguous. Changed retained content or
    incomplete history leaves the result partial, not complete. Report this revision-content
-   result separately from old Git objects, caches and forks.
+   result separately from old Git objects, caches and forks. When auditing whether associated
+   GitHub Actions runs on the PR's old head or merge commits also exposed sensitive text,
+   inspect their artifacts (`repos/OWNER/REPO/actions/runs/<id>/artifacts`) and read-only logs
+   (`gh run view <id> --log`) before proposing irreversible run deletion; zero matches across
+   the full logs and zero artifacts close the CI surface without deleting historical audit trails.
 
 GitHub retains who edited and when after revision-content deletion. See the
 [official edit-history procedure](https://docs.github.com/en/communities/moderating-comments-and-conversations/tracking-changes-in-a-comment)
