@@ -117,6 +117,7 @@
 2. **标签选中值类型**：本例 Ghostty 的 `AXRadioButton.value` 是字符串 `'true'`，因此用 `value === 'true'` 比较，不用布尔真值判断；先检查当前返回类型，避免把字符串 `'false'` 也当成真值。
 3. **滚动错误回执**：`no scroll movement / already at end` 只作为该后端调用的结果，不能直接当成“已确认没有移动”。每次只执行一次滚动，随后用新的 `app.getState` 或截图独立比较滚动前后正文、选中标签与输入区，再决定是否重试。动作调用附带的截图可能先于动作，不能替代动作后的新观察。
 4. **窗口句柄失效**：`stale_window` 时通过当前 SDK 的窗口目录接口（本例为 `listWindows()`）重新取得窗口，再做新观察并绑定 `snapshot_id` / `window_id`，不重放旧点击。若选中标签已变化或观察到用户接管，停止输入并让出。
+5. **多 Tab 批量遍历防 1 MiB 溢出**：在单次 `js` 调用中循环读取多标签终端窗口（如 20+ Tab）时，`app.getState({ mode: 'ax' })` 默认 `emit: true` 会将每个 Tab 的完整滚动缓冲 diff 持续打印到 stdout，遍历 2–4 个 Tab 即触发 `Error: execution output exceeds 1 MiB` 中断。批量巡检须显式传 `{ mode: 'ax', emit: false }` 并在循环内复用最新 `state`（每个 Tab 仅 1 次 `getState`），仅从内存 `state.nodes` 提取有界摘要输出，结束后切回原活跃 Tab。
 
 ### 批量清理邮件
 
