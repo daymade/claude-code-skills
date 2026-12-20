@@ -320,7 +320,7 @@ def _prepared_core(envelope, metadata_start, message_id):
             hint = match.group("hint") or ""
             reply = html.unescape(attrs.get("from") or "")
             reply_hint = (
-                reply.startswith(("codex:", "antigravity:", "claude-session:", "claude-pid:", "dsh:"))
+                reply.startswith(("codex:", "antigravity:", "claude-session:", "claude-pid:", "dsh:", "orca:"))
                 and hint == f" [reply: peer.py send {reply}]"
             )
             session_hint = re.fullmatch(r" \[from-session: [^\s\[\]]+\]", hint)
