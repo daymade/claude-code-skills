@@ -129,6 +129,36 @@ representations, retain that result rather than diagnosing this mismatch. The lo
 this numeric representation only. Before publishing, exercise the real wrapper's input construction
 and saved-plan comparison too; a direct CLI control does not prove the wrapper forwarded the file.
 
+### Hash certificate DER as raw bytes
+
+Terraform strings contain Unicode characters, not arbitrary bytes. Its
+`base64decode()` also interprets decoded bytes as UTF-8 and errors when they are
+not valid UTF-8. X.509 DER is binary, so do not decode a base64-encoded leaf and
+pass the result through Terraform string functions to compute its SHA-256.
+Decode and hash the raw bytes outside that string path, then pass the resulting
+hex digest into Terraform as an ordinary value. Keep leaf-only DER distinct from
+the fullchain PEM and keep the digest encoding explicit.
+
+```bash
+python3 - "$LEAF_PEM" <<'PY'
+import hashlib
+import subprocess
+import sys
+
+der = subprocess.run(
+    ["openssl", "x509", "-in", sys.argv[1], "-outform", "DER"],
+    check=True,
+    stdout=subprocess.PIPE,
+).stdout
+print(hashlib.sha256(der).hexdigest())
+PY
+```
+
+Require successful PEM parsing and compare the lowercase digest with the
+consumer's independently derived value. A raw-byte hash function that reads a
+file directly is also valid when its binary and output-encoding contract is
+explicit; do not substitute a base64-encoded SHA-256 value for lowercase hex.
+
 ## 2. One environment schema
 
 Define runtime-required keys once in a machine-readable manifest or derive them from the canonical
@@ -345,6 +375,22 @@ cleanup failure and the workflow's failure visible. Neither a green job nor `ter
 can replace the required application proof, and retained proof does not authorize deleting an unknown
 executor or bypassing the next environment's isolation requirements.
 
+### Gate the extra no-drift plan on actual apply success
+
+Run the additional fresh-plan/no-drift step only after the operation's apply step
+actually succeeded. Do not run a second plan merely because the first saved plan
+exists, and do not delete the fresh-plan gate from a real apply. Update the
+workflow condition, final result calculation and behavior tests in the same
+change; a green step graph with a stale finalizer can still report the wrong
+outcome.
+
+| Operation state | Post-apply fresh plan | Overall evidence result |
+|---|---|---|
+| Read-only verify, healthy not-due or another path with no apply | Skip the extra step; retain the primary operation's own plan and live checks | Verify only the operation that ran. A healthy not-due is not a successful renewal. |
+| Changes planned, apply missing, skipped or failed | Do not label a later plan “post-apply” | Keep the release incomplete; inspect actual side effects before recovery. |
+| Apply succeeded | Require a fresh plan with zero changes and all required live verifiers | Missing, failed or drifting fresh-plan evidence keeps the release unaccepted. |
+| Apply succeeded, then cleanup failed | Preserve the successful apply and fresh-plan/live evidence separately | Retry only safe cleanup; do not repeat the apply for a green wrapper. |
+
 Choose recovery from the independently observed side effects:
 
 | Established state | Recovery through the canonical release entry |
@@ -444,6 +490,8 @@ outcomes are part of the release. A signed URL or a moving playhead does not est
 - Alibaba Cloud: SLS evaluate-expression operators and evaluation behavior:
   <https://www.alibabacloud.com/help/en/sls/syntax-of-evaluate-expressions>
 
+- HashiCorp: `base64decode` interprets decoded bytes as UTF-8 and rejects arbitrary binary:
+  <https://developer.hashicorp.com/terraform/language/functions/base64decode>
 - HashiCorp: provisioners are a last resort because their behavior is not predictably modeled:
   <https://developer.hashicorp.com/terraform/language/provisioners>
 - HashiCorp: saved-plan apply executes the reviewed plan without another approval prompt:
