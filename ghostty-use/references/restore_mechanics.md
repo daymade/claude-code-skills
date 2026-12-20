@@ -493,15 +493,19 @@ before rotating it.
    `terminal_id + tty + pid`) so the old process releases its
    `presence/<sid>.lock` flock without closing the tab. Verify with `ps -t <tty>`
    that only the shell remains.
-2. **Open a new tab in the same window and restore its title.**
-   Create a new native Ghostty tab via `ghostty_windows.open_restore_tab` (carrying
-   the recorded `cwd`, `window_id`, and original tab title / `name override`).
-3. **Resume the same conversation under the new account.**
-   Launch `agy --dangerously-skip-permissions --conversation=<sid>` (or the user's
-   configured `agy` resume alias) in the new tab so the fresh process picks up the
-   currently signed-in Google account and current `agy` binary. Verify via
-   `ps -t <new-tty>` and `ghostty_watch.py probe` that the new process owns `<sid>`.
-4. **Rewind past the quota error and re-submit (`Escape × 2 → Up → Return → Return`).**
+2. **Open a new tab in the target window, restore its title, and resume under the new account.**
+   Create a new native Ghostty tab via `ghostty_windows.open_restore_tab(command, cwd=..., window_id=..., selected_tab_id=..., tab_title=...)`
+   (note that `window_id` asserts against Ghostty's `front window`, so ensure the
+   target window is frontmost under foreground authorization, or omit `window_id`
+   when creating in the current front window; `tab_title` sets `name override`).
+   Pass `agy --conversation=<sid>` as `command` while preserving the original
+   tab's recorded flags (include `--dangerously-skip-permissions` only when
+   present in the original `cmdline`, or use the user's configured `agy` resume
+   alias / `ghostty_session.restore_cmd` output) so the fresh process picks up
+   the currently signed-in Google account and current `agy` binary without
+   escalating permissions. Verify via `ps -t <new-tty>` and
+   `ghostty_watch.py probe` that the new process owns `<sid>`.
+3. **Rewind past the quota error and re-submit (`Escape × 2 → Up → Return → Return`).**
    When the conversation tail stopped on `Individual quota reached` / `0% remaining`,
    press `Escape` twice to open `Rewind Conversation (chat only)`.
    - The picker opens with the cursor on `> (current)` at the bottom. Press `Up`
