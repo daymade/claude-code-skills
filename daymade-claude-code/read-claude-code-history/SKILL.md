@@ -424,6 +424,12 @@ Key invariants:
 - Opens `conversation_summaries.db` strictly read-only (`?mode=ro`) and refuses to fall back to a
   raw corpus scan when the DB is missing or conversations are unindexed; always read the reported
   `unindexed_brain_dirs`, `stale_db_timestamp_count`, and `fts_indexed_conversations` coverage numbers.
+- **Isolated host `ANTIGRAVITY_APP_DATA_DIR` overrides**: `read_antigravity_session.py` honors
+  `ANTIGRAVITY_APP_DATA_DIR` whenever `--app-data-dir` is omitted. Inside a host or bot runtime that
+  injects a per-session `ANTIGRAVITY_APP_DATA_DIR`, `--list` and `--query` silently read that
+  isolated store (often yielding zero hits) instead of the user's main CLI history. Check the
+  printed `Store:` line and pass `--app-data-dir ~/.gemini/antigravity-cli` explicitly when querying
+  the main Antigravity CLI store.
 - `conversation_summaries.last_modified_time` can lag behind actual writes when an older session is
   resumed or an `agy` process is killed abruptly. `--list` performs a `stat`-only check (never reads
   transcript bodies) to surface `stale_db_timestamp_count`; pass `--sort activity` to rank by
