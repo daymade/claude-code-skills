@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **tunnel-doctor** (`tunnel-doctor` v1.18.33 → v1.18.34). Verify outbound routing before treating a literal-IP probe as a DNS control, and scope pre-TLS failures using physical-interface and independent-exit evidence.
+
 - **terraform-skill** (`terraform-skill` v1.5.18 → v1.6.0). Add an existing-resource adoption runbook (`references/adopt-existing-resources.md`), hash certificate DER as raw bytes, and gate the extra no-drift plan on actual apply success.
 - **github-ops** (`github-ops` v1.20.35 → v1.20.36). Add independently readable sanitized run-log receipts, distinguish nonempty remotes from truly empty ones during first-push history selection, preserve published refs during metadata replay, and extend first-push email-protection preflight to private repositories.
 - **prior-work-retrieval**, **claude-code-hooks**, and **claude-switch-models-setup** (`daymade-claude-code` v5.3.75 → v5.3.76). (1) Honor a real user's standalone flow cancellation only for an active prior-work requirement, failing closed on ambiguous/interrogative opt-outs with bidirectional regression tests, and document fail-closed Stop calibration instrument validity; (2) Align profile-instruction setup, recovery, and CLI guidance, distinguishing base-owned vs external broken symlinks and non-regular `CLAUDE.md` handling with preservation regressions.
