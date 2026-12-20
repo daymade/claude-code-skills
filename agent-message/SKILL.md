@@ -10,11 +10,11 @@ description: >-
 
 # agent-message — 本机跨会话通信与协调
 
-对 Claude Code、Codex 与 Antigravity（`agy`）执行同一条原则：**原生优先**。先检查当前宿主实际暴露的通信工具及其目标范围（有工具发现入口先查原生工具）；原生能到就用原生，不另跑脚本 `send/broadcast/verify/replies`。只有原生工具未覆盖的独立会话、跨产品目标或脚本回帖才走本 Skill 的 transport。独立会话的归属、共享资源与请求生命周期由 `coord` 维护（默认共用状态目录 `AGENT_MESSAGE_STATE_DIR` → `PEER_MESSAGE_STATE_DIR` → `~/.local/state/peer-message`，升级零数据丢失）；原生父子任务与 swarm board 不增加这层登记。
+对 Claude Code、Codex、Antigravity（`agy`）与 Orca 等宿主执行同一条原则：**原生优先**。先检查当前宿主实际暴露的通信工具及其目标范围（有工具发现入口先查原生工具）；原生能到就用原生，不另跑脚本 `send/broadcast/verify/replies`。只有原生工具未覆盖的独立会话、跨产品目标或脚本回帖才走本 Skill 的 transport。独立会话的归属、共享资源与请求生命周期由 `coord` 维护（默认共用状态目录 `AGENT_MESSAGE_STATE_DIR` → `PEER_MESSAGE_STATE_DIR` → `~/.local/state/peer-message`，升级零数据丢失）；原生父子任务与 swarm board 不增加这层登记。
 
 不要用产品名、模型名或安装包定义代替当前工具可用性；权限拒绝、Held、超时或结果不明都不是换通道或改权限的依据。运行 `scripts/peer.py` 需要 Python 3.10+；先将 `PEER_SKILL_ROOT` 设为本次加载的 `SKILL.md` 所在绝对目录（不要误用当前项目目录）。
 
-## 日常六动词速查
+## 日常命令速查
 
 地址支持完整规范键（`claude-session:<uuid>`、`codex:<uuid>`、`antigravity:<uuid>` / 别名 `agy:<uuid>`、`dsh:<id>`、`orca:bot:<Name>[/<chat-id>]` / `orca:dispatch:<id>` / `orca:run:<id>` / `orca:session:<id>` / `orca:term:<handle>`）与唯一 `>=8` 位 hex 前缀（冲突时 fail-closed 报错并列出候选）。先查对应子命令 `--help` 核对当前参数，不从外部文档抄旧语法。
 
@@ -24,7 +24,7 @@ description: >-
 | `send` | `python3 "$P" send <target> [file\|-\|--message TEXT] [--from <addr>] [--kind notice\|request\|state] [--topic <t>] [--expires-in <sec>] [--wait-reply <sec>] [--json]` | 自动去重并按目标状态选路（含 `orca:` 目标走 `orca orchestration send --body-file -`，支持 `--orca-type`/`--orca-priority`/`--orca-chat`/`--orca-on`/`--orca-on-client`）；多行/含引号正文优先写 UTF-8 文件或传 `-` 走 stdin，绝不把任意文本插值进 shell |
 | `reply` | `python3 "$P" reply <msg-id-or-8hex> [file\|-\|--message TEXT] [--from <addr>] [--wait-reply <sec>] [--json]` | 自动反查原发送方、`topic` 与 `thread_id`，发 `kind=reply` 并在 `accepted` 时自动结清原入站协调行。原 request 已过期或关闭时仍退出 `0`，用 `--json` 检查 `status=suppressed_closed_reply` 和 `transport_status=not_sent`。仍需告知对方会改变其下一步的状态或交接结果时，另发 `--kind notice --topic <topic> --event <event>` |
 | `wait` | `python3 "$P" wait (--message-id <id> \| --inbox) [target] [--timeout 60] [--json]` | 基于 `kqueue`（或有界回退）零轮询等待回复/新入站；超时退出 11 并给 `next_command`。**活 TUI 唤醒**：放进宿主后台任务运行，有新消息立即自动唤醒当前会话 |
-| `inbox` | `python3 "$P" inbox [target] [--all] [--ack] [--json]` | 统一读取 Claude/Codex/Antigravity 未读入站并合并未关闭 `coord` 待办；`--ack` 仅推进本地游标，不改写宿主 transcript/SQLite |
+| `inbox` | `python3 "$P" inbox [target] [--all] [--ack] [--json]` | 统一读取当前或指定宿主（Claude / Codex / Antigravity / DSH / Orca）未读入站并合并未关闭 `coord` 待办；`--ack` 仅推进本地游标（不改写宿主 transcript/SQLite，对 `orca:` 显式 fail-closed） |
 | `coord` | `python3 "$P" coord start --repo <dir> --path <file\|dir\|glob> --task <key> --actor <addr> [--ttl 3600]` | 独立会话开工/Fork 前在同一事务内查冲突并登记；`coord renew` 续约软租约（过期标 `expired_unreleased`，不自动抢占）；完成后本人 `coord release` |
 
 > 次级只读/专项动词：`whoami`、`verify`、`replies`、`broadcast`、`inspect-inbound`（均支持 `--help` 与 `--json`）。显式覆盖发送方身份时，`send` / `reply` / `broadcast` 统一用 `--from <addr>`（仅 `coord` 子命令使用 `--actor <addr>`）。`coord` 子命令中只有 `prepare`、`native-call` 和 `commit-native` 接受 `--json`。`coord receive` 默认输出 JSON，传入 `--json` 时退出 `2`。回执与错误中的 `next_command` 给出可直接执行的下一步；标有 `operator_only=true` 时需由用户/操作者介入（如 Held 策略或安装 Hook），Agent 不得绕过。
@@ -35,7 +35,7 @@ description: >-
 |---|---|
 | 原生工具覆盖 parent/subagent 或团队内部成员 | 直接用宿主原生工具、地址与回传；不查 `whoami`、不套脚本信封、不做 `coord` 登记 |
 | 原生工具覆盖独立 session | Codex 走[返回值驱动入口](references/local-coordination.md#返回值驱动的-codex-原生执行)；其他原生工具按 schema 执行 `coord prepare` → 原生发送 → `coord commit`；不追加脚本 fallback |
-| Claude 宿主内发给 `codex:` 或 `antigravity:` | **不走 `SendMessage`**（native guard 必拦）；不要为其跑 `coord prepare`（会留 reserved 孤行导致随后 `suppressed_pending`，误建须先 `coord commit --outcome not_sent`）。直接 `peer.py send` |
+| Claude 宿主内发给非 Claude 目标（`codex:` / `antigravity:` / `dsh:` / `orca:`） | **不走 `SendMessage`**（native guard 必拦）；不要为其跑 `coord prepare`（会留 reserved 孤行导致随后 `suppressed_pending`，误建须先 `coord commit --outcome not_sent`）。直接 `peer.py send` |
 | Claude / Codex / Antigravity 跨产品脚本投递 | 分别按[Claude UDS](references/protocol-and-discovery.md#2-claude-发现与-uds-fallback)、[Codex 实时/queued](references/protocol-and-discovery.md#3-codex-发现与实时投递)、[Antigravity 投递与可选 Hook](references/protocol-and-discovery.md#35-antigravity-发现投递与可选-hook-收件箱)执行。已归档 Codex/Antigravity 会话默认拒发（给已退出属主留话钉在 PR comment 等持久制品上）；活跃 Antigravity TUI（`attached_tui`/`running`）严禁并发 `agy -p`，默认安全入队至本机收件箱 |
 | `dsh:<id>` 本机双向通信 | 用 `peer.py send` 投递，用 DSH 的 `wait` / `inbox` 取件；从 DSH 发信时用 `whoami` 核验 `DSH_SESSION_ID`（或 `GRU_DSH_SESSION_ID`）。需核验协调原件时按 [DSH 收件流程](references/local-coordination.md#从-dsh-入站原件接收)执行。见 [DSH 地址与持久收件箱](references/protocol-and-discovery.md#36-dsh-持久收件箱) |
 | `orca:` 编排通信（Bot / Worker / Run / Terminal / 配对远端） | 用 `peer.py list --provider orca`（或 `all`）枚举 Orca Bot 与活跃聊天室，用 `peer.py send orca:bot:<Name>[/<chat-id>]`（支持 `--orca-type status\|question\|handoff`、`--orca-priority`、`--orca-on` / `--orca-on-client`）直达 `orca orchestration send`，用 `peer.py verify` / `inbox` / `replies` 从 `orca orchestration inbox` 读回 `delivered_at` 与 `read`（`verified_read`）。详见 [Orca 编排通道](references/protocol-and-discovery.md#37-orca-编排通道) |

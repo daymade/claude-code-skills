@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **agent-message** (`agent-message` v2.2.0 → v2.2.1). Align CLI help/docstrings, Skill docs, `CLAUDE.md`, and README catalog entries with the Orca transport (`v2.2.0`) and remove persisted derived counts: update `peer.py` module docstring, `--from` help, and `prepare_coordination` error text to include `orca:` targets; sync `SKILL.md` (`inbox` and non-Claude routing rows; rename `日常六动词速查` → `日常命令速查`) and `references/protocol-and-discovery.md` (frontmatter, DSH `auto_sender` support, Orca receipt/status semantics, `inbox`/`reply` Orca coverage); add Orca orchestration routing pointer in `CLAUDE.md`; remove drifted `3-provider` / `三产品` counts and stale provider lists from `README.md` / `README.zh-CN.md`.
+
 - **agent-message** (`agent-message` v2.1.7 → v2.2.0). Add first-class Orca CLI orchestration transport (`scripts/orca_transport.py`) integrated into `scripts/peer.py`:
   - Supports `orca:bot:<Name>[/<chat-id>]`, `orca:session:<id>`, `orca:dispatch:<id>`, `orca:run:<id>`, and `orca:term:<handle>` addresses with strict token validation and injection-safe `--body-file -` UTF-8 stdin delivery (`orca orchestration send`), plus `--orca-type`, `--orca-priority`, `--orca-subject`, `--orca-chat`, `--orca-on`, `--orca-on-client`, and `--orca-run` options.
   - Integrates Orca bots and active non-closed chats into `peer.py list --provider orca|all` (strict error on `--provider orca`, graceful skip on `--provider all` when Orca is unavailable, and Linux `orca-ide`-only resolution avoiding GNOME screen reader `/usr/bin/orca`).
