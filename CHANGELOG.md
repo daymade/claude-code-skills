@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **lark-cli-router** and **github-ops** (`lark-cli-router` v1.0.19 → v1.0.20, `github-ops` v1.20.37 → v1.20.38). Document `lark-cli docs +update` v2 flags, targeted image placement (`+media-insert` + `block_move_after`), pointer-only Git LFS image upload integrity checks and in-place `replace_image` recovery, bulk attachment upload QPS throttling (`<= 2` workers with exponential backoff), and pre-commit whitespace checks (`git diff --cached --check`) with clean single-commit branch superseding for per-commit style CI failures.
+
 - **github-contributor** (`github-contributor` v1.3.5 → v1.3.6). Align E2E and case-study guidance with the visual demo publishing workflow.
 
 - **github-contributor** (`github-contributor` v1.3.4 → v1.3.5). Put visual evidence for UI changes in the PR and verify that reviewers can see, play, or download it.

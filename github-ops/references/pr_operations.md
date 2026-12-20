@@ -1068,6 +1068,7 @@ is an externally visible attestation about that exact revision.
 3. **Keep PRs focused** - One feature/fix per PR
 4. **Request specific reviewers** - Tag people with relevant expertise
 5. **Link related issues** - Use "Closes #123" in description
+6. **Pre-check whitespace before committing (`git diff --cached --check`)** - Repositories with per-commit whitespace CI checks inspect every commit in the PR range individually; appending a follow-up fixup commit will still fail on the earlier dirty commit. If an already-pushed PR fails a per-commit style check and rewriting pushed history is disallowed, supersede it with a clean single-commit branch cut from the base branch and close the old PR cleanly.
 
 ### Review Workflow
 
