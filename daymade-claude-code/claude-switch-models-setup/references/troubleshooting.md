@@ -541,9 +541,9 @@ reads as frozen rather than failed — the failure only ever lands in
 `source-sync.err.log`:
 
 ```
-ValueError: duplicate source skill name 'read-wechat-messages':
-  .../claude-code-skills-pro/read-wechat-messages (read-wechat-messages@daymade-skills-pro)
-  and .../cemakanshan-skills/read-wechat-messages (read-wechat-messages@cmks-skills)
+ValueError: duplicate source skill name 'sample-sync-skill':
+  .../team-skills-a/sample-sync-skill (sample-sync-skill@marketplace-a)
+  and .../team-skills-b/sample-sync-skill (sample-sync-skill@marketplace-b)
 ```
 
 Two marketplaces declare the same frontmatter name. First distinguish an
@@ -556,13 +556,9 @@ no longer match. Inspect both before changing policy; never choose by discovery
 order or delete content to silence this error.
 
 For an explicitly approved ownership transfer, adding to the target and removing
-from the source are separate commits, so both registrations may coexist temporarily.
-Two past transfers illustrate that window:
-
-| skill | added to cmks main | removed from -pro main | window |
-|---|---|---|---|
-| `read-wechat-messages` | 09-16 20:21 (`7e424e8`) | 09-16 20:40 (`77542a72`) | 19 min |
-| `llm-registry` | 09-21 14:09 (`2c8fe00`) | 09-21 15:00 (`06e543b4`) | 51 min |
+from the source are separate commits, so both registrations may coexist temporarily
+for the transfer window (typically 15–60 minutes between adding to the destination
+repo and removing from the legacy repo).
 
 The two measured incidents were main-to-main: all four commits above are ancestors
 of `main`. Confirm your own pair the same way. A feature branch is not the cause of

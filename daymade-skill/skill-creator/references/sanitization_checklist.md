@@ -79,6 +79,23 @@ The author performs these checks, and the required independent pass reviews thei
 evidence using [the public-distribution axes](independent-review-protocol.md#public-distribution-axes).
 Scanners and release receipts do not enforce these semantic judgments.
 
+### Clean-room distillation and the anti-echo rule
+
+Never sanitize a sensitive personal, legal, medical, financial, or identity-document
+session by redacting names or IDs in place. Redact-in-place leaves **mosaic
+provenance** intact: combining an operation date, exact coordinates or sample values,
+document type, and an emotional user quote still lets a public reader reconstruct
+the private event and exposes legal or reputational risk even with zero PII keywords.
+
+- **Clean-room distillation**: extract only the generalizable mechanism and rebuild
+  every example, geometry, sample string, and test fixture in an explicitly benign
+  synthetic domain (e.g., UI screenshots, generic forms, product mockups, or
+  synthetic geometric fixtures).
+- **Anti-echo rule**: never quote redacted sensitive literals, real operation dates,
+  private session/rollout IDs, or private review archive paths inside public commit
+  messages, PR descriptions, changelogs, or public "sanitization verified" receipts.
+  A receipt that echoes what it removed re-leaks it onto the public channel.
+
 ### Include tests, fixtures, and private review artifacts
 
 The privacy scan scope is the complete public change, not only runtime Skill

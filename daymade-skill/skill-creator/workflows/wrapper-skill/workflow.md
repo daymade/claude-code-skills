@@ -32,7 +32,7 @@ Before scanning, check with the user (via **AskUserQuestion** — see fallback n
 
 1. **What is the tool we're wrapping?** (exact name, distribution URL if known)
 2. **What should the wrapper skill be called?** Suggest `<tool-name>-copilot` or `<tool-name>-companion` as defaults. Let the user override.
-3. **Which repo does this land in?** (e.g. `claude-code-skills`, `claude-code-skills-pro`, a private repo)
+3. **Which repo does this land in?** (e.g. a public marketplace repo or a private team repo)
 4. **Which target agents should it install to?** Defaults to the three that `vercel-labs/skills` handles cleanly: Claude Code, Codex, OpenClaw. Allow user to narrow or expand.
 
 Confirm in one sentence before mining. If the user hasn't given you enough context to fill these in, ask — don't guess.

@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """Standalone reproducibility check: re-crop from a recorded geometry and
-compare pixel-by-pixel against the existing crop. max diff = 0 proves the
-record and the crop describe the same region.
+compare pixel-by-pixel against an existing crop. max diff = 0 proves the
+record and the crop describe the exact same region.
 
 Exit 0 = reproducible, 1 = mismatch or shape error.
 
 Run:
   uv run --no-project --with pillow --with numpy --with opencv-python-headless \
-    python3 -I verify_repro.py --src SRC --geometry 160x40+200+300 --crop 01-region.png
+    python3 -I verify_repro.py --src SRC --geometry 160x40+200+300 --crop label-crop.png
 """
 import argparse
 import os
@@ -26,8 +26,8 @@ from _imgio import (  # noqa: E402
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--src", required=True)
-    ap.add_argument("--geometry", required=True, help="WxH+X+Y")
-    ap.add_argument("--crop", required=True, help="existing crop PNG")
+    ap.add_argument("--geometry", required=True, help="WxH+X+Y, e.g. 160x40+200+300")
+    ap.add_argument("--crop", required=True, help="existing crop image")
     args = ap.parse_args()
 
     w, h, x, y = parse_geometry(args.geometry)
