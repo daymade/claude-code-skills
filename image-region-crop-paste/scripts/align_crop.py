@@ -57,15 +57,20 @@ def main():
     sgroups, rgroups = groups_from_projection(sm), groups_from_projection(rm)
     print(f"src groups: {sgroups}")
     print(f"ref groups: {rgroups}")
-    if len(sgroups) != len(rgroups):
-        raise SystemExit(
-            f"error: group count mismatch ({len(sgroups)} vs {len(rgroups)}); "
-            "check that both images show the same text layout"
-        )
+    # emptiness first: it is the actionable diagnosis. A uniform/solid crop or
+    # text too faint for Otsu yields no group on at least one side, and the count
+    # check below would otherwise report it as a bare "N vs M mismatch" — which
+    # reads as a layout disagreement between the images rather than "neither side
+    # found text". Only reached when both sides found groups.
     if not sgroups or not rgroups:
         raise SystemExit(
             "error: no text groups found in both images (uniform/solid crop, or "
             "text too faint for Otsu); check --width/--height and the crop content"
+        )
+    if len(sgroups) != len(rgroups):
+        raise SystemExit(
+            f"error: group count mismatch ({len(sgroups)} vs {len(rgroups)}); "
+            "check that both images show the same text layout"
         )
     if not 0 <= args.group < min(len(sgroups), len(rgroups)):
         raise SystemExit(

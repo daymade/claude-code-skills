@@ -138,11 +138,11 @@ python3 scripts/paste_back.py --base "$ORIGINAL" --patch "$EDITED" \
 ```
 
 Steps it encodes: (1) scale the edited patch back to the recorded crop size
-if it differs (`INTER_AREA` downscale, `INTER_CUBIC` upscale); (2) composite at
-`+X+Y` onto a copy of
-the base; (3) verify — exterior byte-identical, border-ring continuity, and a
-side-by-side crop for human review. When the base is a JPEG, keep the output
-PNG lossless for the final check and re-encode only at delivery if required.
+if it differs (`INTER_AREA` downscale, `INTER_CUBIC` upscale); (2) composite it
+at `+X+Y` onto a copy of the base; (3) verify — exterior byte-identical,
+border-ring continuity, and a side-by-side crop for human review. When the base
+is a JPEG, keep the output PNG lossless for the final check and re-encode only
+at delivery if required.
 
 ## Generative-edited patches (nano banana / image-edit model output)
 
