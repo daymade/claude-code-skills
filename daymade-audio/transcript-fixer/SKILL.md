@@ -113,6 +113,7 @@ For a native end-to-end example, read [references/example_session_dji_minutes.md
 | Pending continuation | Dated Native/review evidence covers this exact file; only uncertain rows remain, or the user supplies a verdict | [pending-continuation.md](references/pending-continuation.md); reuse unchanged completed coverage |
 | Fast native | Short/plain transcript, known speakers, low stakes | This file + [native_ai_full_workflow.md](references/native_ai_full_workflow.md) |
 | Full native | Domain-heavy, unfamiliar entities, 3+ speakers, long or decision-bearing transcript | [native_ai_full_workflow.md](references/native_ai_full_workflow.md), plus queue and evidence references below |
+| Reading copy | The user asks to remove filler or make the transcript read smoothly | [Reading copy](references/best_practices.md#prepare-a-reading-copy) after source-grounded correction |
 | Scoped speaker inference | User explicitly authorizes identity inference for this transcript/task | [scoped_speaker_inference.md](references/scoped_speaker_inference.md); keep ordinary ASR correction on the native route |
 | Caller integration | Another skill or ingest pipeline invokes Stage 1 | `Cross-skill caller contract` below |
 | Review queue/dashboard | Any item is uncertain or needs audio | [review_queue_dashboard.md](references/review_queue_dashboard.md) |

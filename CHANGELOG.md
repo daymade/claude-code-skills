@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **transcript-fixer** (`daymade-audio` v1.65.46). Add an opt-in reading-copy workflow for filler, repeated starts and phrasing, with source and timestamp traceability.
+- **prior-work-retrieval** (`daymade-claude-code` v5.3.77). Compare visual behavior on a prior artifact that actually exhibits the requested interaction, using alternating-speaker transcripts as the example.
+
 - **agent-message** (`agent-message` v2.1.7 → v2.2.0). Add first-class Orca CLI orchestration transport (`scripts/orca_transport.py`) integrated into `scripts/peer.py`:
   - Supports `orca:bot:<Name>[/<chat-id>]`, `orca:session:<id>`, `orca:dispatch:<id>`, `orca:run:<id>`, and `orca:term:<handle>` addresses with strict token validation and injection-safe `--body-file -` UTF-8 stdin delivery (`orca orchestration send`), plus `--orca-type`, `--orca-priority`, `--orca-subject`, `--orca-chat`, `--orca-on`, `--orca-on-client`, and `--orca-run` options.
   - Integrates Orca bots and active non-closed chats into `peer.py list --provider orca|all` (strict error on `--provider orca`, graceful skip on `--provider all` when Orca is unavailable, and Linux `orca-ide`-only resolution avoiding GNOME screen reader `/usr/bin/orca`).
