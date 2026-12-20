@@ -469,8 +469,16 @@ def _codex_parent_thread_id(meta):
     return next(iter(parents), None)
 
 
+def _safe_resolve(path):
+    try:
+        return Path(path).resolve(strict=False)
+    except (OSError, RuntimeError):
+        return Path(path)
+
+
 def _agy_app_data_dir():
-    return Path(AGY_APP_DATA_DIR_OVERRIDE or os.environ.get("ANTIGRAVITY_APP_DATA_DIR")
+    env_dir = (os.environ.get("ANTIGRAVITY_APP_DATA_DIR") or "").strip()
+    return Path(AGY_APP_DATA_DIR_OVERRIDE or env_dir
                 or Path(HOME) / ".gemini" / "antigravity-cli").expanduser()
 
 
@@ -480,7 +488,7 @@ def _agy_candidate_stores():
     stores = [primary]
     if not AGY_APP_DATA_DIR_OVERRIDE:
         default_dir = (Path(HOME) / ".gemini" / "antigravity-cli").expanduser()
-        if default_dir.resolve(strict=False) != primary.resolve(strict=False):
+        if _safe_resolve(default_dir) != _safe_resolve(primary):
             stores.append(default_dir)
     return stores
 
@@ -516,7 +524,7 @@ def _parse_agy_handles(lsof_text, pids, app_data_dir, *, presence=False):
     directory = "presence" if presence else "brain"
     prefixes = {
         str(Path(app_data_dir) / directory) + os.sep,
-        str(Path(app_data_dir).resolve(strict=False) / directory) + os.sep,
+        str(_safe_resolve(app_data_dir) / directory) + os.sep,
     }
     handles = {pid: set() for pid in pids}
     current = None
@@ -544,12 +552,8 @@ def _assign_agy_sessions(procs, seen, *, deadline=None, counters=None):
     """Anchor UUID-less Antigravity TUIs using process-owned, indexed top-level handles."""
     from ghostty_watch import run_bounded
 
-    loaded_stores = []
-    for store in _agy_candidate_stores():
-        indexed = _agy_index_sets(store)
-        if indexed is not None:
-            loaded_stores.append((store, indexed[0], indexed[1]))
-    if not loaded_stores:
+    store_indexes = [(store, _agy_index_sets(store)) for store in _agy_candidate_stores()]
+    if not any(indexed is not None for _, indexed in store_indexes):
         return [dict(proc, reason="Antigravity summary index unavailable") for proc in procs]
     pids = sorted({proc["pid"] for proc in procs})
     effective_deadline = deadline if deadline is not None else time.monotonic() + 10
@@ -571,10 +575,10 @@ def _assign_agy_sessions(procs, seen, *, deadline=None, counters=None):
         return [dict(proc, reason="Antigravity open-handle inspection unavailable") for proc in procs]
 
     parsed_stores = [
-        (store, top_level, known_subagents,
+        (store, indexed,
          _parse_agy_handles(output, pids, store),
          _parse_agy_handles(output, pids, store, presence=True))
-        for store, top_level, known_subagents in loaded_stores
+        for store, indexed in store_indexes
     ]
     claims = defaultdict(list)
     per_pid_parents = {}
@@ -582,11 +586,12 @@ def _assign_agy_sessions(procs, seen, *, deadline=None, counters=None):
     per_pid_presence = {}
     per_pid_store = {}
     per_pid_multi_store = set()
+    per_pid_unloaded_store = set()
     for proc in procs:
         pid = proc["pid"]
         matched = [
-            (store, top_level, known_subagents, handles.get(pid, set()), presence.get(pid, set()))
-            for store, top_level, known_subagents, handles, presence in parsed_stores
+            (store, indexed, handles.get(pid, set()), presence.get(pid, set()))
+            for store, indexed, handles, presence in parsed_stores
             if handles.get(pid) or presence.get(pid)
         ]
         if len(matched) > 1:
@@ -594,16 +599,25 @@ def _assign_agy_sessions(procs, seen, *, deadline=None, counters=None):
             per_pid_unindexed[pid] = []
             per_pid_parents[pid] = []
             per_pid_presence[pid] = False
-            for _, top_level, _, open_uuids, presence_ids in matched:
-                for sid in (open_uuids | presence_ids) & top_level:
-                    claims[sid].append(pid)
+            for _, indexed, open_uuids, presence_ids in matched:
+                if indexed is not None:
+                    top_level = indexed[0]
+                    for sid in (open_uuids | presence_ids) & top_level:
+                        claims[sid].append(pid)
             continue
         if not matched:
             per_pid_unindexed[pid] = []
             per_pid_parents[pid] = []
             per_pid_presence[pid] = False
             continue
-        store, top_level, known_subagents, open_uuids, presence_ids = matched[0]
+        store, indexed, open_uuids, presence_ids = matched[0]
+        if indexed is None:
+            per_pid_unloaded_store.add(pid)
+            per_pid_unindexed[pid] = []
+            per_pid_parents[pid] = []
+            per_pid_presence[pid] = False
+            continue
+        top_level, known_subagents = indexed
         unindexed = sorted((open_uuids | presence_ids) - top_level - known_subagents)
         brain_parents = open_uuids & top_level
         presence_parents = presence_ids & top_level
@@ -624,6 +638,8 @@ def _assign_agy_sessions(procs, seen, *, deadline=None, counters=None):
         parents = per_pid_parents[pid]
         if pid in per_pid_multi_store:
             out.append(dict(proc, reason="multiple Antigravity stores in open handles"))
+        elif pid in per_pid_unloaded_store:
+            out.append(dict(proc, reason="Antigravity summary index unavailable"))
         elif unindexed:
             out.append(dict(proc, reason="unindexed Antigravity conversation in open handles"))
         elif not parents:

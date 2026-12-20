@@ -2630,6 +2630,33 @@ print("fifo rejected cleanly")
             self.assertEqual(gs.agy_liveness(S_HEALTHY), (ts, "ok"))
             self.assertEqual(gs.agy_liveness(S_PROSE), (None, "no-file"))
 
+        # Missing DB in primary isolated store still parses handles from primary so mixed-store
+        # PIDs fail closed (and block sibling claims on shared default-store SIDs), and a PID
+        # touching only the unindexed primary store fails closed with index unavailable.
+        unindexed_primary = Path(self.temp.name) / "unindexed-primary-store"
+        unindexed_primary.mkdir(parents=True)
+        mixed_unindexed_out = (
+            f"p401\nn{unindexed_primary / 'presence' / (S_PROSE + '.lock')}\n"
+            f"n{default_store / 'presence' / (S_HEALTHY + '.lock')}\n"
+            f"p402\nn{default_store / 'presence' / (S_HEALTHY + '.lock')}\n"
+            f"p403\nn{unindexed_primary / 'presence' / (S_CODEX + '.lock')}\n"
+        )
+        with mock.patch.object(gs, "AGY_APP_DATA_DIR_OVERRIDE", None), \
+             mock.patch.object(gs, "HOME", str(fake_home)), \
+             mock.patch.dict(os.environ, {"ANTIGRAVITY_APP_DATA_DIR": str(unindexed_primary)}), \
+             mock.patch("ghostty_watch.run_bounded", return_value=mixed_unindexed_out):
+            mixed_unindexed = gs._assign_agy_sessions([
+                {"pid": 401, "tty": "ttys001", "tool": "agy"},
+                {"pid": 402, "tty": "ttys002", "tool": "agy"},
+                {"pid": 403, "tty": "ttys003", "tool": "agy"},
+            ], seen={})
+        self.assertNotIn("sid", mixed_unindexed[0])
+        self.assertIn("multiple Antigravity stores", mixed_unindexed[0]["reason"])
+        self.assertNotIn("sid", mixed_unindexed[1])
+        self.assertIn("ambiguous Antigravity conversation claim", mixed_unindexed[1]["reason"])
+        self.assertNotIn("sid", mixed_unindexed[2])
+        self.assertIn("summary index unavailable", mixed_unindexed[2]["reason"])
+
 
 if __name__ == "__main__":
     unittest.main()
