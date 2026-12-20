@@ -181,6 +181,34 @@ get silently skipped.
 - Pass `-C <repo>` to every git invocation; scripts must behave identically
   from any working directory.
 
+## Lesson 10: Ruleset Toggles, Operator Handoff Scripts, and Concurrent-Worktree Re-Entry
+
+**What happened:** During a sanitized history rewrite of a busy default branch:
+(1) an active GitHub Ruleset blocked `non_fast_forward`, while a repository
+mainline pre-push hook blocked direct pushes to `refs/heads/main` and automated
+agents were prohibited from using `--no-verify`; and (2) within the same two-minute
+window around the force-push, a parallel agent created a linked worktree from the
+pre-rewrite tip and queued a PR push that would have re-uploaded every rewritten
+commit back to GitHub.
+
+**Why it matters:** A clean pre-push check does not prevent a concurrent session
+from re-introducing removed history seconds after the force-push. Likewise,
+ad-hoc manual ruleset edits risk leaving branch protection disabled if a push
+aborts partway through.
+
+**Prevention:**
+
+- Wrap any authorized Ruleset toggle in a shell `trap ... EXIT` that restores the
+  backed-up ruleset JSON and reads back `enforcement == "active"`.
+- For pure history sanitization where `HEAD` is already clean, assert
+  `NEW_TREE == OLD_TREE` before and after the push.
+- When an agent cannot legally pass `--no-verify` past a mainline-only hook, emit
+  a self-checking operator script with all SHA/tree/Ruleset/sweep invariants baked
+  in and let the repository owner execute it directly.
+- Immediately after the force-push, re-check `git worktree list` and coordinate
+  with any parallel session whose branch still descends from the pre-rewrite tip to
+  run `git rebase --onto <new-main-sha> <old-main-sha>` before pushing.
+
 ## When to Escalate to a Human
 
 Stop and ask the user before proceeding if:

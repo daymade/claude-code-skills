@@ -1591,6 +1591,15 @@ requires the separate branch disposition and recovery checks.
    the guarded transaction refused, retain the observed state for recovery. A reset or checkout
    could overwrite the original working or staged bytes.
 
+**Scheduled read-only mirror worktrees:** When a scheduled job depends only on a linked
+worktree's directory path (for example, running `git fetch origin main && git merge --ff-only origin/main`
+before executing a script from that tree) and the requested outcome is to leave only local
+`main` with no extra local branches, confirm the job is idle and references no branch name,
+detach the clean mirror worktree in place, and retire its redundant tracking branch.
+`git merge --ff-only origin/main` continues to fast-forward a detached `HEAD` cleanly as long
+as `HEAD` stays an ancestor of `origin/main` (before an imminent history rewrite, keep the
+detached mirror at a pre-rewrite ancestor rather than advancing it to a tip about to be replaced).
+
 ### Archive a retained worktree without deleting it
 
 If an unmerged or dirty worktree cannot reach empty status under the current

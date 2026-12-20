@@ -301,6 +301,18 @@ git -C /path/to/repo rev-parse refs/heads/main^{commit}
 A later local change invalidates that verification binding. Recheck the changed
 candidate before choosing a new verified local SHA.
 
+For a **pure history-sanitization rewrite** where `HEAD` is already clean and only
+ancestral commits are rewritten, also verify tree byte-identity against the saved
+pre-rewrite remote tip before pushing:
+
+```bash
+test "$(git -C /path/to/repo rev-parse refs/heads/main^{tree})" = \
+  "$(git -C /path/to/repo rev-parse <saved-full-remote-sha>^{tree})"
+```
+
+A matching tree hash proves the rewrite did not silently drop or alter any current
+file compared with the live default branch.
+
 ### Step 6: Check visibility and push
 
 git-filter-repo may remove `origin`. If the saved named remote is absent,
@@ -332,6 +344,20 @@ This script:
 
 If the PII Guard hook fails, fix the issue and re-run. Do not bypass.
 
+**Active GitHub Ruleset (`non_fast_forward`) or repository mainline push guards:**
+
+- When an active GitHub Ruleset blocks `non_fast_forward` on the target branch,
+  back up the live ruleset JSON first (`gh api repos/OWNER/REPO/rulesets/ID`),
+  and only disable enforcement inside a shell `trap ... EXIT` handler that
+  unconditionally restores the saved JSON and reads back `enforcement == "active"`.
+- When a repository's pre-push hook forbids direct pushes to `refs/heads/main`
+  (requiring PRs for normal work) and automated agents are forbidden from invoking
+  `--no-verify`, do not attempt to bypass hooks from the agent. Instead, generate a
+  single self-verifying operator script that checks live remote SHA, candidate head
+  and tree identity, wraps the Ruleset toggle in `trap ... EXIT`, runs the leased
+  push, aligns the local checkout, and sweeps the rewritten range — then hand that
+  script to the repository owner to execute directly in their terminal.
+
 Migration: callers supplying only `--repo`, `--remote` and `--branch` now fail
 closed. Capture the remote target/preimage before rewrite and add all three
 binding arguments above. `--yes` cannot fill missing evidence. The existing
@@ -348,6 +374,16 @@ After the push succeeds:
 3. Revisit the exposed surfaces recorded in Step 0.5. Report Git verification separately
    from PR revision cleanup, cached-object access and third-party copies. Keep unavailable
    checks unverified, even if the Git scanner is clean.
+4. **Guard against concurrent-worktree history re-entry:** immediately re-run
+   `git worktree list` and inspect local or parallel-agent branches. Any branch cut from
+   the pre-rewrite tip during the push window will carry the rewritten-away commits back
+   into GitHub if pushed or opened as a PR. Notify its owner to replay only their new
+   commits onto the rewritten base (`git rebase --onto <new-main-sha> <old-main-sha>`).
+5. **Handle read-only `refs/pull/<n>/head` caches:** force-pushing `main` does not remove
+   GitHub's server-side `refs/pull/<n>/head` references or unreachable PR diff views. When
+   full server-side erasure is required, prepare a factual GitHub Support purge draft
+   listing the exact repository, PR numbers, and old head/merge commit SHAs for the owner
+   to submit (never submit externally without explicit authorization).
 
 ## What the Bundled Scripts Do
 
