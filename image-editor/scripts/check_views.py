@@ -22,7 +22,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import cv2  # noqa: E402
 import numpy as np  # noqa: E402
 
-from _imgio import imread_unicode, imwrite_unicode  # noqa: E402
+from _imgio import guard_distinct_out, imread_unicode, imwrite_unicode  # noqa: E402
 
 
 def redcyan(ref_gray: np.ndarray, out_gray: np.ndarray) -> np.ndarray:
@@ -44,6 +44,9 @@ def main() -> None:
     ap.add_argument("--gain", type=float, default=8.0, help="heat-map gain (default 8)")
     args = ap.parse_args()
 
+    guard_distinct_out(args.overlay, args.out, args.base, args.ref)
+    guard_distinct_out(args.diff, args.out, args.base, args.ref)
+    guard_distinct_out(args.diffheat, args.out, args.base, args.ref)
     out = imread_unicode(args.out)
     out_g = cv2.cvtColor(out, cv2.COLOR_BGR2GRAY)
 

@@ -29,6 +29,7 @@ import numpy as np  # noqa: E402
 from _imgio import (  # noqa: E402
     check_in_bounds,
     format_geometry,
+    guard_distinct_out,
     imread_unicode,
     imwrite_unicode,
     parse_geometry,
@@ -61,8 +62,9 @@ def main() -> None:
     ap.add_argument("--seam-strip", help="optional: 40px band around the region")
     args = ap.parse_args()
 
-    if os.path.abspath(args.base) == os.path.abspath(args.out):
-        raise SystemExit("error: --out must differ from --base (never overwrite original in place)")
+    guard_distinct_out(args.out, args.base, args.patch)
+    guard_distinct_out(args.sidebyside, args.base, args.patch)
+    guard_distinct_out(args.seam_strip, args.base, args.patch)
 
     w, h, x, y = parse_geometry(args.geometry)
     base = imread_unicode(args.base)

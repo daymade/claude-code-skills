@@ -19,6 +19,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _imgio import (  # noqa: E402
     check_in_bounds,
     format_geometry,
+    guard_distinct_out,
     imread_unicode,
     imwrite_unicode,
     max_diff,
@@ -35,6 +36,7 @@ def main():
     ap.add_argument("--verify", help="existing crop image to reproduce-verify against")
     args = ap.parse_args()
 
+    guard_distinct_out(args.crop, args.src, args.verify)
     w, h, x, y = parse_geometry(args.geometry)
     src = imread_unicode(args.src)
     sh, sw = src.shape[:2]

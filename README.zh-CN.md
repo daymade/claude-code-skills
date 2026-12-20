@@ -3721,7 +3721,7 @@ build or buy — evaluate the options
 - `align_crop.py` + `text_region.py`：自适应或指定组数投影分组 + ECC 仿射配准（`NCC >= 0.99` 闸门）
 - `region_edit.py` + `region_clean.py`：连续前景减法调色（支持浅底与暗色模式，无水印圈）+ 自适应背景场涂抹清理
 - `paste_back.py`：`exact` / `feather` / `poisson` 三种融合模式 + 区域外字节恒等与 border-ring 连续性校验
-- 共享扩展名感知且 CJK 安全的 `_imgio.py`，以及 67 个合成测试（经 `uv run --with` 本地运行）
+- 共享扩展名感知且 CJK 安全的 `_imgio.py`，以及 73 个合成测试（经 `uv run --with` 本地运行）
 
 **使用示例：**
 ```text

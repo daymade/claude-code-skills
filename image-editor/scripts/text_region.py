@@ -36,9 +36,10 @@ def text_mask(gray: np.ndarray, *, polarity: str = "dark") -> np.ndarray:
 def groups_from_projection(mask: np.ndarray, *, max_groups: int | None = None) -> list[tuple[int, int]]:
     """Split column-projection segments into text groups.
 
-    When max_groups is None ('auto'): splits at gaps that exceed
-    max(4 px, 2.2 * median_gap) and are at least 15% of the average segment
-    width, handling 1, 2, 3, or N groups naturally without hardcoding 3 groups.
+    When max_groups is None ('auto'): computes wide_floor = max(4.0, 0.35 *
+    median_segment_width). If intra-character gaps (< wide_floor) exist, splits
+    at gaps >= max(wide_floor, 2.2 * median(intra_gaps)); otherwise splits at
+    gaps >= wide_floor. Handles 1, 2, 3, or N groups without hardcoding 3.
     When max_groups is an explicit integer >= 1: splits at the (max_groups - 1)
     largest gaps.
     """

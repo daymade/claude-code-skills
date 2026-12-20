@@ -25,8 +25,9 @@ Programmatic, pixel-verified image editing split into two complementary tiers:
 
 ## Non-negotiable invariants
 
-- **Never overwrite the original in place.** Every mutating script writes to a
-  distinct `--out` path and rejects `--out == --src` / `--base`.
+- **Never overwrite an input file in place.** Every mutating script writes to a
+  distinct output path (`--out` / `--crop`) and rejects overwriting any input
+  (`--src`, `--base`, `--ref`, `--patch`, `--images`).
 - **Record geometry, never eyeball it.** Region workflows anchor on exact
   `WxH+X+Y` coordinates (top-left origin, e.g. `160x40+200+300`) stored in JSON
   and verified by re-cropping (`max diff = 0`).
@@ -88,7 +89,8 @@ python3 -I scripts/align_crop.py --src alt.png --ref ref.png --out aligned.png \
 ```
 Uses Otsu foreground segmentation + adaptive column-gap grouping (`--groups auto`
 or fixed integer) + coarse bbox affine + `cv2.findTransformECC` (`MOTION_AFFINE`).
-Requires group NCC ≥ 0.99 and all warped destination corners inside source bounds.
+Requires group NCC ≥ 0.99 and emits a warning if warped destination corners
+sample outside source bounds.
 
 ### 3. Tone-match without halo rings (`region_edit.py` — Gen 3)
 Hard ink masks cause a visible outline ("halo ring" / 一圈水印) because the

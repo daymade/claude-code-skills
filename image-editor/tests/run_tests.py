@@ -214,11 +214,13 @@ def test_img_ops(tmp, src_path, exif_jpg):
                 "--arrow", "10,10,60,120", "--color", "#E53935")
     check("annotate exit 0 & mutates image", rc == 0 and not np.array_equal(imread(ann_out), imread(src_path)))
 
-    # compare (h, v, grid)
+    # compare (h, v, grid) + in-place overwrite guard
     cmp_h = os.path.join(tmp, "cmp_h.png")
     rc, _ = run("img_ops.py", "compare", "--images", src_path, ann_out, "--labels", "Before", "After",
                 "--layout", "h", "--out", cmp_h)
     check("compare horizontal sheet created", rc == 0 and imread(cmp_h).shape[1] == 808)
+    rc_cmp_ip, out_cmp_ip = run("img_ops.py", "compare", "--images", src_path, ann_out, "--out", src_path)
+    check("compare in-place overwrite rejected", rc_cmp_ip != 0 and "must differ" in out_cmp_ip)
     cmp_g = os.path.join(tmp, "cmp_grid.png")
     rc, _ = run("img_ops.py", "compare", "--images", src_path, ann_out, red_solid, "--layout", "grid",
                 "--cols", "2", "--out", cmp_g)
@@ -230,8 +232,15 @@ def test_crop(tmp, src_path):
     crop = os.path.join(tmp, "crop.png")
     rec = os.path.join(tmp, "record.json")
     rc, out = run("region_crop.py", "--src", src_path, "--geometry", "280x60+60+120",
-                  "--crop", crop, "--record", rec, "--verify", crop)
-    check("crop+record+verify exit 0", rc == 0, out.strip().splitlines()[-1] if out else "")
+                  "--crop", crop, "--record", rec)
+    check("crop+record exit 0", rc == 0, out.strip().splitlines()[-1] if out else "")
+    crop2 = os.path.join(tmp, "crop2.png")
+    rc_v, out_v = run("region_crop.py", "--src", src_path, "--geometry", "280x60+60+120",
+                      "--crop", crop2, "--verify", crop)
+    check("crop+verify distinct files exit 0", rc_v == 0 and "max diff = 0" in out_v)
+    rc_ip, out_ip = run("region_crop.py", "--src", src_path, "--geometry", "280x60+60+120",
+                        "--crop", src_path)
+    check("region_crop in-place overwrite rejected", rc_ip != 0 and "must differ" in out_ip)
     rc2, out2 = run("verify_repro.py", "--src", src_path, "--geometry", "280x60+60+120",
                     "--crop", crop)
     check("verify_repro max diff 0", rc2 == 0 and "max diff = 0" in out2)
@@ -339,6 +348,9 @@ def test_align(tmp, src_path):
                     "--height", str(H), "--group", "0")
     check("mixed empty-vs-noisy rejected with emptiness message",
           rc4 != 0 and "no text groups found" in out4)
+    rc_ip, out_ip = run("align_crop.py", "--src", scaled_path, "--ref", src_path,
+                        "--out", scaled_path, "--width", str(W), "--height", str(H), "--group", "0")
+    check("align_crop in-place overwrite rejected", rc_ip != 0 and "must differ" in out_ip)
 
 
 def test_region_edit(tmp, src_path, ref_path, dark_src_path, dark_ref_path):
@@ -372,6 +384,8 @@ def test_region_edit(tmp, src_path, ref_path, dark_src_path, dark_ref_path):
     rc2, out2 = run("region_edit.py", "--base", src_path, "--ref", ref_small,
                     "--out", os.path.join(tmp, "x.png"))
     check("dim mismatch rejected", rc2 != 0 and "same dimensions" in out2)
+    rc_ip, out_ip = run("region_edit.py", "--base", src_path, "--ref", ref_path, "--out", src_path)
+    check("region_edit in-place overwrite rejected", rc_ip != 0 and "must differ" in out_ip)
 
 
 def test_paste_back(tmp, src_path):
@@ -479,6 +493,8 @@ def test_region_clean(tmp, src_path, ref_path):
                  "--out", os.path.join(tmp, "tiny-clean.png"),
                  "--highpass", os.path.join(tmp, "tiny-hp.png"))
     check("tiny-image highpass clamps, exit 0", rc3 == 0)
+    rc_ip, out_ip = run("region_clean.py", "--base", src_path, "--ref", ref_path, "--out", src_path)
+    check("region_clean in-place overwrite rejected", rc_ip != 0 and "must differ" in out_ip)
 
 
 def test_region_diag(tmp, src_path, dark_src_path):

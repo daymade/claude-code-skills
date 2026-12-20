@@ -12,8 +12,8 @@ Subcommands:
   annotate  Draw crisp callout boxes (with labels), arrows, and translucent highlights.
   compare   Build side-by-side (h/v) or grid comparison contact sheets with labels.
 
-Every mutating subcommand writes to a new --out file and never overwrites --src
-unless explicitly forced (refused by default).
+Every mutating subcommand writes to a new --out file and refuses to overwrite
+any input file in place.
 
 Run:
   uv run --no-project --with pillow --with numpy --with opencv-python-headless \
@@ -38,6 +38,7 @@ from PIL import Image, ImageOps  # noqa: E402
 
 from _imgio import (  # noqa: E402
     check_in_bounds,
+    guard_distinct_out,
     imread_unicode,
     imwrite_unicode,
     ncc,
@@ -46,8 +47,7 @@ from _imgio import (  # noqa: E402
 
 
 def _guard_distinct_out(src: str, out: str) -> None:
-    if os.path.abspath(src) == os.path.abspath(out):
-        raise SystemExit("error: --out must differ from --src (never overwrite original in place)")
+    guard_distinct_out(out, src)
 
 
 def _parse_rgb_color(spec: str) -> tuple[int, int, int]:
@@ -65,7 +65,13 @@ def _parse_rgb_color(spec: str) -> tuple[int, int, int]:
 
 def _load_pil(src: str, auto_orient: bool = False) -> Image.Image:
     p = Path(src)
-    if p.suffix.lower() in (".heic", ".heif"):
+    suffix = p.suffix.lower()
+    if suffix in (".heic", ".heif"):
+        try:
+            import pillow_heif  # type: ignore
+            pillow_heif.register_heif_opener()
+        except Exception:
+            pass
         try:
             img = Image.open(p)
             img.load()
@@ -82,11 +88,15 @@ def _load_pil(src: str, auto_orient: bool = False) -> Image.Image:
                     raise SystemExit(f"error: sips HEIC conversion failed: {r.stderr.strip()}")
                 img = Image.open(tmp_png)
                 img.load()
+                img.format = "HEIF" if suffix == ".heif" else "HEIC"
     else:
         img = Image.open(p)
         img.load()
     if auto_orient:
+        orig_fmt = img.format
         img = ImageOps.exif_transpose(img)
+        if not img.format and orig_fmt:
+            img.format = orig_fmt
     return img
 
 
@@ -368,6 +378,7 @@ def cmd_annotate(args: argparse.Namespace) -> None:
 def cmd_compare(args: argparse.Namespace) -> None:
     if len(args.images) < 2:
         raise SystemExit("error: compare requires at least 2 images")
+    guard_distinct_out(args.out, *args.images)
     imgs = [imread_unicode(p, cv2.IMREAD_COLOR) for p in args.images]
     labels = args.labels if args.labels and len(args.labels) == len(imgs) else [Path(p).stem for p in args.images]
 

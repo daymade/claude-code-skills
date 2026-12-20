@@ -23,7 +23,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import cv2  # noqa: E402
 import numpy as np  # noqa: E402
 
-from _imgio import imread_unicode, imwrite_unicode  # noqa: E402
+from _imgio import guard_distinct_out, imread_unicode, imwrite_unicode  # noqa: E402
 
 
 def _foreground_mask(gray, polarity="dark"):
@@ -66,6 +66,7 @@ def main():
                     help="background gray level for band stats (default: 90th pct for dark, 10th for light)")
     args = ap.parse_args()
 
+    guard_distinct_out(args.highpass, args.image)
     img = imread_unicode(args.image)
     gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY).astype(np.float64)
 

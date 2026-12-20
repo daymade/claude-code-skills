@@ -89,8 +89,10 @@ capture sessions, `scripts/align_crop.py` registers `src` onto `ref`:
 3. **Adaptive group splitting** (`text_region.py`): project foreground columns to
    horizontal segments, drop noise slivers thinner than 2% of the widest segment,
    then split into groups:
-   - `--groups auto` (default): split at horizontal gaps wider than `max(2.5 *
-     median_gap, 4px)` when multiple gaps exist, or keep all contiguous blocks.
+   - `--groups auto` (default): computes `wide_floor = max(4.0, 0.35 *
+     median_segment_width)`. When intra-character gaps (`< wide_floor`) exist,
+     splits at gaps `>= max(wide_floor, 2.2 * median(intra_gaps))`; otherwise
+     splits at gaps `>= wide_floor`.
    - `--groups N`: explicitly split at the `N - 1` largest gaps (e.g. `3` for a
      three-word code like `SKU 420 AB`).
    - Empty foreground on either side fails fast with `"no text groups found"`
@@ -105,8 +107,9 @@ capture sessions, `scripts/align_crop.py` registers `src` onto `ref`:
 6. **Verification**:
    - Group-bbox NCC (with ±5px pad) ≥ 0.99. Below 0.99 indicates wrong group
      selection or mismatched layout — do not merely increase ECC iterations.
-   - All four warped destination corners must sample inside source bounds so
-     `BORDER_REPLICATE` is not fabricating synthetic edges.
+   - Corner-bounds check: maps the four warped destination corners through the
+     final inverse transform and prints a warning if any corner samples outside
+     source bounds (indicating `BORDER_REPLICATE` edge padding).
    - Optional red/cyan overlay (`R = ref`, `G = B = out`): coincident edges read
      neutral gray/black; colored fringes reveal residual shift.
 

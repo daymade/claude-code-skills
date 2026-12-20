@@ -107,3 +107,18 @@ def max_diff(a: np.ndarray, b: np.ndarray) -> int | None:
     if a.shape != b.shape:
         return None
     return int(np.abs(a.astype(np.int32) - b.astype(np.int32)).max())
+
+
+def guard_distinct_out(out: str | os.PathLike | None, *inputs: str | os.PathLike | None) -> None:
+    """Reject writing to any input path (resolving symlinks and relative paths)."""
+    if out is None:
+        return
+    out_real = os.path.realpath(os.fspath(out))
+    for inp in inputs:
+        if inp is None:
+            continue
+        if out_real == os.path.realpath(os.fspath(inp)):
+            raise SystemExit(
+                f"error: output path {out} must differ from input path {inp} "
+                "(never overwrite original in place)"
+            )

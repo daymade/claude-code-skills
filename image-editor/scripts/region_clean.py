@@ -31,7 +31,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import cv2  # noqa: E402
 import numpy as np  # noqa: E402
 
-from _imgio import anchors, imread_unicode, imwrite_unicode  # noqa: E402
+from _imgio import anchors, guard_distinct_out, imread_unicode, imwrite_unicode  # noqa: E402
 
 
 def smoothstep(t: np.ndarray) -> np.ndarray:
@@ -59,6 +59,8 @@ def main() -> None:
                     help="optional x0,y0,x1,y1 for the highpass view (default: auto ink bbox + 30px margin)")
     args = ap.parse_args()
 
+    guard_distinct_out(args.out, args.base, args.ref)
+    guard_distinct_out(args.highpass, args.base, args.ref)
     base = imread_unicode(args.base).astype(np.float64)  # BGR
     ref = imread_unicode(args.ref).astype(np.float64)
     if base.shape[:2] != ref.shape[:2]:

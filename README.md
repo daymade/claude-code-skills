@@ -3746,7 +3746,7 @@ Programmatic, pixel-verified image editing across two tiers: everyday verified o
 - `align_crop.py` + `text_region.py`: adaptive or fixed-count group projection + ECC affine registration (`NCC >= 0.99` gate)
 - `region_edit.py` + `region_clean.py`: continuous foreground-subtraction tone matching (dark & light polarity, zero halo) + adaptive paper-field smear cleaning
 - `paste_back.py`: `exact`, `feather`, and `poisson` compositing with exterior byte-identity + border-ring continuity checks
-- Shared extension-aware, CJK-safe `_imgio.py` and 67 synthetic tests run locally via `uv run --with`
+- Shared extension-aware, CJK-safe `_imgio.py` and 73 synthetic tests run locally via `uv run --with`
 
 **Example usage:**
 ```text

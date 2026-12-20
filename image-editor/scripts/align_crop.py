@@ -11,7 +11,7 @@ Recipe (validated on scanned text crops, NCC >= 0.99):
   4. coarse warpAffine from bbox ratios
   5. findTransformECC(MOTION_AFFINE) from unit matrix on the coarse image
   6. final warpAffine(INTER_CUBIC | WARP_INVERSE_MAP, BORDER_REPLICATE)
-  7. verify: NCC of the group region, red/cyan overlay, corner-bounds assert
+  7. verify: NCC of the group region, red/cyan overlay, corner-bounds warning check
 
 Run:
   uv run --no-project --with pillow --with numpy --with opencv-python-headless \
@@ -29,7 +29,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import cv2  # noqa: E402
 import numpy as np  # noqa: E402
 
-from _imgio import imwrite_unicode, imread_unicode, ncc  # noqa: E402
+from _imgio import guard_distinct_out, imwrite_unicode, imread_unicode, ncc  # noqa: E402
 from text_region import bbox_of, groups_from_projection, text_mask  # noqa: E402
 
 
@@ -48,6 +48,8 @@ def main() -> None:
     ap.add_argument("--no-ecc", action="store_true", help="coarse alignment only")
     args = ap.parse_args()
 
+    guard_distinct_out(args.out, args.src, args.ref)
+    guard_distinct_out(args.overlay, args.src, args.ref)
     max_groups = None if args.groups == "auto" else int(args.groups)
     W, H = args.width, args.height
     src = imread_unicode(args.src)
