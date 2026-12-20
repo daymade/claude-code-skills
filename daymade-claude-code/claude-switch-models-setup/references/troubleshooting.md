@@ -18,13 +18,28 @@ test -f ~/.claude-profiles/kimi/.claude.json
 
 ## Doctor reports a broken symlink such as `image-cache`
 
-Run:
+For a stale link whose target was under `~/.claude`, run:
 
 ```bash
 claude-profiles-init
 ```
 
 Profile symlinks intentionally point back into `~/.claude`. Claude Code may create optional runtime directories such as `image-cache/` and later remove them. Current `claude-profiles-init` prunes stale symlinks whose target was under `~/.claude`, then rebuilds the links that still have a real base directory.
+
+Doctor labels these as `Broken base-owned shared symlink`. A `Broken external symlink` is different: ordinary init preserves it. Inspect the link, then either restore its target or explicitly remove the link; only after that decision should `claude-profiles-init` and `claude-profiles-doctor` be re-run. Do not delete external target data as part of this repair.
+
+## Profile warns that `~/.claude` instructions no longer load
+
+Claude Code 2.1.347 stopped loading the default profile's instructions implicitly when `CLAUDE_CONFIG_DIR` is set. Run:
+
+```bash
+claude-profiles-init
+claude-profiles-doctor
+```
+
+The init pass applies the [user-instruction contract](../SKILL.md#how-it-works) to profiles discovered from `settings/*.json`. Restart the affected window once that profile has no `CLAUDE.md` finding. Other real-directory findings do not block this recovery; an orphan profile still needs its provider-settings or retirement decision. Use `--repair` only for shared real-directory drift, not for an import-only finding.
+
+If doctor reports that `CLAUDE.md` is not a regular file, neither ordinary init nor `--repair` replaces it. Inspect and explicitly move that object aside to preserve its contents, then run ordinary init. For a profile-local `CLAUDE.md` symlink, add the required import to its target explicitly instead of letting init write through the link; a broken external link also needs the target-restoration or link-removal decision above.
 
 ## `claude-profile` command not found
 

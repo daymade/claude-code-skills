@@ -418,8 +418,9 @@ When the host registers a shared dispatcher, follow
   standalone adapters), follow
   [Pitfall 82](references/hook_pitfalls.md#82-llm-backed-stop-judges-loop-on-transcriptless-fallback-keys-and-codex-response_item-system-wrappers).
   For hardening those judges against rationalization capture, hot-path ReDoS or
-  outbound secret leaks, zero-risk negation traps, and silent standalone-copy
-  or route drift, follow
+  outbound secret leaks, zero-risk negation traps, silent standalone-copy
+  or route drift, and calibration that counts failed instrumentation as labels,
+  follow
   [Pitfall 83](references/hook_pitfalls.md#83-llm-backed-stop-judges-suffer-rationalization-capture-hot-path-redos-secret-leaks-and-silent-copy-or-route-drift).
   When updating a shared rule module across consolidated and standalone hosts,
   repin every host's manifest and match each host's exact probe schema

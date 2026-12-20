@@ -98,7 +98,7 @@ echo "3. Create provider settings (REQUIRED) — one JSON per provider in ~/.cla
 echo "   e.g. ~/.claude/settings/kimi.json with env { ANTHROPIC_BASE_URL, ANTHROPIC_MODEL } —"
 echo "   source the API key from ~/.zprofile (export + per-profile launch binding);"
 echo "   see the skill's setup step 4. Templates live in the skill's assets/templates/ dir."
-echo "   claude-profiles-init creates exactly one profile per *.json file here —"
+echo "   claude-profiles-init creates one managed profile per valid provider *.json file here (default is reserved) —"
 echo "   with none, it creates 0 profiles."
 echo ""
 echo "4. (Optional) Install statusline-generator for per-profile status bars:"

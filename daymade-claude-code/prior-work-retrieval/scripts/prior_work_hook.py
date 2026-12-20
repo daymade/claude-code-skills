@@ -281,9 +281,40 @@ USER_OPTOUT = re.compile(
     # space-separated spelling.
     r"|(?:skip|disable|opts?\s+out\s+of|opting\s+out\s+of|"
     r"do\s+not\s+(?:perform|use|load|run|invoke)|don't\s+(?:perform|use|load|run|invoke))"
-    r"[^\n]{0,24}(?:prior[-\s]work|history retrieval)",
+    r"[^\n]{0,24}(?:prior[-\s]work|history retrieval)"
+    # A bare delivery-expediting 「跳过流程」 is only a candidate. The caller
+    # proves a current active requirement before _user_optout accepts this
+    # alternative; negated instructions and objects such as 流程图 never match.
+    r"|(?P<active_optout>\A(?:现在[ \t]*)?跳过(?:(?:一切|所有)[ \t]*)?流程"
+    r"(?=$|[\s，,。；;！？!?]))",
     re.IGNORECASE,
 )
+ACTIVE_OPTOUT_DIRECT = re.compile(
+    # Releasing a gate needs a positive command grammar, not an open-ended
+    # denylist of question wording. Keep the standalone command and a narrow
+    # direct artifact request; every uncertain continuation fails closed.
+    r"\A(?:现在[ \t]*)?跳过(?:(?:一切|所有)[ \t]*)?流程"
+    r"(?:"
+    r"[ \t]*[。；;！!]*[ \t]*"
+    r"|[ \t]*[，,；;][ \t]*(?:请[ \t]*)?"
+    r"(?:(?:直接|立即|马上|赶紧|先)[ \t]*)?"
+    r"(?:给我|发给我)[ \t]*"
+    r"(?:zip|文件|交付包|结果|命令|配音|音频|视频|草稿|工程|链接)"
+    r"[ \t]*[。；;！!]*[ \t]*"
+    r")\Z",
+    re.IGNORECASE,
+)
+
+
+def _user_optout(text: str, active_requirement: bool) -> bool:
+    for match in USER_OPTOUT.finditer(text):
+        if match.lastgroup != "active_optout":
+            return True
+        if active_requirement and ACTIVE_OPTOUT_DIRECT.fullmatch(text):
+            return True
+    return False
+
+
 # A prompt that forbids its executor from reading skills or running the shell
 # has removed the very capabilities completing a receipt requires. Gating it
 # cannot be satisfied — it only blocks work. Recorded scope-restricted
@@ -459,13 +490,18 @@ GENERATED_PREFIX = re.compile(
 
 
 def _classify_prompt(
-    prompt: str, receipt_valid: bool, *, current_execution: bool
+    prompt: str,
+    receipt_valid: bool,
+    *,
+    current_execution: bool,
+    active_requirement: bool = False,
 ) -> str:
     """Classify one UserPromptSubmit body.
 
     `receipt_valid` says this session already holds a receipt that passes
     check_receipt. Hedge-phrased recall is then already covered, so it must
-    not mint a fresh requirement and strand the completed one.
+    not mint a fresh requirement and strand the completed one. A generic
+    flow-optout is accepted only for a proven active requirement.
     """
     # A closed machine envelope excludes its body, not a trailing user ask.
     text = GENERATED_PREFIX.sub("", prompt, count=1).strip()
@@ -475,7 +511,7 @@ def _classify_prompt(
         return "none"
     if NON_USER_PROMPT.search(text):
         return "none"
-    if USER_OPTOUT.search(text):
+    if _user_optout(text, active_requirement):
         return "opt_out"
     if INCAPABLE_EXECUTOR.search(text):
         return "none"
@@ -498,8 +534,18 @@ def _classify_prompt(
     return "none"
 
 
-def classify_prompt(prompt: str, receipt_valid: bool = False) -> str:
-    return _classify_prompt(prompt, receipt_valid, current_execution=True)
+def classify_prompt(
+    prompt: str,
+    receipt_valid: bool = False,
+    *,
+    active_requirement: bool = False,
+) -> str:
+    return _classify_prompt(
+        prompt,
+        receipt_valid,
+        current_execution=True,
+        active_requirement=active_requirement,
+    )
 
 
 def reclassify_requirement(
@@ -1262,7 +1308,11 @@ def handle_user_prompt(event: dict[str, Any]) -> dict[str, Any] | None:
     # an existing explicit-history requirement remains intact.
     if isinstance(session_id, str) and session_id:
         update_status_stop_scope(prompt, session_id, _prompt_identity(event))
-    initial = classify_prompt(prompt)
+    # A generic 「跳过流程」 may release an existing requirement, so let that
+    # candidate through the early return and resolve current state below. The
+    # final classification still requires an active requirement and clean
+    # human text; this cannot create a new opt-out state or release other gates.
+    initial = classify_prompt(prompt, active_requirement=True)
     if initial == "none":
         return None
     if not isinstance(session_id, str) or not session_id:
@@ -1282,8 +1332,17 @@ def handle_user_prompt(event: dict[str, Any]) -> dict[str, Any] | None:
                 "manifest before substantial production; do not silently fall back."
             )
         return None
+    active_requirement = (
+        current is not None
+        and current.get("required") is True
+        and current.get("active_for_prompt") is not False
+    )
     receipt_valid = current is not None and _receipt_error(manifest, session_id) is None
-    classification = classify_prompt(prompt, receipt_valid)
+    classification = classify_prompt(
+        prompt,
+        receipt_valid,
+        active_requirement=active_requirement,
+    )
     if classification == "none":
         return None
     required = classification != "opt_out"

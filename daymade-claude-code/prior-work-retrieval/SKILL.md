@@ -477,10 +477,18 @@ The user can explicitly say not to search prior work for the current prompt.
 That opt-out becomes prompt-scoped state, not an environment-variable bypass.
 Recognized phrasings pair a refusal verb (不用/不要/不需要/跳过, or
 skip/disable/opt out/do not perform) with a retrieval noun (查历史/历史检索/
-prior-work/prior work/history retrieval) in the same breath — a bare
-「不需要检索」without the carrier phrase does not match, so when advising the
-user mid-gate, quote a full working form such as 「本任务不需要 prior work
-检索」.
+prior-work/prior work/history retrieval) in the same breath. When that session
+already has an active requirement, the human's standalone 「跳过流程」 /
+「跳过一切流程」 / 「跳过所有流程」 also releases it. A trailing direct
+artifact request such as 「给我 zip」 is accepted; every other continuation
+fails closed. The hook reads the current requirement before accepting this
+generic form: without an active requirement it creates no state; negations such
+as 「不要跳过流程」, questions or discussion about whether to skip (including
+「跳过流程？」 and 「跳过流程，是否合适？」), unrelated objects such as
+「流程图」, peer/task envelopes and assistant transcripts do not match. This
+releases only prior-work retrieval, never Git, PII, send, remote-machine or
+other safety gates. A bare 「不需要检索」 still lacks the carrier phrase and
+does not match.
 Malformed/missing manifest or receipt state fails closed only at substantial
 production; read-only investigation and a write targeting exactly the manifest
 path remain possible so the agent can repair the gate without bypassing it.

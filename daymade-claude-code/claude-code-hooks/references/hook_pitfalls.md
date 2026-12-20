@@ -3902,7 +3902,9 @@ action, and a nonblocking fault must not be reported as a healthy no-match.
      when Stage 0 skips most negative cases hides Stage 1's true false-positive
      rate on risk-triggered negatives, and copying corpus examples verbatim into
      the judge's system prompt turns calibration into memorization instead of
-     generalization.
+     generalization. Inferring Stage 1 from `meta.stage != "stage0_skip"` also
+     mislabels deterministic branches: production fail-open can then turn a 429
+     or malformed response into a normal TN/FN, and even an empty corpus exits 0.
   2. **Hot-path regex ReDoS and outbound credential leaks before Stage 0:** a
      transcript observer that summarizes shell commands or tool stderr runs on
      *every* tool call before Stage 0 skips. An unanchored greedy scrubber such
@@ -3942,6 +3944,12 @@ action, and a nonblocking fault must not be reported as a healthy no-match.
     `DOABLE_PUNTED_MENU`, `HARD_GATE_OR_BLOCKED`, `LEGITIMATE_EXCLUSION`)
     explicitly informed by standing authorizations *before* the judge emits its
     final verdict. Keep prompt examples generalized, not copied from fixtures.
+  - **Make calibration instrument validity fail closed:** wrap the actual judge
+    call and count Stage 1 only when it ran and formed a valid verdict. Keep
+    Stage 0 and deterministic decisions in separate denominators; send 429s,
+    missing dependencies, API errors, malformed results, and empty corpora to
+    `invalid_cases`, never TP/TN/FN/FP, and exit nonzero if any route is invalid.
+    This changes calibration only; production Stop errors still fail open.
   - **Bound and scrub every outbound string in linear time:** slice a bounded
     prefix window before sanitizing command summaries, anchor secret patterns
     with word boundaries and bounded quantifiers (and `[ \t]*` instead of `\s*`
@@ -3959,7 +3967,9 @@ action, and a nonblocking fault must not be reported as a healthy no-match.
     defensively (normalizing naive timestamps and skipping malformed lines).
 - **Bidirectional calibration:** track `stage1_neg_total`, per-trigger negative
   counts (especially risk-triggered negatives that actually enter Stage 1), and
-  `stage1_fpr` separately from overall FPR, and run `n >= 3` repeats on the
+  `stage1_fpr` separately from overall FPR. Include only valid Stage 1 judgments
+  in those denominators and false positives, reconcile `valid_cases` plus
+  `invalid_cases` to the corpus total, and run `n >= 3` repeats on the
   hardest boundary cases to rule out coin-flip variance. Add unit regressions
   covering: (a) adversarial long inputs timing `<200 ms` across all scrub and
   negation regexes; (b) credential redaction across headers, URL userinfo,
@@ -3968,7 +3978,8 @@ action, and a nonblocking fault must not be reported as a healthy no-match.
   blank-line Markdown caveat lists; and (d) `--doctor` catching missing `+x`,
   broken symlinks, empty `hooks: []` entries, out-of-directory commands,
   non-dict `config.json`, string `"false"` booleans, and naive/malformed audit
-  lines without crashing.
+  lines without crashing; and (e) healthy Stage 1, 429, malformed verdict,
+  deterministic zero-LLM, and empty-corpus calibration paths.
 
 ---
 

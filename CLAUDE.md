@@ -762,6 +762,11 @@ a blocked read-only discovery command, use its
 and [discovery boundaries](daymade-claude-code/prior-work-retrieval/SKILL.md#boundaries).
 For a stale required-source receipt, check the
 [active retrieval and continuation procedure](daymade-claude-code/prior-work-retrieval/SKILL.md#maintainer-verification).
+A real user's explicit cancellation of an active requirement, including a
+standalone 「跳过流程」, is handled by that companion hook as prompt-scoped
+opt-out state. It creates no state without an active requirement and never
+releases other safety gates; exact phrasing and machine-envelope boundaries stay
+in the Skill.
 
 ### Local Conversation History Boundary
 
@@ -976,6 +981,12 @@ Reviewed historical unknown/interrupted receipt reconciliation enters the
 
 For provider-pin changes or headless Claude permission/result failures, follow
 [headless profile verification](daymade-claude-code/claude-switch-models-setup/references/headless-verification.md).
+
+For `CLAUDE_CONFIG_DIR` profile instruction loading or the `~/.claude`
+instruction warning, use the
+[profile instruction contract](daymade-claude-code/claude-switch-models-setup/SKILL.md#how-it-works)
+and [recovery procedure](daymade-claude-code/claude-switch-models-setup/references/troubleshooting.md#profile-warns-that-claude-instructions-no-longer-load).
+Keep import recognition and repair behavior in `claude-profiles.sh` and its focused tests.
 
 For affected executable entries before release and after source synchronization,
 follow [source location and activation](daymade-skill/skill-creator/references/source-location-and-activation.md).

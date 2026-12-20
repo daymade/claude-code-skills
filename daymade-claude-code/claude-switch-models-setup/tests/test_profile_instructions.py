@@ -124,11 +124,115 @@ class ProfileInstructionTests(unittest.TestCase):
         doctor = self.run_profile("claude-profiles-doctor")
         self.assertNotEqual(doctor.returncode, 0, doctor.stdout)
         self.assertIn("CLAUDE.md", doctor.stdout + doctor.stderr)
+        self.assertNotIn("Run: claude-profiles-init --repair", doctor.stdout + doctor.stderr)
+        self.assertIn("routine state/import drift and base-owned stale shared links", doctor.stdout + doctor.stderr)
+        self.assertIn("shared real-directory drift", doctor.stdout + doctor.stderr)
 
         repaired = self.run_profile("claude-profiles-init")
         self.assertEqual(repaired.returncode, 0, repaired.stderr + repaired.stdout)
         doctor = self.run_profile("claude-profiles-doctor")
         self.assertEqual(doctor.returncode, 0, doctor.stderr + doctor.stdout)
+
+    def test_doctor_separates_instruction_directory_from_shared_directory_repair(self) -> None:
+        directory = self.add_profile("directory-target")
+        (directory / ".claude.json").write_text("{}\n", encoding="utf-8")
+        instruction_directory = directory / "CLAUDE.md"
+        instruction_directory.mkdir()
+        (instruction_directory / "keep.txt").write_text("preserve directory payload\n", encoding="utf-8")
+
+        shared = self.add_profile("shared-drift", IMPORT + "\n")
+        (shared / ".claude.json").write_text("{}\n", encoding="utf-8")
+        (shared / "rules").mkdir()
+        (shared / "rules" / "keep.txt").write_text("preserve shared payload\n", encoding="utf-8")
+
+        doctor = self.run_profile("claude-profiles-doctor")
+        self.assertNotEqual(doctor.returncode, 0, doctor.stdout)
+        output = doctor.stdout + doctor.stderr
+        instruction_lines = [
+            line for line in output.splitlines()
+            if "directory-target" in line and "CLAUDE.md" in line
+        ]
+        self.assertTrue(instruction_lines, output)
+        self.assertFalse(any("--repair" in line for line in instruction_lines), output)
+        self.assertTrue(
+            any("not a regular file; inspect and move it aside explicitly" in line for line in instruction_lines),
+            output,
+        )
+        self.assertIn("[shared-drift] WARN: rules is a real directory", output)
+        self.assertIn("run: claude-profiles-init --repair", output)
+
+        repaired = self.run_profile("claude-profiles-init --repair")
+        self.assertNotEqual(repaired.returncode, 0, repaired.stdout)
+        self.assertEqual(
+            (instruction_directory / "keep.txt").read_text(encoding="utf-8"),
+            "preserve directory payload\n",
+        )
+        self.assertEqual(list(directory.glob("CLAUDE.md.pre-symlink-bak-*")), [])
+        self.assertTrue((shared / "rules").is_symlink())
+        backups = list(shared.glob("rules.pre-symlink-bak-*"))
+        self.assertEqual(len(backups), 1)
+        self.assertEqual((backups[0] / "keep.txt").read_text(encoding="utf-8"), "preserve shared payload\n")
+
+        after = self.run_profile("claude-profiles-doctor")
+        after_output = after.stdout + after.stderr
+        after_instruction_lines = [
+            line for line in after_output.splitlines()
+            if "directory-target" in line and "CLAUDE.md" in line
+        ]
+        self.assertTrue(after_instruction_lines, after_output)
+        self.assertFalse(any("--repair" in line for line in after_instruction_lines), after_output)
+
+        moved_aside = directory / "CLAUDE.md.manual-backup"
+        instruction_directory.rename(moved_aside)
+        recovered = self.run_profile("claude-profiles-init")
+        self.assertEqual(recovered.returncode, 0, recovered.stderr + recovered.stdout)
+        self.assertEqual((directory / "CLAUDE.md").read_text(encoding="utf-8"), IMPORT + "\n")
+        self.assertEqual(
+            (moved_aside / "keep.txt").read_text(encoding="utf-8"),
+            "preserve directory payload\n",
+        )
+        healthy = self.run_profile("claude-profiles-doctor")
+        self.assertEqual(healthy.returncode, 0, healthy.stderr + healthy.stdout)
+
+    def test_doctor_distinguishes_base_owned_and_external_broken_links(self) -> None:
+        directory = self.add_profile("broken-links", IMPORT + "\n")
+        (directory / ".claude.json").write_text("{}\n", encoding="utf-8")
+        base_link = directory / "base-stale"
+        base_link.symlink_to(self.base / "removed-runtime")
+        external_target = self.root / "outside-missing"
+        external_link = directory / "image-cache"
+        external_link.symlink_to(external_target)
+
+        doctor = self.run_profile("claude-profiles-doctor")
+        self.assertNotEqual(doctor.returncode, 0, doctor.stdout)
+        output = doctor.stdout + doctor.stderr
+        self.assertIn("Broken base-owned shared symlink", output)
+        self.assertIn("run: claude-profiles-init to prune the stale link", output)
+        self.assertIn("Broken external symlink", output)
+        self.assertIn("claude-profiles-init preserves it", output)
+        self.assertIn("restore the target or remove the link explicitly after inspection", output)
+        self.assertIn("routine state/import drift and base-owned stale shared links", output)
+        self.assertNotIn("routine state/shared-link/import drift", output)
+
+        initialized = self.run_profile("claude-profiles-init")
+        self.assertEqual(initialized.returncode, 0, initialized.stderr + initialized.stdout)
+        self.assertFalse(os.path.lexists(base_link))
+        self.assertTrue(external_link.is_symlink())
+        self.assertEqual(os.readlink(external_link), str(external_target))
+
+        after = self.run_profile("claude-profiles-doctor")
+        self.assertNotEqual(after.returncode, 0, after.stdout)
+        self.assertNotIn("base-stale", after.stdout + after.stderr)
+        self.assertIn("Broken external symlink", after.stdout + after.stderr)
+
+        external_link.unlink()
+        healthy = self.run_profile("claude-profiles-doctor")
+        self.assertEqual(healthy.returncode, 0, healthy.stderr + healthy.stdout)
+
+        external_link.symlink_to(external_target)
+        external_target.mkdir()
+        restored = self.run_profile("claude-profiles-doctor")
+        self.assertEqual(restored.returncode, 0, restored.stderr + restored.stdout)
 
     def test_custom_base_with_spaces_uses_escaped_import(self) -> None:
         custom_base = self.root / "custom base with spaces"
