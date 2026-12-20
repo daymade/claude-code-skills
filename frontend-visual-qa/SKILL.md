@@ -359,6 +359,8 @@ so fixed overlays or over-broad `inert`/`aria-hidden` isolation cannot silently 
 For a promised continuous same-map overview-to-detail interaction, load
 [Continuous zoomable maps](references/journey-and-page-contracts.md#continuous-zoomable-maps)
 and exercise intermediate disclosure, reversal and the affected return paths.
+For previews that should be usable directly on a shared canvas, also run
+[the inline preview check](references/journey-and-page-contracts.md#inline-previews-on-a-shared-canvas).
 
 For a map or decision workbench with a frozen `craft.json`, run the
 [canvas craft audit](references/canvas-craft-audit.md) against the delivered browser entry.

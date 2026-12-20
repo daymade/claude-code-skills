@@ -105,7 +105,7 @@ For Tauri/Electron/Cocoa apps you almost certainly cannot use `pnpm dev` directl
 2. Point it at `/tmp/<app-name>-e2e/` before launching.
 3. Trigger the feature through whatever real surface the user would (URL scheme, CLI arg, deeplink).
 4. Verify by reading the actual persisted state (SQLite, JSON files), not just by visual inspection.
-5. Capture screenshots of the GUI for the PR description.
+5. Capture the changed behavior in the real GUI. Use a screenshot for a visual state and a short recording for interactions such as scrolling, dragging, or zooming.
 
 The full isolation recipe, including how to trigger deeplinks via Tauri's single-instance forward without touching macOS LaunchServices, is in [`references/phase3_quality_gates_and_e2e.md`](references/phase3_quality_gates_and_e2e.md).
 
@@ -175,8 +175,8 @@ Use this skeleton. Detailed templates and a test-coverage-matrix example are in 
 ## Security Considerations
 <only if the change touches auth, inputs, or shared state>
 
-## Screenshots / 截图
-<for UI changes — see Step 4.3>
+## Demo / 演示
+<reviewable UI evidence with a short reproduction path — see Step 4.3>
 
 ## Related Issue
 <Fixes #N, or explain why no issue exists>
@@ -199,13 +199,20 @@ When you've added more than 2 tests, present them as a table mapping each test t
 | Security | `test_extra_env_stringifies_scalars_and_skips_invalid_values` | bool/number stringified; null/array/object dropped |
 ```
 
-### Step 4.3 — Screenshots without polluting the repo
+### Step 4.3 — Make the demo reviewable in the PR
 
-`gh` CLI does **not** support image attachments to PRs (the underlying upload API at `uploads.github.com` is browser-only and rejects PAT tokens). Three workable approaches:
+For visible UI changes, embed evidence near the summary before requesting
+review. Use screenshots for appearance and a short recording for behavior.
+Show the input, the result, and any surrounding state the interaction preserves.
+Include a small runnable example when the project can bundle it safely.
 
-1. **Preferred — let the user drag images in the GitHub web UI.** Leave clearly marked placeholders in your PR body draft (e.g. `[SCREENSHOT_1_PLACEHOLDER]`). When the user edits the PR on github.com, they drag images into the markdown, GitHub uploads them to `user-images.githubusercontent.com`, and the placeholders are replaced. Zero pollution.
-2. **Fallback — orphan branch on your fork.** Create an orphan branch (e.g. named `assets-pr-N-screenshots`), commit images, reference them via `raw.githubusercontent.com`. Pollutes your fork but not the PR diff.
-3. **Last resort — third-party image host.** Persistence + privacy are unclear; avoid for anything sensitive.
+Use synthetic data for public examples. Upload via GitHub when available, or
+publish the reviewed assets on a dedicated branch of your fork and embed
+commit-pinned URLs. Keep placeholders in the local draft. After publication,
+open the PR in a browser. Check that the image renders, play the recording,
+and download or open the runnable example if provided. Follow
+[visual demo delivery](references/phase4_pr_description.md#6-visual-demo-delivery)
+for the publication paths and reviewer checks.
 
 ### Step 4.4 — AI-Assisted Disclosure (when CONTRIBUTING.md or maintainer norms call for it)
 
@@ -294,7 +301,7 @@ The point of counter-review is to surface things you didn't think of, not to man
 | [`references/phase1_discovery.md`](references/phase1_discovery.md) | CONTRIBUTING.md parsing, PR size baseline rubric, scope-contract templates |
 | [`references/phase2_implementation.md`](references/phase2_implementation.md) | Fixup commit + autosquash workflow, scope-discipline anti-patterns |
 | [`references/phase3_quality_gates_and_e2e.md`](references/phase3_quality_gates_and_e2e.md) | Isolated-home pattern, single-instance forward, SQLite verification, screencapture + window focus |
-| [`references/phase4_pr_description.md`](references/phase4_pr_description.md) | Body skeleton, test-coverage-matrix, AI disclosure templates, screenshot placeholder pattern |
+| [`references/phase4_pr_description.md`](references/phase4_pr_description.md) | Body skeleton, test-coverage-matrix, AI disclosure templates, visual demo delivery |
 | [`references/phase5_post_submission.md`](references/phase5_post_submission.md) | `gh api in_reply_to` recipe, `--force-with-lease` semantics, counter-review filtering |
 | [`references/push_time_gotchas.md`](references/push_time_gotchas.md) | Git remote URL rewrites, PII-hook false positives, mergeability verification, force-push caveats |
 | [`references/case_study_cc-switch_pr_2634.md`](references/case_study_cc-switch_pr_2634.md) | Full real-world walkthrough including dev log, SQLite dump, screenshots |

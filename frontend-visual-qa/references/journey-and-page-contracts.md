@@ -408,6 +408,26 @@ developer context and ask what a tired or first-time user will misunderstand
 first. Check trigger ownership, return-to-default, recovery, runtime truth,
 internal language, manual burden, and which regression guard catches the miss.
 
+### Inline previews on a shared canvas
+
+When the task is to compare and operate source pages in place, match the visible
+cards to the requested source set. In the delivered canvas, keep two cards
+visible and exercise ordinary wheel and click input on the live previews.
+
+1. Record both previews' actual scroll positions and the canvas transform.
+   Wheel over the first preview. Verify content below the initial viewport
+   becomes readable and that its neighbor and canvas transform stay put.
+2. Use a source-page control in the second preview, then wheel over it. Verify
+   the control result and the second scroll position. Check that the first
+   preview stays where you left it and both cards remain visible on the canvas.
+3. Wheel over confirmed blank canvas and check the promised pan or zoom. If the
+   feature has a toggle, exercise the original mode as a control. When promised,
+   check annotation and focus or zoom in place as well.
+
+Record the actual input target and observed state. For scaled iframe previews,
+locate the rendered hit point before sending input. Opening a single-page
+reader or a separate comparison layout does not exercise the shared canvas.
+
 ### Refactor Preservation
 
 Apply this recipe only to affected UI refactors, category splits, or navigation
