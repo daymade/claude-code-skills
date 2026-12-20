@@ -143,8 +143,36 @@ def test_align(tmp, src_path):
     rc2, out2 = run("align_crop.py", "--src", other_path, "--ref", src_path,
                     "--out", os.path.join(tmp, "bad.png"), "--width", str(W),
                     "--height", str(H), "--group", "0")
-    check("group-count mismatch rejected", rc2 != 0,
+    check("group-count mismatch rejected", rc2 != 0 and "group count mismatch" in out2,
           out2.strip().splitlines()[-1] if out2 else "")
+    # adversarial: a uniform (noise-free) crop has no text group on either side.
+    # The emptiness guard must fire ahead of the count guard, so the message says
+    # "no text groups" and not a bare "0 vs 0 mismatch" — which would read as a
+    # layout disagreement instead of "neither side found text".
+    flat = np.full((300, 400, 3), 205.0, np.float64)
+    flat_path = os.path.join(tmp, "flat.png")
+    imwrite(flat_path, np.rint(flat).astype(np.uint8))
+    rc3, out3 = run("align_crop.py", "--src", flat_path, "--ref", flat_path,
+                    "--out", os.path.join(tmp, "flat-out.png"), "--width", str(W),
+                    "--height", str(H), "--group", "0")
+    check("no-text-groups rejected with the emptiness message",
+          rc3 != 0 and "no text groups found" in out3,
+          out3.strip().splitlines()[-1] if out3 else "")
+    # mixed: text-free on one side only. A uniform crop gives 0 groups while a
+    # noisy text-free crop still gives Otsu 1 spurious group, so the counts differ
+    # AND one side is empty — this is the realistic "blank patch next to a real
+    # crop" case, and it is where the emptiness guard has to win over the count
+    # guard. Same-image-noisy-vs-same-image-noisy would instead reach the NCC gate.
+    noisy = np.full((300, 400, 3), 205.0, np.float64)
+    noisy += np.random.default_rng(2).normal(0, 1.3, (300, 400, 3))
+    noisy_path = os.path.join(tmp, "noisyflat.png")
+    imwrite(noisy_path, np.clip(noisy, 0, 255).astype(np.uint8))
+    rc4, out4 = run("align_crop.py", "--src", flat_path, "--ref", noisy_path,
+                    "--out", os.path.join(tmp, "mixed-out.png"), "--width", str(W),
+                    "--height", str(H), "--group", "0")
+    check("mixed empty-vs-noisy rejected with the emptiness message",
+          rc4 != 0 and "no text groups found" in out4,
+          out4.strip().splitlines()[-1] if out4 else "")
 
 
 def test_region_edit(tmp, src_path):

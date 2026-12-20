@@ -68,8 +68,10 @@ Full pipeline (`scripts/align_crop.py`):
 2. **Text masks**: `GaussianBlur((5,5))` + `THRESH_BINARY_INV + THRESH_OTSU`.
 3. **Group split**: column projection → segments → drop segments thinner than
    2% of the widest → sort gaps → cut at the two largest gaps → 3 groups (for
-   date strings like "05 SEP 15"). Both images must yield the same group count;
-   a mismatch means the layouts differ and the wrong group was selected.
+   date strings like "05 SEP 15"). Either side yielding **no** group (a uniform
+   or solid crop, or text too faint for Otsu) is checked first and reported as
+   such; only when both sides found groups must the counts match, and a mismatch
+   then means the layouts differ and the wrong group was selected.
 4. **Initial estimate** from matching bbox of the selected group:
    `sx = ref_w/src_w`, `sy = ref_h/src_h`, `tx = ref_x − sx·src_x`, same for y.
    Build the dst→src sampling matrix with `WARP_INVERSE_MAP` semantics:
