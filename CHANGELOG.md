@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **claude-switch-models-setup** (`daymade-claude-code` v5.3.71 → v5.3.72). Classify `grantLinksNoted` as a state key: add `noted` to `STATE_SUBSTR` in `sync-profile-settings.py`, so the main-only "seen a one-time link/prompt" millisecond timestamp is never synced into profiles that have not seen it (which would erase their first-seen prompt). Same family as `answeredat` (classified 2026-12-20).
+
 - **agent-message** (`agent-message` v2.1.4 → v2.1.5). Fix the native PreToolUse send guard: hook events that carry no tool-use id (host/version-dependent — some real SendMessage events do carry one, observed in production) reached `claim_native`'s nonblank check, which rejected the missing value and failed the send closed with the generic expired/changed/already-attempted block. A missing tool-use id now claims without one; an id-less claim re-enters only an id-less claim of the same tool, and a bound id is never silently taken over.
 
 - **git-safety-net** (`git-safety-net` v1.33.27 → v1.33.28). Clarify calibrated macOS `lsof` results: exit 1 is no occupancy only when both output channels are empty; a diagnostic at the same status remains a failure and stops retirement.
