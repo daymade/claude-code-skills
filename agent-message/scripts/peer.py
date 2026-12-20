@@ -3434,7 +3434,7 @@ def _find_reply_parent(
     """Lookup parent message by exact ID or unambiguous >=8-hex prefix.
 
     Checks local coordination DB first, then falls back to the current sender's
-    transport inbox across DSH, Antigravity, Claude, and Codex. Fails closed on
+    transport inbox across Orca, DSH, Antigravity, Claude, and Codex. Fails closed on
     ambiguity or missing record.
     """
     board = coordination.Board(args.state_dir)
