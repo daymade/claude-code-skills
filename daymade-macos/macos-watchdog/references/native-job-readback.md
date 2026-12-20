@@ -143,6 +143,10 @@ that a service stays idle or that a filesystem event reaches its consumer.
    replay a representative request through the ordinary consumer and read back
    its result.
 
+## Verify plist path by Label before declaring a job orphaned
+
+Do not conclude that a loaded LaunchAgent is orphaned (for example `plist=no`) merely because `~/Library/LaunchAgents/<Label>.plist` does not exist. Deployed plist filenames may carry a different prefix than their internal `<key>Label</key>` value (for example `com.<Label>.plist` whose internal `Label` omits the prefix). Before classifying a job as orphaned or running `bootout` or deleting its plist, resolve the real `path = ...` from `launchctl print gui/$(id -u)/<Label>`, or scan `~/Library/LaunchAgents/*.plist` by their internal `<key>Label</key>` value.
+
 ## Reuse and verify the parser
 
 Import `inspect_job_print(expected, text, uid)` for an existing caller that
