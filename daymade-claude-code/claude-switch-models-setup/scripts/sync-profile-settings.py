@@ -259,6 +259,10 @@ STATE_SUBSTR = (
     "tip", "token", "credential", "secret", "migration", "declin",
     # 「已回答某一次性提示」的时间戳家族（XxxAnsweredAt），永不同步（2026-09-13）。
     "answeredat",
+    # 「已看过某一次性链接/提示」的时间戳标记（grantLinksNoted：main-only 毫秒
+    # 时间戳，8 个第三方 profile 全缺；同步即把 main 的「已看过」抹到没看过的
+    # profile 并吞掉其首见提示）。与 answeredat 同族（2026-12-20 分类）。
+    "noted",
 )
 
 # Gray keys a human already classified as "deliberately not synced", with the
