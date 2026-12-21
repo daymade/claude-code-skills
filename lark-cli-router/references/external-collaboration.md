@@ -109,6 +109,22 @@ copy another library's SOPs or replace a content publisher's source mapping.
 Referenced files, shortcuts and embedded resources can have independent access;
 do not assume a page grant grants those source resources too.
 
+### Multi-customer Base isolation (separate Bases vs. paid advanced permissions)
+
+When multiple external customer groups must edit their own records while staying
+mutually invisible and keeping instant linked-table pickers, compare two
+architectures explicitly before building:
+
+- **Per-customer isolated Base (default, no paid tier required):** create one
+  Base inside each customer's own Wiki subtree so it inherits that customer
+  group's `container` grant (with `link_share_entity=closed`), and mirror
+  records into an internal hub Base for cross-customer reporting. Customers get
+  physical isolation and 0-second native formula/link updates at zero extra cost.
+- **Single shared Base with row-level advanced permissions:** requires a paid
+  Base/Bitable tier. Never propose or assume row-level Base permissions are
+  free; surface the membership cost up front and use per-customer isolated Bases
+  unless the user explicitly selects the paid tier.
+
 ## Enable targeted external collaboration
 
 Inspect these layers independently:
