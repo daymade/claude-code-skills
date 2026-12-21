@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **data-analysis-discipline** (`data-analysis-discipline` v1.0.1 → v1.0.2). Reconcile independent source coverage and record identities before describing a synchronized view as complete.
+- **frontend-visual-qa** (`frontend-visual-qa` v1.24.4 → v1.24.5). Verify the approved default view, existing deep links, real covers, and linked scope changes on the consuming dashboard.
+- **data-visualization-discipline** (`data-visualization-discipline` v1.1.14 → v1.1.15). Keep an approved overview with a readable period comparison and verify rendered alignment when charts share a time axis.
+
 - **transcript-fixer** (`daymade-audio` v1.65.46 → v1.65.47). Fix review queue deduplication so correcting one utterance leaves later occurrences of the same typo available for review. Use fictional examples for name verification and correction harvesting.
 
 - **lark-cli-router** and **github-ops** (`lark-cli-router` v1.0.19 → v1.0.20, `github-ops` v1.20.37 → v1.20.38). Document `lark-cli docs +update` v2 flags, targeted image placement (`+media-insert` + `block_move_after`), pointer-only Git LFS image upload integrity checks and in-place `replace_image` recovery, bulk attachment upload QPS throttling (`<= 2` workers with exponential backoff), and pre-commit whitespace checks (`git diff --cached --check`) with clean single-commit branch superseding for per-commit style CI failures.
