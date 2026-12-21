@@ -7,6 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **lark-cli-router** (`lark-cli-router` v1.0.20 → v1.0.21). Document Base native-formula/link preference over polling, `lark-cli base` CLI constraints (`--i-have-read-guide`, `--limit 200`, `number` plain style, in-place `record_id` updates), and free per-customer isolated Bases vs. paid row-level advanced permissions.
 - **data-analysis-discipline** (`data-analysis-discipline` v1.0.1 → v1.0.2). Reconcile independent source coverage and record identities before describing a synchronized view as complete.
 - **frontend-visual-qa** (`frontend-visual-qa` v1.24.4 → v1.24.5). Verify the approved default view, existing deep links, real covers, and linked scope changes on the consuming dashboard.
 - **data-visualization-discipline** (`data-visualization-discipline` v1.1.14 → v1.1.15). Keep an approved overview with a readable period comparison and verify rendered alignment when charts share a time axis.

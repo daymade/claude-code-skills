@@ -287,3 +287,22 @@ check above, and verify its own target result rather than assuming access.
   tenant QPS rate limits mid-batch. Default bulk attachment uploaders to
   `<= 2` concurrent workers with exponential backoff retries (`>= 4` attempts)
   and reconcile uploaded vs. failed counts explicitly.
+- **Base native formulas/links over polling & `lark-cli base` pitfalls.** When
+  derived codes, picklists, or period groupings must update live for editors,
+  prefer native Base `formula` fields and bidirectional link (`duplex_link`)
+  relations (0-second update) over scheduled external polling scripts; reserve
+  external sync jobs for cross-Base mirroring and local/third-party enrichment.
+  Observed `lark-cli` 1.0.96 Base constraints:
+  - Updating a `formula` field via `base +field-update` uses full PUT semantics
+    and requires `--yes --i-have-read-guide` (after reading the embedded
+    `lark-base-field-formula.md` guide).
+  - `base +record-list` caps `--limit` at `200` (larger values fail with exit
+    code 2); paginate via `--page-token`.
+  - `base +table-create` requires `style: {"type": "plain"}` on `number`
+    fields, and `base +record-download-attachment --output` enforces the same
+    CWD / `/tmp` / `~/files` allowlist (pass `/tmp` rather than macOS
+    `/var/folders/...`).
+  - When deduplicating or renumbering records referenced by bidirectional links
+    or carrying attachment thumbnails, update surviving `record_id`s in place
+    and delete only unreferenced duplicates; delete-and-recreate breaks linked
+    references and drops uploaded attachments.
