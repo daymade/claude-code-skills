@@ -107,6 +107,14 @@ block a valid read-only analysis when external sources are unavailable.**
 4. **Check downstream consumer parity**: if a scheduled BI job or dashboard reads
    archived batches from a separate synced root, verify whether the new batch is
    actually visible to that consumer before claiming the dashboard is updated.
+5. **Reconcile the source population before claiming complete coverage.** Start
+   with an independent list of in-scope accounts or feeds. For each source,
+   verify the selected window and compare observed IDs with the downstream
+   records at the same grain. A zero pending count or a matching total can
+   coexist with an omitted account or with different records on each side.
+   Count unique items, platform posts, and downstream business events separately
+   when they answer different questions. Leave uninspected sources and unstated
+   outcomes unknown. Confirm downstream outcomes in their own records.
 
 > **Stage 2 Handoff Check (complete before computing comparisons):**
 > - Source status recorded: archived canonical paths (with destination safety

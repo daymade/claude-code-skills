@@ -465,6 +465,16 @@ capabilities or decide data preservation. A copy-only edit does not require it.
    current page at Level A/B; source, build, and handler assertions alone cannot
    close the rendered finding. Leave unavailable page or write evidence explicit.
 
+For an iteration on an approved dashboard, open the fixed entry at the
+audience's normal zoom and intended viewport. When deep links exist, open one
+in a fresh context. Compare the default visible charts and controls with the
+approved baseline. A chart reachable only under a new disclosure fails when the
+approved view showed it by default. If source-backed covers are present, follow
+one to its source and verify its identity and framing. For linked views, switch
+a representative time or scope selection through the ordinary controls and
+verify that the selected period, affected charts, and the opened record agree. A build, a screenshot, or a chart count
+alone cannot establish this combination.
+
 For a message reader, use one archived reply whose source contains an attachment
 or a forwarded bundle. Follow the reply to its source, open the nested item,
 verify the actual attachment opens or plays, then close the detail and confirm
