@@ -158,6 +158,14 @@ in global `CLAUDE.md` / `AGENTS.md`:
   the active host's Skill discovery or prompt-boundary routing reliably loads the
   Skill whenever the user invokes that service, and run `resolve` before any
   spend or external action.
+- **Judgment-table iteration (fallback → ask once → write back):** When a
+  preference store holds a decision table (recording-type archive choices,
+  category defaults, routing precedents), an input that matches no stored type
+  falls back to the skill's built-in criteria, asks the user once, and writes the
+  resolved judgment back into the table. Later runs hit the table directly instead
+  of re-deriving decisions from prose rules inside the bundle that are expensive
+  to update; the built-in criteria remain the fail-closed fallback for a missing
+  or unmatched file.
 
 ## 5. Verify the inversion and persistence contract
 

@@ -7,6 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **skill-creator** (`daymade-skill` v1.85.5 → v1.85.6). Add judgment-table iteration (fallback → ask once → write back) to the preference-store contract: decision tables in per-skill `preferences.json` iterate from user feedback instead of frozen bundle prose, with built-in criteria as the fail-closed fallback.
 - **lark-cli-router** (`lark-cli-router` v1.0.20 → v1.0.21). Document Base native-formula/link preference over polling, `lark-cli base` CLI constraints (`--i-have-read-guide`, `--limit 200`, `number` plain style, in-place `record_id` updates), and free per-customer isolated Bases vs. paid row-level advanced permissions.
 - **data-analysis-discipline** (`data-analysis-discipline` v1.0.1 → v1.0.2). Reconcile independent source coverage and record identities before describing a synchronized view as complete.
 - **frontend-visual-qa** (`frontend-visual-qa` v1.24.4 → v1.24.5). Verify the approved default view, existing deep links, real covers, and linked scope changes on the consuming dashboard.
