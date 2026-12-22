@@ -81,7 +81,7 @@ mistake), delete the key from that profile's settings.json.
 
 ## Subagents use the wrong model
 
-Set `CLAUDE_CODE_SUBAGENT_MODEL` to the same value as `ANTHROPIC_MODEL` in the profile settings. Otherwise subagents may fall back to the default Anthropic model.
+Set `CLAUDE_CODE_SUBAGENT_MODEL` explicitly to an approved model on the same provider in the profile's provider settings file — either the same value as `ANTHROPIC_MODEL` or a dedicated faster model on that provider (such as `kimi.json`'s `k3.1-pro[1m]` main + `k3.2-flash[1m]` subagent split). Otherwise subagents may fall back to the default Anthropic model.
 
 ## Statusline ctx jumps or reads far above the real context
 

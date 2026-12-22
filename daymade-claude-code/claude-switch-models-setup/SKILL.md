@@ -232,7 +232,7 @@ When the user says something like "set up Claude Code profiles" or "I want to us
        profile that consumes it — not as a secret inside a settings file.
    - Set the context window correctly for this specific provider — `[1m]` suffix vs explicit `CLAUDE_CODE_MAX_CONTEXT_TOKENS`/`CLAUDE_CODE_AUTO_COMPACT_WINDOW`, see "Configuring Context Window Size" below. Do this explicitly for every new profile rather than copying whatever the nearest template happens to already have — the nearest template not needing it is not evidence that this one doesn't either.
    - Include the required isolation flags:
-     - `CLAUDE_CODE_SUBAGENT_MODEL` (same as `ANTHROPIC_MODEL`)
+     - `CLAUDE_CODE_SUBAGENT_MODEL` (an explicit model on the same provider — either matching `ANTHROPIC_MODEL`, or a faster same-provider model at the intended context tier such as `kimi.json`'s `k3.1-pro[1m]` main + `k3.2-flash[1m]` subagent split)
      - `ENABLE_TOOL_SEARCH: "false"`
      - `DISABLE_GROWTHBOOK: "1"`
      - `DISABLE_TELEMETRY: "1"`
@@ -339,7 +339,7 @@ are `minimax-m3.json` and `minimax-m3-cn.json`. Match the API key to its regiona
 endpoint. All four use `[1m]` for Claude Code's 1M context handling; the actual
 API model IDs omit that suffix.
 
-Flash templates enable thinking and pin `CLAUDE_CODE_EFFORT_LEVEL=max`.
+MiniMax Flash templates enable thinking and pin `CLAUDE_CODE_EFFORT_LEVEL=max`.
 The expected request uses `thinking.type=adaptive` and `output_config.effort=max`.
 When upgrading Claude Code, maintainers can rerun the localhost wire tests from
 the repository root; installed Skill bundles do not include this test suite:
@@ -350,8 +350,8 @@ CSMS_RUN_CLAUDE_WIRE_TESTS=1 python3 -m unittest discover \
   -p test_minimax_profiles.py -v
 ```
 
-Flash also accepts `low`, `medium`, `high`, and `xhigh` effort. Do not disable
-Flash thinking (`none`/`disabled` is rejected). For an explicit non-thinking
+MiniMax Flash also accepts `low`, `medium`, `high`, and `xhigh` effort. Do not disable
+MiniMax Flash thinking (`none`/`disabled` is rejected). For an explicit non-thinking
 workflow, choose M3 and set `alwaysThinkingEnabled` to `false`; keep
 `ANTHROPIC_REASONING_MODEL` on the same model. See the
 [MiniMax API contract](https://platform.minimax.io/docs/api-reference/text-anthropic-api).
@@ -550,7 +550,7 @@ Fix: Ensure the profile's `settings.json` sets:
 ### Subagent calls fall back to a different model
 
 Symptom: Subagents inside a Kimi window call `claude-opus-4-7`.
-Fix: Set `CLAUDE_CODE_SUBAGENT_MODEL` to the same value as `ANTHROPIC_MODEL` in the profile's `settings.json`.
+Fix: Set `CLAUDE_CODE_SUBAGENT_MODEL` explicitly to an approved model on the same provider in the profile's provider settings file — either the same value as `ANTHROPIC_MODEL`, or a dedicated faster model on that provider (for example `kimi.json` uses `k3.1-pro[1m]` for main/Opus and `k3.2-flash[1m]` for `CLAUDE_CODE_SUBAGENT_MODEL`/Sonnet/Haiku).
 
 ### A huge-context provider compacts/summarizes way too early, or the statusline context number looks wrong
 
