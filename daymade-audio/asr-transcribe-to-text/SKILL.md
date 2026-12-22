@@ -1045,6 +1045,25 @@ disk (6 of 44 files in one batch). Set `HF_HUB_OFFLINE=1` for the run: offline m
 loads straight from the cache and never opens the connection. Same variable, same
 reason as the vLLM server row above.
 
+### Local Qwen speaker pipeline stalls or rejects dispatch inputs
+
+Two failure shapes observed 2026-12-21 on the local Qwen speaker route (both
+independent of the audio itself):
+
+- `speaker_transcribe.py` runs 45+ minutes with zero output on a 100MB MP4
+  (no log line, no partial output, no CPU/GPU progress signal) — kill it instead
+  of waiting longer; it has never produced output after ~10 silent minutes in
+  observed runs.
+- `transcribe_local_mlx.py` refuses to start with `dispatch artifacts must be
+  regular files` even though the input is a regular file — the error string does
+  not exist in any local source tree, so its real trigger is **unidentified**;
+  do not fabricate a root cause.
+
+Fallback that worked the same day: run `mlx_whisper` inline (model
+`whisper-large-v3-turbo`, MP4 accepted directly, full-file transcription,
+speaker labels preserved as-is). Treat the inline route as the working local
+alternative while the Qwen speaker pipeline failure shapes above persist.
+
 ### `${CLAUDE_SKILL_DIR}` is not substituted
 
 Script paths in this skill use `${CLAUDE_SKILL_DIR}` — the skill's own directory, which Claude Code substitutes when the skill loads. If a command reaches you with the literal `${CLAUDE_SKILL_DIR}` (some runtimes don't substitute), resolve the skill directory in this order:
