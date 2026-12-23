@@ -91,15 +91,18 @@ echo chamber without leaking author intent:
    anchor in the packet, setting `"status": "fail"` without emitting an unbound
    finding ID, while the auditor records the removal reason in the audit report
    from the pairing table and journey evidence), and (iii) contain:
-   - an explicit pairing table with rows covering **both** the **ordinary
-     default entry** and **every other affected pre-change state/route**
-     (including the former default view whenever an approved default-view swap
-     changes the landing view without approving retirement of that former view)
-     at every affected viewport, where each **pre-change baseline full-viewport
-     PNG** is stored at a distinct path outside the candidate packet directory
-     and captured at the pre-change route/state (matching the candidate's
-     populated data state, actor role, viewport, and DPR), with every row
-     assigned one of three dispositions:
+   - an explicit pairing table: **across the full audit**, cover **both** the
+     **ordinary default entry** and **every other affected pre-change
+     state/route** (including the former default view whenever an approved
+     default-view swap changes the landing view without approving retirement of
+     that former view) at every affected viewport; **within each packet's
+     addendum**, include only the rows belonging to that packet's
+     `storage_state`/profile (so positional full-view IDs such as `view-1-1`
+     from another packet are never mixed into the brief). Each **pre-change
+     baseline full-viewport PNG** is stored at a distinct path outside the
+     candidate packet directory and captured at the pre-change route/state
+     (matching the candidate's populated data state, actor role, viewport, and
+     DPR), with every row assigned one of three dispositions:
      - **mapped successor** — `pre-change state/route -> candidate state/route
        (same or explicitly mapped successor in an IA overhaul) & viewport ->
        baseline PNG path -> candidate full-view image_id` (plus scope and
@@ -201,7 +204,13 @@ echo chamber without leaking author intent:
    audit report: non-blocking only when every removed view carries recorded
    approved-retirement scope and approval authority, and an immediate blocking
    `NO_GO` parity failure at the audit completion gate whenever any removal
-   lacks approval, even if packets for surviving roles exit 0.
+   lacks approval, even if packets for surviving roles exit 0. For affected
+   states outside `visual_review_packet.mjs`'s HTTP(S) and discrete-action
+   capture scope (such as `file://` artifacts, native shells, or held-pointer
+   drag states), verify and record scale-matched baseline/candidate Level A/B
+   captures and workflow-parity evidence directly in the audit report (marking
+   any uncapturable state explicitly unverified / `partial`) rather than
+   fabricating a packet `image_id`.
 4. **Compose with `Refactor Preservation` without duplicating it.**
    [Refactor Preservation](journey-and-page-contracts.md#refactor-preservation)
    owns Level A/B verification of operational, interactive-workflow,
