@@ -76,19 +76,26 @@ echo chamber without leaking author intent:
    Start from a copy of the generated `blind-critic-prompt.md` (leaving
    `review-packet.json` and the candidate image list, IDs, SHA-256 digests, and
    verdict JSON schema unchanged) and append a neutral
-   `## Redesign baseline-parity addendum` to the handed-off brief that
-   explicitly authorizes the addendum and paired baseline PNGs as part of the
-   blind brief (superseding the default template's candidate-only `Use only
-   these images` note) and contains:
-   - an explicit pairing table mapping each affected neutral state and viewport
-     to its scale-matched **pre-change baseline full-viewport PNG** (stored at a
-     distinct path outside the candidate packet directory, captured at the same
-     route, populated data state, actor role, viewport, and DPR before the
-     redesign) and its corresponding **candidate full-view `image_id`**
-     (`neutral state & viewport -> baseline PNG path -> candidate full-view
-     image_id`), because `blind-critic-prompt.md` lists only positional
-     candidate IDs without state labels and default vs. alternate views at the
-     same viewport can otherwise be mis-paired;
+   `## Redesign baseline-parity addendum` to the handed-off brief. That
+   addendum must explicitly (i) authorize inspecting the addendum and paired
+   baseline PNGs as part of the blind brief (superseding the default template's
+   candidate-only `Use only these images` note), (ii) instruct the reviewer to
+   include **only** the candidate packet's full views and zone crops in
+   `reviewed_images` and to bind every parity finding's `image_id` to the
+   corresponding candidate full-view `image_id`, and (iii) contain:
+   - an explicit pairing table mapping each affected neutral state/route and
+     viewport to its scale-matched **pre-change baseline full-viewport PNG**
+     (stored at a distinct path outside the candidate packet directory,
+     captured at the same route — or its explicitly mapped successor
+     route/state in an IA overhaul, recording the disposition and approval
+     authority for any pre-change state with no successor — plus matching
+     populated data state, actor role, viewport, and DPR before the redesign)
+     and its corresponding **candidate full-view `image_id`**
+     (`neutral state/route mapping & viewport -> baseline PNG path -> candidate
+     full-view image_id or approved retirement authority`), because
+     `blind-critic-prompt.md` lists only positional candidate IDs without state
+     labels and default vs. alternate views at the same viewport can otherwise
+     be mis-paired;
    - a neutral **pre-change capability & spatial-paradigm inventory** naming the
      primary canvas grammar (for example, a dense multi-column visual calendar
      matrix versus a horizontal task board), default visible density and
@@ -126,16 +133,17 @@ echo chamber without leaking author intent:
    explicit pairings, an inventory, or workflow observations were attached. Keep
    `review-packet.json`, `reviewed_images`, and every finding's `image_id` bound
    strictly to the candidate packet's IDs and SHA-256 digests so a `P0` parity
-   finding with `"status": "fail"` makes `visual_review_gate.mjs` exit 1 (adding
-   or substituting baseline digests or non-candidate IDs fails the gate with
-   `image_coverage`, `image_proof`, or `invalid_finding`, and a baseline
-   captured with `visual_review_packet.mjs` reuses positional IDs such as
-   `view-1-1`, so refer to baseline PNGs by their distinct file paths rather
-   than packet IDs). If any affected state/viewport lacks a paired pre-change
-   baseline capture, a `0` exit from `visual_review_gate.mjs` certifies
-   candidate-only craft/physics only — mark each missing pair and overall
-   redesign baseline parity explicitly as **unverified** (leaving overhaul
-   verification `partial`, not `verified`).
+   finding with `"status": "fail"` makes `visual_review_gate.mjs` exit 1 (extra
+   proofs in `reviewed_images` fail with `image_coverage`, mismatched digests
+   fail with `image_proof`, and non-candidate finding IDs fail with
+   `invalid_finding`; because a baseline captured with
+   `visual_review_packet.mjs` reuses positional IDs such as `view-1-1`, refer to
+   baseline PNGs by their distinct file paths rather than packet IDs). If any
+   affected non-retired state/viewport lacks a paired pre-change baseline
+   capture, a `0` exit from `visual_review_gate.mjs` certifies candidate-only
+   craft/physics only — mark each missing pair and overall redesign baseline
+   parity explicitly as **unverified** (leaving overhaul verification `partial`,
+   not `verified`).
 4. **Compose with `Refactor Preservation` without duplicating it.**
    [Refactor Preservation](journey-and-page-contracts.md#refactor-preservation)
    owns Level A/B verification of operational, interactive-workflow,
