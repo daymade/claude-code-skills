@@ -311,6 +311,30 @@ hosts and prepare a compatible repository-scoped profile through the deployment 
 Continue to an actual check job; stop only at a demonstrated capacity, trust or
 authorization boundary, not merely an unmatched label or another repository's runner.
 
+### Eliminate ceremony that inflates CI latency without catching bugs
+
+Before tuning runners, check whether the workflow itself creates avoidable queue
+and wall-clock inflation:
+
+- **Skip two-PR selector pin ceremony on private repositories:** when a workflow
+  already restricts untrusted forks (`head.repo.full_name == github.repository`),
+  load the lane selector from the trusted default branch (`?ref=main`) on
+  `pull_request`/`schedule` and from `$GITHUB_SHA` on `push`. A PR still cannot
+  alter its own selector before merge, while merged selector updates take effect
+  immediately without a second SHA-pin PR.
+- **Cancel superseded default-branch `push` runs on high-merge-rate repositories:**
+  grouping `push` checks by workflow + ref with `cancel-in-progress: true` (while
+  keeping scheduled full safety-net runs isolated per `run_id`) prevents rapid
+  back-to-back merges from stacking full matrices onto a finite self-hosted pool.
+- **Scope pure CI-selector/harness edits to their contract/unit lane:** edits
+  that touch only the lane selector and its unit tests should run the contract/unit
+  lane that executes those tests instead of triggering unrelated frontend builds
+  and browser E2E shards, while keeping `.github/workflows/*` fail-closed.
+- **Bind PR-to-main proof reuse to trusted runner pool labels, not individual
+  runner names/IDs:** pinning reuse checks to a single runner name yields near-0%
+  reuse on multi-runner pools even when an exact-tree PR run already passed on
+  another trusted runner in the same pool.
+
 ## 4. Allocate failure handling and human attention
 
 For an agent-owned change, the executing agent reads the exact checks before
