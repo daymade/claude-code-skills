@@ -66,50 +66,73 @@ Apply this gate to any visual, layout, or information-architecture overhaul of
 an already-used product surface (such as an active workbench or dashboard). Do
 not require it for greenfield pages or pure bugfixes on an unchanged layout.
 
-An isolated reviewer given only candidate screenshots can verify zero overlap,
-zero console errors, and clean surface craft while approving a redesign that
-silently replaced the user's primary visual scanning paradigm or dropped
-high-frequency power workflows. Close that blind-review echo chamber without
-leaking author intent:
+An isolated candidate-only review paired with the mechanical packet/gate checks
+can verify zero overlap, zero console errors, and clean surface craft while
+approving a redesign that silently replaced the user's primary visual scanning
+paradigm or dropped high-frequency power workflows. Close that blind-review
+echo chamber without leaking author intent:
 
-1. **Extend the blind handoff with neutral pre-change baselines.** Alongside the
-   candidate screenshots, provide:
-   - scale-matched **pre-change baseline full-viewport PNG(s)** captured at the
-     same route, populated data state, actor role, viewport(s), and DPR before
-     the redesign; and
+1. **Extend the blind brief with neutral pre-change baselines and observed workflow outcomes.**
+   Start from a copy of the generated `blind-critic-prompt.md` (leaving
+   `review-packet.json` and the candidate image list, IDs, SHA-256 digests, and
+   verdict JSON schema unchanged) and append a neutral
+   `## Redesign baseline-parity addendum` to the handed-off brief that
+   explicitly authorizes the addendum and paired baseline PNGs as part of the
+   blind brief (superseding the default template's candidate-only `Use only
+   these images` note) and contains:
+   - paths to scale-matched **pre-change baseline full-viewport PNG(s)**
+     captured at the same route, populated data state, actor role, viewport(s),
+     and DPR before the redesign;
    - a neutral **pre-change capability & spatial-paradigm inventory** naming the
      primary canvas grammar (for example, a dense multi-column visual calendar
      matrix versus a horizontal task board), default visible density and
      fit-to-screen overview mode, high-frequency power interactions (such as
      drag-to-reschedule/merge, keyboard shortcuts, or bulk controls), and any
      explicitly user-approved retirements (each paired with its approval
-     authority).
+     authority); and
+   - neutral **Level A/B workflow-parity observations** recorded by the auditor
+     for non-visual or interactive power workflows (`workflow -> pre-change ->
+     observed in candidate -> approved retirement authority if any`), because
+     resting screenshots alone cannot prove whether shortcuts, drag actions, or
+     bulk controls still work.
    Continue keeping author rationale, source code, diffs, matrix specs,
-   persuasive prose, and the contact sheet out of the reviewer context.
+   persuasive prose, and the contact sheet out of the reviewer context. Because
+   the addendum supplies only neutral baseline visuals and factual parity
+   observations inside the blind brief, the reviewer still attests
+   `reviewer_context_isolated: true` when no excluded author context was seen.
 2. **Add baseline-vs-candidate parity as a blocking critique axis.** Instruct
    the isolated reviewer to compare baseline and candidate explicitly on
-   (a) primary spatial scanning paradigm, (b) default visible information and
-   visual density at the primary viewport, and (c) preservation of
-   high-frequency power interactions outside approved retirements. Treat any
-   **unapproved replacement of an existing primary canvas paradigm or unapproved
-   removal of high-frequency power workflows** as a **P0 Blocker (`NO_GO`,
-   verdict `status: "fail"`)**, even when the candidate has zero layout bugs,
-   zero console errors, and strong surface polish.
-3. **Keep verdict bindings aligned with the mechanical gate.** `visual_review_packet.mjs`
-   and `visual_review_gate.mjs` validate candidate packet integrity, physics,
-   and blocking findings; they do not check whether baseline PNGs or an
-   inventory were attached. The auditor supplies those neutral baseline inputs
-   (marking baseline parity unverified if no pre-change capture is available),
-   and the isolated reviewer adjudicates parity while keeping `reviewed_images`
-   and each finding's `image_id` bound to the candidate packet's IDs so a `P0`
-   parity finding with `status: "fail"` makes `visual_review_gate.mjs` exit 1.
+   (a) primary spatial scanning paradigm and visible control affordances from
+   the paired PNGs, (b) default visible information and visual density at the
+   primary viewport, and (c) preservation of high-frequency power interactions
+   from the observed Level A/B workflow outcomes outside approved retirements.
+   Treat any **unapproved replacement of an existing primary canvas paradigm or
+   unapproved removal of high-frequency power workflows** as a **P0 Blocker
+   (`NO_GO`, encoded in `blind-critique-verdict.json` as `"status": "fail"`
+   with a `"P0"` finding — never literal `"NO_GO"`, which fails schema
+   validation with exit 2)**, even when candidate telemetry and screenshots
+   show zero layout bugs, zero console errors, and strong surface polish.
+3. **Keep verdict bindings aligned with the mechanical gate and missing-baseline limits.**
+   `visual_review_packet.mjs` captures candidate screenshots and browser
+   telemetry, and `visual_review_gate.mjs` validates candidate packet integrity,
+   physics, and blocking findings; neither script checks whether baseline PNGs,
+   an inventory, or workflow observations were attached. Keep `review-packet.json`,
+   `reviewed_images`, and every finding's `image_id` bound strictly to the
+   candidate packet's IDs and SHA-256 digests so a `P0` parity finding with
+   `"status": "fail"` makes `visual_review_gate.mjs` exit 1 (adding baseline
+   image IDs to `reviewed_images` or `findings` triggers `image_coverage` or
+   `invalid_finding`). If no pre-change baseline capture is available, a `0`
+   exit from `visual_review_gate.mjs` certifies candidate-only craft/physics
+   only — report redesign baseline parity explicitly as **unverified** (leaving
+   overhaul verification `partial`, not `verified`).
 4. **Compose with `Refactor Preservation` without duplicating it.**
    [Refactor Preservation](journey-and-page-contracts.md#refactor-preservation)
-   verifies operational, data-record, consumer-filter, and route parity through
-   Level A/B journeys against an immutable pre-change commit. This gate owns the
-   complementary perceptual boundary so a polished replacement layout cannot
-   pass isolated craft critique while discarding a user-validated visual
-   paradigm.
+   owns Level A/B verification of operational, interactive-workflow,
+   data-record, consumer-filter, and route parity against an immutable
+   pre-change commit. This gate feeds those neutral workflow-parity facts plus
+   paired baseline screenshots into isolated review so a polished replacement
+   layout cannot pass craft critique while discarding a user-validated visual
+   paradigm or power workflow.
 
 ## Symptom-heuristic freeze policy
 
