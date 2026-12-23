@@ -84,7 +84,10 @@ echo chamber without leaking author intent:
    candidate-only `Use only these images` note), (ii) instruct the reviewer to
    include **only** the candidate packet's full views and zone crops in
    `reviewed_images` and to bind every parity finding's `image_id` to a real
-   candidate full-view `image_id` from the table below, and (iii) contain:
+   candidate full-view `image_id` from the table below (or, when an unapproved
+   removal has no suitable candidate anchor in the packet, set `"status": "fail"`
+   without emitting an unbound finding ID and report the blocking removal
+   directly), and (iii) contain:
    - an explicit pairing table covering every affected pre-change state/route
      and viewport, where each **pre-change baseline full-viewport PNG** is
      stored at a distinct path outside the candidate packet directory and
@@ -93,29 +96,32 @@ echo chamber without leaking author intent:
      dispositions:
      - **mapped successor** — `pre-change state/route -> candidate state/route
        (same or explicitly mapped successor in an IA overhaul) & viewport ->
-       baseline PNG path -> candidate full-view image_id`, because
-       `blind-critic-prompt.md` lists only positional candidate IDs without
-       state labels and default vs. alternate views at the same viewport can
-       otherwise be mis-paired;
+       baseline PNG path -> candidate full-view image_id` (plus scope and
+       approval authority for any explicitly user-approved paradigm or
+       default-view change), because `blind-critic-prompt.md` lists only
+       positional candidate IDs without state labels and default vs. alternate
+       views at the same viewport can otherwise be mis-paired;
      - **approved retirement** — `pre-change state/route & viewport -> baseline
-       PNG path -> retired (approval authority)`; or
+       PNG path (or unavailable — retired, non-blocking when approval authority
+       is recorded) -> retired (scope & approval authority)`; or
      - **unapproved removal (no successor)** — `pre-change state/route &
        viewport -> baseline PNG path -> none (unapproved); anchor P0 finding to
-       the candidate landing/navigation full-view image_id` (if no candidate
-       view exists at all, record a blocking parity failure directly in the
-       audit report rather than emitting an unbound finding ID);
+       the candidate landing/navigation full-view image_id` (when no suitable
+       candidate landing/navigation anchor exists in the packet, set verdict
+       `"status": "fail"` without an unbound finding ID and record the blocking
+       parity failure directly in the audit report);
    - a neutral **pre-change capability & spatial-paradigm inventory** naming the
      primary canvas grammar (for example, a dense multi-column visual calendar
      matrix versus a horizontal task board), default visible density and
      fit-to-screen overview mode, high-frequency power interactions (such as
      drag-to-reschedule/merge, keyboard shortcuts, or bulk controls), and any
-     explicitly user-approved retirements (each paired with its approval
-     authority); and
+     explicitly user-approved paradigm/default-view changes or retirements
+     (each paired with its scope and approval authority); and
    - neutral **Level A/B workflow-parity observations** recorded by the auditor
      for non-visual or interactive power workflows (`workflow -> pre-change ->
-     observed in candidate -> approved retirement authority if any`), because
-     resting screenshots alone cannot prove whether shortcuts, drag actions, or
-     bulk controls still work.
+     observed in candidate -> approved change/retirement scope & authority if
+     any`), because resting screenshots alone cannot prove whether shortcuts,
+     drag actions, or bulk controls still work.
    Continue keeping author rationale, source code, diffs, matrix specs,
    persuasive prose, and the contact sheet out of the reviewer context. Because
    the addendum supplies only neutral baseline visuals and factual parity
@@ -127,13 +133,15 @@ echo chamber without leaking author intent:
    affordances from the paired PNGs, (b) default visible information and visual
    density at the primary viewport, and (c) preservation of high-frequency
    power interactions from the observed Level A/B workflow outcomes outside
-   approved retirements. Treat any **unapproved replacement of an existing
-   primary canvas paradigm or unapproved removal of high-frequency power
-   workflows** as a **P0 Blocker (`NO_GO`, encoded in
-   `blind-critique-verdict.json` as `"status": "fail"` with a `"P0"` finding —
-   never literal `"NO_GO"`, which fails schema validation with exit 2)**, even
-   when candidate telemetry and screenshots show zero layout bugs, zero console
-   errors, and strong surface polish.
+   explicitly user-approved changes or retirements. Treat any **unapproved
+   replacement of an existing primary canvas paradigm (including an unapproved
+   default-view swap) or unapproved removal of high-frequency power workflows**
+   as a **P0 Blocker (`NO_GO`, encoded in `blind-critique-verdict.json` as
+   `"status": "fail"` with a `"P0"` finding when a candidate anchor view exists,
+   or `"status": "fail"` plus a direct blocking audit finding when no suitable
+   candidate anchor exists — never literal `"NO_GO"`, which fails schema
+   validation with exit 2)**, even when candidate telemetry and screenshots
+   show zero layout bugs, zero console errors, and strong surface polish.
 3. **Keep verdict bindings aligned with the mechanical gate and missing-baseline limits.**
    `visual_review_packet.mjs` captures candidate screenshots and browser
    telemetry, and `visual_review_gate.mjs` validates candidate packet integrity,
@@ -141,17 +149,20 @@ echo chamber without leaking author intent:
    explicit pairings, an inventory, or workflow observations were attached. Keep
    `review-packet.json`, `reviewed_images`, and every finding's `image_id` bound
    strictly to the candidate packet's IDs and SHA-256 digests so a `P0` parity
-   finding with `"status": "fail"` makes `visual_review_gate.mjs` exit 1 (extra
-   proofs in `reviewed_images` fail with `image_coverage`, mismatched digests
-   fail with `image_proof`, and non-candidate finding IDs fail with
-   `invalid_finding`; because a baseline captured with
-   `visual_review_packet.mjs` reuses positional IDs such as `view-1-1`, refer to
-   baseline PNGs by their distinct file paths rather than packet IDs). If any
-   affected non-retired state/viewport lacks a paired pre-change baseline
-   capture, a `0` exit from `visual_review_gate.mjs` certifies candidate-only
-   craft/physics only — mark each missing pair and overall redesign baseline
-   parity explicitly as **unverified** (leaving overhaul verification `partial`,
-   not `verified`).
+   finding with `"status": "fail"` (or `"status": "fail"` when no candidate
+   anchor exists) makes `visual_review_gate.mjs` exit 1 (missing/extra entries
+   or non-64-lowercase-hex digests in `reviewed_images` fail with
+   `image_coverage`, wrong lowercase digests fail with `image_proof`, and
+   non-candidate finding IDs fail with `invalid_finding`; because a baseline
+   captured with `visual_review_packet.mjs` reuses positional IDs such as
+   `view-1-1`, refer to baseline PNGs by their distinct file paths rather than
+   packet IDs). If any affected non-retired state/viewport lacks a paired
+   pre-change baseline capture, a `0` exit from `visual_review_gate.mjs`
+   certifies candidate-only craft/physics only — mark each missing pair and
+   overall redesign baseline parity explicitly as **unverified** (leaving
+   overhaul verification `partial`, not `verified`); an approved retirement with
+   recorded scope and authority does not fail for lacking an archived baseline
+   PNG.
 4. **Compose with `Refactor Preservation` without duplicating it.**
    [Refactor Preservation](journey-and-page-contracts.md#refactor-preservation)
    owns Level A/B verification of operational, interactive-workflow,
