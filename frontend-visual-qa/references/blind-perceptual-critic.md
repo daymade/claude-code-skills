@@ -60,6 +60,57 @@ state and viewport pairs and density floors. Supply the original `--spec` to
 verify those requirements independently of the packet metadata. For a quick
 single-page capture, omit `--spec` from verification.
 
+## Redesign baseline-parity gate (existing-surface overhauls)
+
+Apply this gate to any visual, layout, or information-architecture overhaul of
+an already-used product surface (such as an active workbench or dashboard). Do
+not require it for greenfield pages or pure bugfixes on an unchanged layout.
+
+An isolated reviewer given only candidate screenshots can verify zero overlap,
+zero console errors, and clean surface craft while approving a redesign that
+silently replaced the user's primary visual scanning paradigm or dropped
+high-frequency power workflows. Close that blind-review echo chamber without
+leaking author intent:
+
+1. **Extend the blind handoff with neutral pre-change baselines.** Alongside the
+   candidate screenshots, provide:
+   - scale-matched **pre-change baseline full-viewport PNG(s)** captured at the
+     same route, populated data state, actor role, viewport(s), and DPR before
+     the redesign; and
+   - a neutral **pre-change capability & spatial-paradigm inventory** naming the
+     primary canvas grammar (for example, a dense multi-column visual calendar
+     matrix versus a horizontal task board), default visible density and
+     fit-to-screen overview mode, high-frequency power interactions (such as
+     drag-to-reschedule/merge, keyboard shortcuts, or bulk controls), and any
+     explicitly user-approved retirements (each paired with its approval
+     authority).
+   Continue keeping author rationale, source code, diffs, matrix specs,
+   persuasive prose, and the contact sheet out of the reviewer context.
+2. **Add baseline-vs-candidate parity as a blocking critique axis.** Instruct
+   the isolated reviewer to compare baseline and candidate explicitly on
+   (a) primary spatial scanning paradigm, (b) default visible information and
+   visual density at the primary viewport, and (c) preservation of
+   high-frequency power interactions outside approved retirements. Treat any
+   **unapproved replacement of an existing primary canvas paradigm or unapproved
+   removal of high-frequency power workflows** as a **P0 Blocker (`NO_GO`,
+   verdict `status: "fail"`)**, even when the candidate has zero layout bugs,
+   zero console errors, and strong surface polish.
+3. **Keep verdict bindings aligned with the mechanical gate.** `visual_review_packet.mjs`
+   and `visual_review_gate.mjs` validate candidate packet integrity, physics,
+   and blocking findings; they do not check whether baseline PNGs or an
+   inventory were attached. The auditor supplies those neutral baseline inputs
+   (marking baseline parity unverified if no pre-change capture is available),
+   and the isolated reviewer adjudicates parity while keeping `reviewed_images`
+   and each finding's `image_id` bound to the candidate packet's IDs so a `P0`
+   parity finding with `status: "fail"` makes `visual_review_gate.mjs` exit 1.
+4. **Compose with `Refactor Preservation` without duplicating it.**
+   [Refactor Preservation](journey-and-page-contracts.md#refactor-preservation)
+   verifies operational, data-record, consumer-filter, and route parity through
+   Level A/B journeys against an immutable pre-change commit. This gate owns the
+   complementary perceptual boundary so a polished replacement layout cannot
+   pass isolated craft critique while discarding a user-validated visual
+   paradigm.
+
 ## Symptom-heuristic freeze policy
 
 Freeze new one-off CSS style regexes in `visual_layout_audit.mjs`. Limit new

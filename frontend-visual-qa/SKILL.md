@@ -329,7 +329,13 @@ as the primary craft check. Capture populated routes and overlays with
 reviewer the blind brief and PNGs, and require a passing
 [visual_review_gate.mjs](scripts/visual_review_gate.mjs) result before delivery.
 Verify matrix captures with the original `--spec` and a verdict that binds every
-full viewport and zone crop.
+full viewport and zone crop. For visual, layout, or IA overhauls of an
+already-used surface, also apply its
+[redesign baseline-parity gate](references/blind-perceptual-critic.md#redesign-baseline-parity-gate-existing-surface-overhauls):
+pair candidate captures with scale-matched pre-change baseline full-viewport
+PNG(s) and a neutral capability & spatial-paradigm inventory (still excluding
+author rationale and diffs), treating unapproved paradigm replacement or
+power-workflow removal as a P0 Blocker (`NO_GO`).
 
 Capture the whole visible composition before zooming into the defect, then the
 affected component, relevant responsive widths, and lower sections. Open every
