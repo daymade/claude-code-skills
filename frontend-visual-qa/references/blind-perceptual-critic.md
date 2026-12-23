@@ -111,7 +111,11 @@ echo chamber without leaking author intent:
        `storage_state` or profile state, or view-switching setup action**
        (retaining authentication, actor-role, and populated fixture/workspace
        data state while clearing only view- or layout-selection preferences;
-       verify saved-view restoration as a separate state when promised), so an unapproved
+       because `visual_review_packet.mjs` applies one top-level `storage_state`
+       to every state in a packet, capture saved-view restoration when promised
+       — or any state requiring a different `storage_state` or actor role — in
+       separate packets, each with its own pairing rows, candidate-only
+       verdict, and `visual_review_gate.mjs` invocation), so an unapproved
        default-view swap at any viewport cannot hide behind per-view `A -> A`
        and `B -> B` rows or a persisted preference; explicit ID pairing is
        required across all rows because `blind-critic-prompt.md` lists only
@@ -151,18 +155,18 @@ echo chamber without leaking author intent:
    (a) primary spatial scanning paradigm and visible control affordances from
    the paired PNGs, (b) default visible information and visual density across
    every affected ordinary default-entry viewport (primary and secondary widths
-   alike), and (c) preservation of high-frequency power interactions from the observed Level A/B workflow outcomes outside explicitly
-   user-approved changes or retirements. Treat any **unapproved replacement of
-   an existing primary canvas paradigm (including an unapproved default-view
-   swap) or unapproved removal of high-frequency power workflows** as a **P0
-   Blocker (`NO_GO`, encoded in `blind-critique-verdict.json` as `"status":
-   "fail"` with a `"P0"` finding when a candidate anchor view exists, or
-   or `"status": "fail"` with the auditor recording the removal reason directly
-   in the audit report when no suitable candidate anchor exists — never literal
-   `"NO_GO"`, which fails schema validation with exit 2)**, even when candidate
-   telemetry and screenshots show zero layout bugs, zero console errors, and
-   strong surface polish. For a non-visual power-workflow removal (such as a
-   dropped shortcut or drag action whose resting PNGs match), state the
+   alike), and (c) preservation of high-frequency power interactions from the
+   observed Level A/B workflow outcomes outside explicitly user-approved
+   changes or retirements. Treat any **unapproved replacement of an existing
+   primary canvas paradigm (including an unapproved default-view swap) or
+   unapproved removal of high-frequency power workflows** as a **P0 Blocker
+   (`NO_GO`, encoded in `blind-critique-verdict.json` as `"status": "fail"`
+   with a `"P0"` finding when a candidate anchor view exists, or `"status":
+   "fail"` with the auditor recording the removal reason directly in the audit
+   report when no suitable candidate anchor exists — never literal `"NO_GO"`,
+   which fails schema validation with exit 2)**, even when candidate telemetry
+   and screenshots show zero layout bugs, zero console errors, and strong
+   surface polish. For a non-visual power-workflow removal (such as a dropped shortcut or drag action whose resting PNGs match), state the
    observed Level A/B workflow failure in the finding's `description` and use
    `image_id` to locate the affected candidate view.
 3. **Keep verdict bindings aligned with the mechanical gate and missing-baseline limits.**
