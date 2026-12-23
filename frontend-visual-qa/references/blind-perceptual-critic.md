@@ -115,11 +115,18 @@ echo chamber without leaking author intent:
        to every state in a packet, capture saved-view restoration when promised
        — or any state requiring a different `storage_state` or actor role — in
        separate packets, each with its own pairing rows, candidate-only
-       verdict, and `visual_review_gate.mjs` invocation), so an unapproved
-       default-view swap at any viewport cannot hide behind per-view `A -> A`
-       and `B -> B` rows or a persisted preference; explicit ID pairing is
-       required across all rows because `blind-critic-prompt.md` lists only
-       positional candidate IDs without state labels;
+       verdict, and `visual_review_gate.mjs` invocation; if an entire actor
+       role, profile, or surface has zero surviving candidate views (an empty
+       packet fails `visual_review_gate.mjs` with `invalid_packet`), record its
+       disposition rows directly in the audit report — non-blocking when every
+       removed view carries recorded approved-retirement scope and approval
+       authority, and an immediate blocking `NO_GO` parity failure at the audit
+       completion gate whenever any removal lacks approval, even if packets for
+       surviving roles exit 0), so an unapproved default-view swap at any
+       viewport cannot hide behind per-view `A -> A` and `B -> B` rows or a
+       persisted preference; explicit ID pairing is required across all rows
+       because `blind-critic-prompt.md` lists paths, digests, and positional
+       full-view IDs without state labels;
      - **approved retirement** — `pre-change state/route (or ordinary default
        entry at a retired viewport) & viewport -> baseline PNG path (or
        unavailable — retired, non-blocking when approval authority is recorded)
@@ -184,14 +191,15 @@ echo chamber without leaking author intent:
    present with its expected digest; and `invalid_finding` validates finding
    object shape, candidate ID membership via `image_id` or fallback `crop_id`,
    and a trimmed description of at least four characters — because a baseline
-   captured with `visual_review_packet.mjs` reuses positional IDs such as
-   `view-1-1`, refer to baseline PNGs by their distinct file paths rather than
-   packet IDs). If any non-retired row in the pairing table (ordinary default
-   entry or another affected state/route at any affected viewport) lacks a
-   paired pre-change baseline capture, a `0` exit from `visual_review_gate.mjs`
-   accepts only the candidate packet, telemetry/physics checks, and submitted
-   verdict — mark each missing pair and overall redesign baseline parity
-   explicitly as **unverified** (leaving overhaul verification `partial`, not `verified`); an approved retirement row
+   captured with `visual_review_packet.mjs` reuses positional full-view IDs
+   such as `view-1-1`, refer to baseline PNGs by their distinct file paths
+   rather than packet IDs). If any non-retired row in the pairing table
+   (ordinary default entry or another affected state/route at any affected
+   viewport) lacks a paired pre-change baseline capture, a `0` exit from
+   `visual_review_gate.mjs` accepts only the candidate packet,
+   telemetry/physics checks, and submitted verdict — mark each missing pair and
+   overall redesign baseline parity explicitly as **unverified** (leaving
+   overhaul verification `partial`, not `verified`); an approved retirement row
    with recorded scope and authority does not fail for lacking an archived
    baseline PNG or successor capture.
 4. **Compose with `Refactor Preservation` without duplicating it.**
