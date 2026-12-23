@@ -469,7 +469,8 @@ For an iteration on an approved dashboard, open the fixed entry at the
 audience's normal zoom and intended viewport. When deep links exist, open one
 in a fresh context. Compare the default visible charts and controls with the
 approved baseline. A chart reachable only under a new disclosure fails when the
-approved view showed it by default. If source-backed covers are present, follow
+approved view showed it by default, unless that visibility change is explicitly
+user-approved with recorded scope and authority. If source-backed covers are present, follow
 one to its source and verify its identity and framing. For linked views, switch
 a representative time or scope selection through the ordinary controls and
 verify that the selected period, affected charts, and the opened record agree. A build, a screenshot, or a chart count

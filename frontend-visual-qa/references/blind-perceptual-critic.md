@@ -94,15 +94,16 @@ echo chamber without leaking author intent:
      outside the candidate packet directory and captured at the pre-change
      route/state (matching the candidate's populated data state, actor role,
      viewport, and DPR):
-     - **ordinary default entry (required first row)** — enter **both** the
-       pre-change build and the candidate build through each build's ordinary
-       surface entry with **no view-specific deep link, query override, or
-       view-switching setup action** (`ordinary default entry (both builds
-       entered with no view preselected) & viewport -> pre-change default
-       baseline PNG path -> candidate default full-view image_id`, plus scope
-       and approval authority for any explicitly user-approved default-view or
-       paradigm change), so an unapproved default-view swap cannot hide behind
-       per-view `A -> A` and `B -> B` rows; and
+     - **ordinary default entry (required at every affected viewport)** — for
+       each affected viewport, enter **both** the pre-change build and the
+       candidate build through each build's ordinary surface entry with **no
+       view-specific deep link, query override, or view-switching setup
+       action** (`ordinary default entry (both builds entered with no view
+       preselected) & viewport -> pre-change default baseline PNG path ->
+       candidate default full-view image_id`, plus scope and approval authority
+       for any explicitly user-approved default-view or paradigm change), so an
+       unapproved default-view swap at any viewport cannot hide behind per-view
+       `A -> A` and `B -> B` rows; and
      - **every affected pre-change state/route** (including the former default
        view whenever an approved default-view swap changes the landing view
        without approving retirement of that former view), each paired with one
@@ -176,13 +177,13 @@ echo chamber without leaking author intent:
    and a trimmed description of at least four characters — because a baseline
    captured with `visual_review_packet.mjs` reuses positional IDs such as
    `view-1-1`, refer to baseline PNGs by their distinct file paths rather than
-   packet IDs). If the ordinary default entry or any affected non-retired
-   state/viewport lacks a paired pre-change baseline capture, a `0` exit from
-   `visual_review_gate.mjs` certifies candidate-only craft/physics only — mark
-   each missing pair and overall redesign baseline parity explicitly as
-   **unverified** (leaving overhaul verification `partial`, not `verified`); an
-   approved retirement with recorded scope and authority does not fail for
-   lacking an archived baseline PNG.
+   packet IDs). If the ordinary default entry at any affected viewport or any
+   affected non-retired state/viewport lacks a paired pre-change baseline
+   capture, a `0` exit from `visual_review_gate.mjs` certifies candidate-only
+   craft/physics only — mark each missing pair and overall redesign baseline
+   parity explicitly as **unverified** (leaving overhaul verification `partial`,
+   not `verified`); an approved retirement with recorded scope and authority
+   does not fail for lacking an archived baseline PNG.
 4. **Compose with `Refactor Preservation` without duplicating it.**
    [Refactor Preservation](journey-and-page-contracts.md#refactor-preservation)
    owns Level A/B verification of operational, interactive-workflow,
