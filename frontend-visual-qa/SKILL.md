@@ -329,7 +329,25 @@ as the primary craft check. Capture populated routes and overlays with
 reviewer the blind brief and PNGs, and require a passing
 [visual_review_gate.mjs](scripts/visual_review_gate.mjs) result before delivery.
 Verify matrix captures with the original `--spec` and a verdict that binds every
-full viewport and zone crop.
+full viewport and zone crop. For visual, layout, or IA overhauls of an
+already-used surface, also apply its
+[redesign baseline-parity gate](references/blind-perceptual-critic.md#redesign-baseline-parity-gate-existing-surface-overhauls):
+run the affected
+[Refactor Preservation](references/journey-and-page-contracts.md#refactor-preservation)
+journeys first to gather neutral Level A/B workflow-parity outcomes, append
+those observations plus explicitly paired pre-change baseline full-viewport
+PNG(s) and a neutral capability & spatial-paradigm inventory to a copy of the
+blind brief (still excluding author rationale and diffs), and treat unapproved
+replacement of an existing primary canvas paradigm (including an unapproved
+default-view swap) or unapproved removal of high-frequency power workflows as a
+P0 Blocker (`NO_GO`, verdict `status: "fail"`). When an entire audited surface,
+role, or profile has zero surviving candidate views or consists solely of
+states outside `visual_review_packet.mjs`'s HTTP(S)/discrete-action scope (such
+as `file://` artifacts, native shells, or held-pointer drag states), omit the
+packet gate for that scope and satisfy parity directly in the audit report with
+disposition rows or isolated review of scale-matched Level A/B baseline and
+candidate evidence under the same blocking `NO_GO`, approved-retirement, and
+missing-baseline `partial` rules.
 
 Capture the whole visible composition before zooming into the defect, then the
 affected component, relevant responsive widths, and lower sections. Open every
@@ -735,7 +753,10 @@ produced one:
   before-edit baselines across the affected routes, states, and supported
   viewports declared in the audit contract, and deliver a scale-matched
   before/after visual comparison alongside the code so reviewers can verify
-  every surface without reconstructing diffs.
+  every surface without reconstructing diffs (for an explicitly user-approved
+  retirement with no successor, record its scope and approval authority in
+  place of a before/after pair — whether or not an archived baseline PNG
+  exists).
 - **Grep a new shared name before introducing it.** A token named after a word
   the file already spent (`rail`, `bar`, `card`) silently overrides or gets
   overridden depending on definition order, changing two subsystems at once
