@@ -332,11 +332,14 @@ Verify matrix captures with the original `--spec` and a verdict that binds every
 full viewport and zone crop. For visual, layout, or IA overhauls of an
 already-used surface, also apply its
 [redesign baseline-parity gate](references/blind-perceptual-critic.md#redesign-baseline-parity-gate-existing-surface-overhauls):
-append scale-matched pre-change baseline full-viewport PNG(s), a neutral
-capability & spatial-paradigm inventory, and observed Level A/B workflow-parity
-outcomes to the blind brief (still excluding author rationale and diffs), and
-treat unapproved paradigm replacement or power-workflow removal as a P0 Blocker
-(`NO_GO`, verdict `status: "fail"`).
+run the affected
+[Refactor Preservation](references/journey-and-page-contracts.md#refactor-preservation)
+journeys first to gather neutral Level A/B workflow-parity outcomes, append
+those observations plus explicitly paired pre-change baseline full-viewport
+PNG(s) and a neutral capability & spatial-paradigm inventory to a copy of the
+blind brief (still excluding author rationale and diffs), and treat unapproved
+paradigm replacement or power-workflow removal as a P0 Blocker (`NO_GO`,
+verdict `status: "fail"`).
 
 Capture the whole visible composition before zooming into the defect, then the
 affected component, relevant responsive widths, and lower sections. Open every

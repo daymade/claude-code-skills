@@ -73,29 +73,37 @@ paradigm or dropped high-frequency power workflows. Close that blind-review
 echo chamber without leaking author intent:
 
 1. **Extend the blind brief with explicitly paired pre-change baselines and observed workflow outcomes.**
-   Start from a copy of the generated `blind-critic-prompt.md` (leaving
-   `review-packet.json` and the candidate image list, IDs, SHA-256 digests, and
-   verdict JSON schema unchanged) and append a neutral
+   Run the affected [Refactor Preservation](journey-and-page-contracts.md#refactor-preservation)
+   Level A/B journeys first so their neutral workflow-parity outcomes are ready
+   for the handoff. Start from a copy of the generated `blind-critic-prompt.md`
+   (leaving `review-packet.json` and the candidate image list, IDs, SHA-256
+   digests, and verdict JSON schema unchanged) and append a neutral
    `## Redesign baseline-parity addendum` to the handed-off brief. That
    addendum must explicitly (i) authorize inspecting the addendum and paired
    baseline PNGs as part of the blind brief (superseding the default template's
    candidate-only `Use only these images` note), (ii) instruct the reviewer to
    include **only** the candidate packet's full views and zone crops in
-   `reviewed_images` and to bind every parity finding's `image_id` to the
-   corresponding candidate full-view `image_id`, and (iii) contain:
-   - an explicit pairing table mapping each affected neutral state/route and
-     viewport to its scale-matched **pre-change baseline full-viewport PNG**
-     (stored at a distinct path outside the candidate packet directory,
-     captured at the same route — or its explicitly mapped successor
-     route/state in an IA overhaul, recording the disposition and approval
-     authority for any pre-change state with no successor — plus matching
-     populated data state, actor role, viewport, and DPR before the redesign)
-     and its corresponding **candidate full-view `image_id`**
-     (`neutral state/route mapping & viewport -> baseline PNG path -> candidate
-     full-view image_id or approved retirement authority`), because
-     `blind-critic-prompt.md` lists only positional candidate IDs without state
-     labels and default vs. alternate views at the same viewport can otherwise
-     be mis-paired;
+   `reviewed_images` and to bind every parity finding's `image_id` to a real
+   candidate full-view `image_id` from the table below, and (iii) contain:
+   - an explicit pairing table covering every affected pre-change state/route
+     and viewport, where each **pre-change baseline full-viewport PNG** is
+     stored at a distinct path outside the candidate packet directory and
+     captured at the pre-change route/state (matching the candidate's populated
+     data state, actor role, viewport, and DPR), paired with one of three
+     dispositions:
+     - **mapped successor** — `pre-change state/route -> candidate state/route
+       (same or explicitly mapped successor in an IA overhaul) & viewport ->
+       baseline PNG path -> candidate full-view image_id`, because
+       `blind-critic-prompt.md` lists only positional candidate IDs without
+       state labels and default vs. alternate views at the same viewport can
+       otherwise be mis-paired;
+     - **approved retirement** — `pre-change state/route & viewport -> baseline
+       PNG path -> retired (approval authority)`; or
+     - **unapproved removal (no successor)** — `pre-change state/route &
+       viewport -> baseline PNG path -> none (unapproved); anchor P0 finding to
+       the candidate landing/navigation full-view image_id` (if no candidate
+       view exists at all, record a blocking parity failure directly in the
+       audit report rather than emitting an unbound finding ID);
    - a neutral **pre-change capability & spatial-paradigm inventory** naming the
      primary canvas grammar (for example, a dense multi-column visual calendar
      matrix versus a horizontal task board), default visible density and
