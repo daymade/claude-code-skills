@@ -91,6 +91,15 @@ machine-readable JSON is needed, also set
 `LARKSUITE_CLI_NO_UPDATE_NOTIFIER=1` and
 `LARKSUITE_CLI_NO_SKILLS_NOTIFIER=1` so notices do not pollute the result.
 
+For non-interactive or minimal-`PATH` runners (cron, LaunchAgent, automation
+precheck hooks), `lark-cli` is a Node-backed CLI (`#!/usr/bin/env node`), so
+running it under a stripped `PATH` (for example without the `node` manager bin
+directory such as nvm) fails with exit code `127`
+(`env: node: No such file or directory`). Wrap non-interactive invocations with
+an explicit `PATH` containing the resolved `node` bin directory and verify the
+exact wrapper under `env -i HOME="$HOME" ...` before registering a scheduled
+job.
+
 If a managed `lark-cli` wrapper fails before reaching the API due to a local
 sandbox or runtime timeout (for example a local `git` or source-probe timeout
 inside a restricted sandbox), treat it as a runtime/sandbox boundary error rather
@@ -248,6 +257,25 @@ check above, and verify its own target result rather than assuming access.
   ```
 
   Use `docs +media-download` where the embedded guide supports the attachment.
+- **Reading Sheet cell attachments and hyperlinks.** `sheets +cells-get`
+  returns flattened display strings and can hide embedded attachment
+  `fileToken` objects and rich-text link targets. When inspecting, preserving,
+  or relocating cell attachments or hyperlinks, read the raw structured grid
+  via:
+
+  ```bash
+  lark-cli api GET '/open-apis/sheets/v2/spreadsheets/<spreadsheet_token>/values/<sheet_id>!<range>' \
+    --as user
+  ```
+- **Writing external Drive files into Sheet cells (`40402/602134071`).**
+  `sheets +cells-set` with `type: "attachment"` only accepts attachment tokens
+  already associated with that spreadsheet (for example, relocating an existing
+  cell attachment to another column). Passing an external Drive `file_token`
+  fails with `40402/602134071` (`all file not has relation`). To link an
+  external Drive file in a cell, ensure the Drive file carries the intended
+  audience permissions and write a clickable `rich_text` link segment
+  (`{"type":"link","text":"<filename>","link":"https://<tenant>/file/<file_token>"}`)
+  instead.
 - **Download output paths.** `docs +media-download` and `drive +download`
   allow `--output` paths under the current working directory, the temp root,
   or `~/files`. The temp root is `/tmp` on Unix and the account's temp directory
