@@ -109,8 +109,9 @@ echo chamber without leaking author intent:
        must enter each build's ordinary surface entry with **no view-specific
        deep link, query override, saved view/layout preference in
        `storage_state` or profile state, or view-switching setup action**
-       (retaining only authentication and actor-role state; verify saved-view
-       restoration as a separate state when promised), so an unapproved
+       (retaining authentication, actor-role, and populated fixture/workspace
+       data state while clearing only view- or layout-selection preferences;
+       verify saved-view restoration as a separate state when promised), so an unapproved
        default-view swap at any viewport cannot hide behind per-view `A -> A`
        and `B -> B` rows or a persisted preference; explicit ID pairing is
        required across all rows because `blind-critic-prompt.md` lists only
@@ -184,9 +185,9 @@ echo chamber without leaking author intent:
    packet IDs). If any non-retired row in the pairing table (ordinary default
    entry or another affected state/route at any affected viewport) lacks a
    paired pre-change baseline capture, a `0` exit from `visual_review_gate.mjs`
-   certifies candidate-only craft/physics only — mark each missing pair and
-   overall redesign baseline parity explicitly as **unverified** (leaving
-   overhaul verification `partial`, not `verified`); an approved retirement row
+   accepts only the candidate packet, telemetry/physics checks, and submitted
+   verdict — mark each missing pair and overall redesign baseline parity
+   explicitly as **unverified** (leaving overhaul verification `partial`, not `verified`); an approved retirement row
    with recorded scope and authority does not fail for lacking an archived
    baseline PNG or successor capture.
 4. **Compose with `Refactor Preservation` without duplicating it.**
