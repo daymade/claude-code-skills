@@ -34,9 +34,9 @@ TOOL_SUITES = {
     ),
 }
 APT_SELF_TEST_PATHS = frozenset({
-    "scripts/ci/apt_install_bounded.sh",
     ".github/workflows/ci.yml",
 })
+APT_SELF_TEST_PREFIXES = ("scripts/ci/",)
 
 
 def registry(root: Path) -> list[tuple[str, str, tuple[str, ...]]]:
@@ -83,11 +83,11 @@ def select(paths: list[str] | None, root: Path = ROOT) -> dict:
     need_zsh = full or any(target in TOOL_SUITES["need_zsh"] for target in selected_targets)
     need_ffmpeg = full or any(target.startswith(TOOL_SUITES["need_ffmpeg"]) for target in selected_targets)
     need_apt_self_test = (
-        full
-        or need_ripgrep
-        or need_zsh
-        or need_ffmpeg
-        or any(path in APT_SELF_TEST_PATHS for path in (paths or []))
+        paths is None
+        or any(
+            path in APT_SELF_TEST_PATHS or path.startswith(APT_SELF_TEST_PREFIXES)
+            for path in paths
+        )
     )
     tools = {
         "need_ripgrep": need_ripgrep,
