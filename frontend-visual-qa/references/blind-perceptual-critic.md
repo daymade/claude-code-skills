@@ -72,7 +72,7 @@ approving a redesign that silently replaced the user's primary visual scanning
 paradigm or dropped high-frequency power workflows. Close that blind-review
 echo chamber without leaking author intent:
 
-1. **Extend the blind brief with neutral pre-change baselines and observed workflow outcomes.**
+1. **Extend the blind brief with explicitly paired pre-change baselines and observed workflow outcomes.**
    Start from a copy of the generated `blind-critic-prompt.md` (leaving
    `review-packet.json` and the candidate image list, IDs, SHA-256 digests, and
    verdict JSON schema unchanged) and append a neutral
@@ -80,9 +80,15 @@ echo chamber without leaking author intent:
    explicitly authorizes the addendum and paired baseline PNGs as part of the
    blind brief (superseding the default template's candidate-only `Use only
    these images` note) and contains:
-   - paths to scale-matched **pre-change baseline full-viewport PNG(s)**
-     captured at the same route, populated data state, actor role, viewport(s),
-     and DPR before the redesign;
+   - an explicit pairing table mapping each affected neutral state and viewport
+     to its scale-matched **pre-change baseline full-viewport PNG** (stored at a
+     distinct path outside the candidate packet directory, captured at the same
+     route, populated data state, actor role, viewport, and DPR before the
+     redesign) and its corresponding **candidate full-view `image_id`**
+     (`neutral state & viewport -> baseline PNG path -> candidate full-view
+     image_id`), because `blind-critic-prompt.md` lists only positional
+     candidate IDs without state labels and default vs. alternate views at the
+     same viewport can otherwise be mis-paired;
    - a neutral **pre-change capability & spatial-paradigm inventory** naming the
      primary canvas grammar (for example, a dense multi-column visual calendar
      matrix versus a horizontal task board), default visible density and
@@ -101,30 +107,35 @@ echo chamber without leaking author intent:
    observations inside the blind brief, the reviewer still attests
    `reviewer_context_isolated: true` when no excluded author context was seen.
 2. **Add baseline-vs-candidate parity as a blocking critique axis.** Instruct
-   the isolated reviewer to compare baseline and candidate explicitly on
-   (a) primary spatial scanning paradigm and visible control affordances from
-   the paired PNGs, (b) default visible information and visual density at the
-   primary viewport, and (c) preservation of high-frequency power interactions
-   from the observed Level A/B workflow outcomes outside approved retirements.
-   Treat any **unapproved replacement of an existing primary canvas paradigm or
-   unapproved removal of high-frequency power workflows** as a **P0 Blocker
-   (`NO_GO`, encoded in `blind-critique-verdict.json` as `"status": "fail"`
-   with a `"P0"` finding — never literal `"NO_GO"`, which fails schema
-   validation with exit 2)**, even when candidate telemetry and screenshots
-   show zero layout bugs, zero console errors, and strong surface polish.
+   the isolated reviewer to compare each explicitly paired baseline and
+   candidate view on (a) primary spatial scanning paradigm and visible control
+   affordances from the paired PNGs, (b) default visible information and visual
+   density at the primary viewport, and (c) preservation of high-frequency
+   power interactions from the observed Level A/B workflow outcomes outside
+   approved retirements. Treat any **unapproved replacement of an existing
+   primary canvas paradigm or unapproved removal of high-frequency power
+   workflows** as a **P0 Blocker (`NO_GO`, encoded in
+   `blind-critique-verdict.json` as `"status": "fail"` with a `"P0"` finding —
+   never literal `"NO_GO"`, which fails schema validation with exit 2)**, even
+   when candidate telemetry and screenshots show zero layout bugs, zero console
+   errors, and strong surface polish.
 3. **Keep verdict bindings aligned with the mechanical gate and missing-baseline limits.**
    `visual_review_packet.mjs` captures candidate screenshots and browser
    telemetry, and `visual_review_gate.mjs` validates candidate packet integrity,
    physics, and blocking findings; neither script checks whether baseline PNGs,
-   an inventory, or workflow observations were attached. Keep `review-packet.json`,
-   `reviewed_images`, and every finding's `image_id` bound strictly to the
-   candidate packet's IDs and SHA-256 digests so a `P0` parity finding with
-   `"status": "fail"` makes `visual_review_gate.mjs` exit 1 (adding baseline
-   image IDs to `reviewed_images` or `findings` triggers `image_coverage` or
-   `invalid_finding`). If no pre-change baseline capture is available, a `0`
-   exit from `visual_review_gate.mjs` certifies candidate-only craft/physics
-   only — report redesign baseline parity explicitly as **unverified** (leaving
-   overhaul verification `partial`, not `verified`).
+   explicit pairings, an inventory, or workflow observations were attached. Keep
+   `review-packet.json`, `reviewed_images`, and every finding's `image_id` bound
+   strictly to the candidate packet's IDs and SHA-256 digests so a `P0` parity
+   finding with `"status": "fail"` makes `visual_review_gate.mjs` exit 1 (adding
+   or substituting baseline digests or non-candidate IDs fails the gate with
+   `image_coverage`, `image_proof`, or `invalid_finding`, and a baseline
+   captured with `visual_review_packet.mjs` reuses positional IDs such as
+   `view-1-1`, so refer to baseline PNGs by their distinct file paths rather
+   than packet IDs). If any affected state/viewport lacks a paired pre-change
+   baseline capture, a `0` exit from `visual_review_gate.mjs` certifies
+   candidate-only craft/physics only — mark each missing pair and overall
+   redesign baseline parity explicitly as **unverified** (leaving overhaul
+   verification `partial`, not `verified`).
 4. **Compose with `Refactor Preservation` without duplicating it.**
    [Refactor Preservation](journey-and-page-contracts.md#refactor-preservation)
    owns Level A/B verification of operational, interactive-workflow,
