@@ -103,8 +103,10 @@ echo chamber without leaking author intent:
        and approval authority for any explicitly user-approved default-view or
        paradigm change), so an unapproved default-view swap cannot hide behind
        per-view `A -> A` and `B -> B` rows; and
-     - **other affected pre-change states/routes**, each paired with one of
-       three dispositions:
+     - **every affected pre-change state/route** (including the former default
+       view whenever an approved default-view swap changes the landing view
+       without approving retirement of that former view), each paired with one
+       of three dispositions:
        - **mapped successor** — `pre-change state/route -> candidate
          state/route (same or explicitly mapped successor in an IA overhaul) &
          viewport -> baseline PNG path -> candidate full-view image_id` (plus
@@ -166,22 +168,21 @@ echo chamber without leaking author intent:
    strictly to the candidate packet's IDs and SHA-256 digests so a `P0` parity
    finding with `"status": "fail"` (or `"status": "fail"` when no candidate
    anchor exists) makes `visual_review_gate.mjs` exit 1 (`image_coverage`
-   checks `reviewed_images` entry shape, 64-lowercase-hex digest format,
-   total array length, and unique count against the candidate packet —
-   rejecting missing, extra, duplicate, or malformed entries; `image_proof`
-   checks that every required candidate `image_id` maps to its expected digest;
-   and `invalid_finding` checks finding object shape, candidate ID membership
-   via `image_id` or fallback `crop_id`, and a trimmed description of at least
-   four characters — because a baseline captured with
-   `visual_review_packet.mjs` reuses positional IDs such as `view-1-1`, refer to
-   baseline PNGs by their distinct file paths rather than packet IDs). If the
-   ordinary default entry or any affected non-retired state/viewport lacks a
-   paired pre-change baseline capture, a `0` exit from `visual_review_gate.mjs`
-   certifies candidate-only craft/physics only — mark each missing pair and
-   overall redesign baseline parity explicitly as **unverified** (leaving
-   overhaul verification `partial`, not `verified`); an approved retirement with
-   recorded scope and authority does not fail for lacking an archived baseline
-   PNG.
+   validates `reviewed_images` entry shape, 64-lowercase-hex digest format,
+   total array length, and unique `image_id` count against the candidate
+   packet; `image_proof` validates that every required candidate `image_id` is
+   present with its expected digest; and `invalid_finding` validates finding
+   object shape, candidate ID membership via `image_id` or fallback `crop_id`,
+   and a trimmed description of at least four characters — because a baseline
+   captured with `visual_review_packet.mjs` reuses positional IDs such as
+   `view-1-1`, refer to baseline PNGs by their distinct file paths rather than
+   packet IDs). If the ordinary default entry or any affected non-retired
+   state/viewport lacks a paired pre-change baseline capture, a `0` exit from
+   `visual_review_gate.mjs` certifies candidate-only craft/physics only — mark
+   each missing pair and overall redesign baseline parity explicitly as
+   **unverified** (leaving overhaul verification `partial`, not `verified`); an
+   approved retirement with recorded scope and authority does not fail for
+   lacking an archived baseline PNG.
 4. **Compose with `Refactor Preservation` without duplicating it.**
    [Refactor Preservation](journey-and-page-contracts.md#refactor-preservation)
    owns Level A/B verification of operational, interactive-workflow,
@@ -189,7 +190,11 @@ echo chamber without leaking author intent:
    pre-change commit. This gate feeds those neutral workflow-parity facts plus
    paired baseline screenshots into isolated review so a polished replacement
    layout cannot pass craft critique while discarding a user-validated visual
-   paradigm or power workflow.
+   paradigm or power workflow. Explicitly user-approved paradigm changes,
+   default-view changes, or retirements govern only their recorded scope and
+   approval authority across both gates; every view, chart, control, and
+   workflow outside that recorded scope remains bound to the pre-change
+   baseline.
 
 ## Symptom-heuristic freeze policy
 

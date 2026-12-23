@@ -746,8 +746,9 @@ produced one:
   viewports declared in the audit contract, and deliver a scale-matched
   before/after visual comparison alongside the code so reviewers can verify
   every surface without reconstructing diffs (for an explicitly user-approved
-  retirement with no successor or archived baseline PNG, record its scope and
-  approval authority in place of the retired pair).
+  retirement with no successor, record its scope and approval authority in
+  place of a before/after pair — whether or not an archived baseline PNG
+  exists).
 - **Grep a new shared name before introducing it.** A token named after a word
   the file already spent (`rail`, `bar`, `card`) silently overrides or gets
   overridden depending on definition order, changing two subsystems at once
