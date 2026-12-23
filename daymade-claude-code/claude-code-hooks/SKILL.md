@@ -481,6 +481,12 @@ When the host registers a shared dispatcher, follow
   both the declared host and protected path to match. Calibrate managed-write
   must-block and healthy remote-read must-allow fixtures in both directions; see
   [Pitfall 98](references/hook_pitfalls.md#98-path-only-remote-guards-false-block-healthy-work-on-other-hosts).
+  For `PreToolUse` latency and command classification, check
+  [waits before write-intent classification](references/hook_pitfalls.md#99-a-wait-before-write-intent-classification-slows-every-tool-call)
+  and [fast-path allowlist boundaries](references/hook_pitfalls.md#100-a-command-fast-path-approves-syntax-outside-its-allowlist).
+  For health-check regressions, check
+  [test imports in the dependency budget](references/hook_pitfalls.md#101-test-imports-can-exhaust-the-production-dependency-budget)
+  and [rule retirement and config group indices](references/hook_pitfalls.md#102-a-retired-rule-remains-in-health-checks-or-shifts-another-config-group).
 - **If the guard needs a release valve, make it a *human* gate, not an env var.**
   A static `GUARD_OK=1` escape hatch is no gate — the model can set the env var
   itself. Use a native macOS dialog (`osascript` — the model can't click);
