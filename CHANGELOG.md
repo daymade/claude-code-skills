@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **git-safety-net** (`git-safety-net` v1.33.29 → v1.33.30). Document lossless convergence of a dirty, strictly local, unpushed legacy/archive branch under no-discard worktree guards and strict fast-forward sync helpers (`references/prevention_practices.md`, `SKILL.md`): require four preconditions (strictly local unpushed branch, 3-way cryptographic proof with zero `ambiguous_hold` files, verified writer quiescence, and external backup outside the repo), commit audited dirty bytes onto the local unpushed archive branch without bypassing hooks, switch to `<default>` with `git merge --ff-only origin/<default>`, and independently read back HEAD, clean status, and downstream symlinked consumers.
+
 - **github-ops** (`github-ops` v1.20.38 → v1.20.39). Document heterogeneous self-hosted runner straggler poisoning (high runner IDs do not prevent concurrent dispatch; isolate or retire slow/production-loaded hosts and clean up retired containers), dual cgroup `cpu.max` + `memory.max` test-worker caps, `Set up runner` local heavy-slot lock stalls, CI ceremony elimination (private-repo `ref=main` selector loading, canceling superseded default-branch `push` runs, narrow selector-test lanes, pool-label proof reuse), and `gh` OAuth `workflow` scope preflight/refresh when merging `.github/workflows/**` PRs.
 
 - **local-codex** (`daymade-codex` v2.4.35 → v2.4.36). Clarify when authorized fleet work can proceed during an App Server idle-window wait and where to check restart-sensitive jobs.

@@ -428,7 +428,9 @@ The load-bearing few:
 - **Failed fast-forward or partially synchronized checkout:** follow
   [Guarded checkout recovery](references/prevention_practices.md#guarded-checkout-recovery).
   Without a verified guarded synchronizer, wait for the WIP owner; do not substitute an ad hoc
-  patch/hold fast-forward.
+  patch/hold fast-forward. If stuck on a strictly local, unpushed legacy/archive branch whose
+  dirty files are already 3-way proven landed or superseded on `origin/<default>`, follow
+  [Lossless convergence under no-discard guards](references/prevention_practices.md#lossless-convergence-of-a-dirty-unpushed-legacyarchive-branch-under-no-discard-guards).
 - **Worktrees are explicitly authorized, named exceptions — not the standing default.** They
   isolate working files, `HEAD`, and index but still share refs, stashes, object storage, config,
   and hooks, and do not copy ignored dependencies. When approved, a linked worktree is safer than
