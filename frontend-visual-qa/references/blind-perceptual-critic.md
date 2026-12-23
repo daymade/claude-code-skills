@@ -91,14 +91,21 @@ echo chamber without leaking author intent:
    anchor in the packet, setting `"status": "fail"` without emitting an unbound
    finding ID, while the auditor records the removal reason in the audit report
    from the pairing table and journey evidence), and (iii) contain:
-   - an explicit pairing table: **across the full audit**, cover **both** the
-     **ordinary default entry** and **every other affected pre-change
-     state/route** (including the former default view whenever an approved
-     default-view swap changes the landing view without approving retirement of
-     that former view) at every affected viewport; **within each packet's
-     addendum**, include only the rows belonging to that packet's
-     `storage_state`/profile (so positional full-view IDs such as `view-1-1`
-     from another packet are never mixed into the brief). Each **pre-change
+   - an explicit pairing table: **across all packet addenda and direct
+     audit-report entries combined**, cover **both** the **ordinary default
+     entry** and **every other affected pre-change state/route** (including the
+     former default view whenever an approved default-view swap changes the
+     landing view without approving retirement of that former view) at every
+     affected viewport. **Within each packet's addendum**, include only the
+     mapped rows whose candidate view is captured in **that exact packet**
+     (bound by that packet's `state_id`, viewport, and full-view `image_id`),
+     plus any unapproved-removal rows anchored to a full-view `image_id` in
+     that same packet — never mix IDs from another packet even when two packets
+     share the same `storage_state`/profile. Record rows with no candidate
+     successor (approved retirements, zero-view scopes, or unanchored removals)
+     explicitly in the audit report, and where a packet's reviewer needs
+     retirement/removal context for that surface, list those rows in that
+     packet's addendum marked `no candidate image_id`. Each **pre-change
      baseline full-viewport PNG** is stored at a distinct path outside the
      candidate packet directory and captured at the pre-change route/state
      (matching the candidate's populated data state, actor role, viewport, and
@@ -169,8 +176,9 @@ echo chamber without leaking author intent:
    report when no suitable candidate anchor exists — never literal `"NO_GO"`,
    which fails schema validation with exit 2)**, even when candidate telemetry
    and screenshots show zero layout bugs, zero console errors, and strong
-   surface polish. For a non-visual power-workflow removal (such as a dropped shortcut or drag action whose resting PNGs match), state the
-   observed Level A/B workflow failure in the finding's `description` and use
+   surface polish. For a non-visual power-workflow removal (such as a dropped
+   shortcut or drag action whose resting PNGs match), state the observed
+   Level A/B workflow failure in the finding's `description` and use
    `image_id` to locate the affected candidate view.
 3. **Keep verdict bindings aligned with the mechanical gate and missing-baseline limits.**
    `visual_review_packet.mjs` captures candidate screenshots and browser
@@ -207,10 +215,13 @@ echo chamber without leaking author intent:
    lacks approval, even if packets for surviving roles exit 0. For affected
    states outside `visual_review_packet.mjs`'s HTTP(S) and discrete-action
    capture scope (such as `file://` artifacts, native shells, or held-pointer
-   drag states), verify and record scale-matched baseline/candidate Level A/B
-   captures and workflow-parity evidence directly in the audit report (marking
-   any uncapturable state explicitly unverified / `partial`) rather than
-   fabricating a packet `image_id`.
+   drag states — including an overhaul made solely of such views), omit
+   `visual_review_gate.mjs` for those non-packet states and satisfy redesign
+   parity directly through the audit report using scale-matched Level A/B
+   baseline/candidate captures, isolated review of those paired PNGs with the
+   neutral inventory and workflow-parity evidence, and the exact same `NO_GO`
+   blocking rule, approved-retirement rule, and missing-baseline (`partial`)
+   rule rather than fabricating a packet `image_id`.
 4. **Compose with `Refactor Preservation` without duplicating it.**
    [Refactor Preservation](journey-and-page-contracts.md#refactor-preservation)
    owns Level A/B verification of operational, interactive-workflow,
