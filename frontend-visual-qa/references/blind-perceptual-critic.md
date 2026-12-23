@@ -89,32 +89,40 @@ echo chamber without leaking author intent:
    candidate anchor in the packet, set `"status": "fail"` without emitting an
    unbound finding ID, while the auditor records the removal reason in the
    audit report from the pairing table and journey evidence), and (iii) contain:
-   - an explicit pairing table covering the **ordinary default entry** (captured
-     with no view preselected, so an unapproved default-view swap cannot hide
-     behind per-tab `A -> A` and `B -> B` pairs) plus every other affected
-     pre-change state/route and viewport, where each **pre-change baseline
-     full-viewport PNG** is stored at a distinct path outside the candidate
-     packet directory and captured at the pre-change route/state (matching the
-     candidate's populated data state, actor role, viewport, and DPR), paired
-     with one of three dispositions:
-     - **mapped successor** — `ordinary default entry (no view preselected) or
-       pre-change state/route -> candidate state/route (same or explicitly
-       mapped successor in an IA overhaul) & viewport -> baseline PNG path ->
-       candidate full-view image_id` (plus scope and approval authority for any
-       explicitly user-approved paradigm or default-view change), because
-       `blind-critic-prompt.md` lists only positional candidate IDs without
-       state labels and default vs. alternate views at the same viewport can
-       otherwise be mis-paired;
-     - **approved retirement** — `pre-change state/route & viewport -> baseline
-       PNG path (or unavailable — retired, non-blocking when approval authority
-       is recorded) -> retired (scope & approval authority)`; or
-     - **unapproved removal (no successor)** — `pre-change state/route &
-       viewport -> baseline PNG path -> none (unapproved); anchor P0 finding to
-       the candidate landing/navigation full-view image_id` (when no suitable
-       candidate landing/navigation anchor exists in the packet, set verdict
-       `"status": "fail"` without an unbound finding ID; the auditor records
-       the blocking removal reason directly in the audit report from the
-       pairing table and journey evidence);
+   - an explicit pairing table covering every affected viewport, where each
+     **pre-change baseline full-viewport PNG** is stored at a distinct path
+     outside the candidate packet directory and captured at the pre-change
+     route/state (matching the candidate's populated data state, actor role,
+     viewport, and DPR):
+     - **ordinary default entry (required first row)** — enter **both** the
+       pre-change build and the candidate build through each build's ordinary
+       surface entry with **no view-specific deep link, query override, or
+       view-switching setup action** (`ordinary default entry (both builds
+       entered with no view preselected) & viewport -> pre-change default
+       baseline PNG path -> candidate default full-view image_id`, plus scope
+       and approval authority for any explicitly user-approved default-view or
+       paradigm change), so an unapproved default-view swap cannot hide behind
+       per-view `A -> A` and `B -> B` rows; and
+     - **other affected pre-change states/routes**, each paired with one of
+       three dispositions:
+       - **mapped successor** — `pre-change state/route -> candidate
+         state/route (same or explicitly mapped successor in an IA overhaul) &
+         viewport -> baseline PNG path -> candidate full-view image_id` (plus
+         scope and approval authority for any explicitly user-approved paradigm
+         change), because `blind-critic-prompt.md` lists only positional
+         candidate IDs without state labels and views at the same viewport can
+         otherwise be mis-paired;
+       - **approved retirement** — `pre-change state/route & viewport ->
+         baseline PNG path (or unavailable — retired, non-blocking when
+         approval authority is recorded) -> retired (scope & approval
+         authority)`; or
+       - **unapproved removal (no successor)** — `pre-change state/route &
+         viewport -> baseline PNG path -> none (unapproved); anchor P0 finding
+         to the candidate landing/navigation full-view image_id` (when no
+         suitable candidate landing/navigation anchor exists in the packet, set
+         verdict `"status": "fail"` without an unbound finding ID; the auditor
+         records the blocking removal reason directly in the audit report from
+         the pairing table and journey evidence);
    - a neutral **pre-change capability & spatial-paradigm inventory** naming the
      primary canvas grammar (for example, a dense multi-column visual calendar
      matrix versus a horizontal task board), default visible density and
@@ -158,11 +166,13 @@ echo chamber without leaking author intent:
    strictly to the candidate packet's IDs and SHA-256 digests so a `P0` parity
    finding with `"status": "fail"` (or `"status": "fail"` when no candidate
    anchor exists) makes `visual_review_gate.mjs` exit 1 (`image_coverage`
-   checks `reviewed_images` entry shape, 64-lowercase-hex digest format, and
-   exact unique count against the candidate packet; `image_proof` checks that
-   every required candidate `image_id` maps to its expected digest; and
-   `invalid_finding` checks that every finding's `image_id` belongs to the
-   candidate packet — because a baseline captured with
+   checks `reviewed_images` entry shape, 64-lowercase-hex digest format,
+   total array length, and unique count against the candidate packet —
+   rejecting missing, extra, duplicate, or malformed entries; `image_proof`
+   checks that every required candidate `image_id` maps to its expected digest;
+   and `invalid_finding` checks finding object shape, candidate ID membership
+   via `image_id` or fallback `crop_id`, and a trimmed description of at least
+   four characters — because a baseline captured with
    `visual_review_packet.mjs` reuses positional IDs such as `view-1-1`, refer to
    baseline PNGs by their distinct file paths rather than packet IDs). If the
    ordinary default entry or any affected non-retired state/viewport lacks a

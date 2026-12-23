@@ -745,7 +745,9 @@ produced one:
   before-edit baselines across the affected routes, states, and supported
   viewports declared in the audit contract, and deliver a scale-matched
   before/after visual comparison alongside the code so reviewers can verify
-  every surface without reconstructing diffs.
+  every surface without reconstructing diffs (for an explicitly user-approved
+  retirement with no successor or archived baseline PNG, record its scope and
+  approval authority in place of the retired pair).
 - **Grep a new shared name before introducing it.** A token named after a word
   the file already spent (`rail`, `bar`, `card`) silently overrides or gets
   overridden depending on definition order, changing two subsystems at once
