@@ -878,6 +878,23 @@ operator procedure; no bundled tool enforces its deployment or process boundarie
    test runner `--maxWorkers`) to container limits from both cgroup `cpu.max`
    and `memory.max` (plus `pids_limit`), never raw `$(nproc)`.
 
+   **Cap native threads inside test workers:** on Linux self-hosted containers
+   running multiprocess tests, set `OPENBLAS_NUM_THREADS=1` and `OMP_NUM_THREADS=1`
+   in the test job environment before processes start. Apply the equivalent
+   single-thread settings for other BLAS libraries in use, such as
+   `MKL_NUM_THREADS=1`. Otherwise each process can start its own library thread
+   pool and oversubscribe the container's CPUs. Check the effective thread
+   limits in the workers and compare tail runtimes under the same container
+   limits and job mix. [OpenBLAS runtime variables](https://www.openmathlib.org/OpenBLAS/docs/runtime_variables/)
+
+   **Admit only approved jobs to a low-memory fast lane:** route to the light
+   queue only when the exact `(workflow, job)` pair is allowlisted. Use the
+   workflow file identity and declared job ID. Send missing or unlisted pairs
+   to the ordinary routing policy. A workflow-wide match or a job-name-only
+   match can send heavy jobs to containers where they OOM. In the selector's
+   unit tests, admit a known lightweight pair and reject a heavy job from the
+   same workflow and the same job ID from an unlisted workflow.
+
    **Avoid straggler poisoning in heterogeneous pools:** GitHub does not strictly
    prefer lower runner IDs when dispatching concurrent jobs across idle runners
    sharing the same `runs-on` label. Mixing slower, memory-constrained, or
