@@ -58,8 +58,11 @@ python3 "<skill-dir>/scripts/calibrate_quota.py" --provider antigravity \
 - Pass `--plan-usd <monthly_price>` (when known) to compute weekly API ROI,
   `--include-codex` to append live same-machine Codex standby accounts,
   `--html <path> [--open]` to generate and open a zero-CDN live business cockpit,
-  `--top-sessions N` to override top-session count (`0` to skip), `--json` for
-  structured output, or `--samples 1` only when no concurrent sessions are active.
+  `--top-sessions N` to override top-session count (`0` to take the fast path,
+  skipping both `tokscale --group-by session,model` and local `window_forensics`),
+  `--json` for structured output (includes an opaque 8-hex `account_fp` derived
+  from `agy login --status` when available, never plaintext email), or
+  `--samples 1` when no concurrent sessions are active.
 
 ### 2. Codex (via `tokscale usage` + `tokscale hourly`)
 
@@ -104,9 +107,14 @@ multi-account bias, or adding a new provider.
    - **Small monotonic burn (`v2 < v1`, `<= 5%` relative on `>= 20%` used)**:
      normal concurrent session activity (`CONCURRENT_BURN` info note), keeping
      `HIGH` confidence instead of false-alarm downgrades.
-3. **Recognize `< 1%` soft lockout, clamped multipliers, and `LOCKOUT_CAP`.**
+3. **Recognize `< 1%` soft lockout, `DISABLED` 5h buckets, clamped multipliers, and `LOCKOUT_CAP`.**
    - Antigravity enforces a `1%` (`0.01`) pre-reservation floor, so buckets
      with `0.1% < remaining < 1%` are already in `SOFT_LOCKOUT`.
+   - On `agy 1.6.x`, when a `weekly` bucket hits `0%`, the sibling `5h` bucket
+     returns `"disabled": true` with `remaining_fraction: 1`. The calibrator
+     classifies it as `lockout_state: "DISABLED"` / `confidence: "DISABLED"`
+     (never `OPEN` or `UNTOUCHED` at `100%`) and excludes it from
+     `weekly_to_5h_multipliers`.
    - When `5h` hits `LOCKED` or `SOFT_LOCKOUT`, `5h` is clamped near `0%` while
      `weekly` keeps deducting—treat the observed `u5 / uw` ratio as a lower
      bound (`>= Xx`), not an exact multiplier.
@@ -132,11 +140,17 @@ multi-account bias, or adding a new provider.
      context length, and 5-minute Prompt Cache TTL cold-resend (`20x`) waste—
      preferring zero-compression lossless levers (subagent offload + avoiding
      `>5m` cold resends) over unrealistic `<250k` auto-compact rules.
-   - Multi-machine/web/IDE usage on the **same** account **underestimates**
+   - **Withhold bogus `$0.0` capacity when local spend is missing (`NO_LOCAL_SPEND_RECORDED`).**
+     When a bucket shows `used_pct > 0` while local `tokscale` spend in that
+     window is `$0.00` (e.g., usage ran in isolated IDE/agent sessions, another
+     machine, or unpriced models), the script downgrades confidence to `LOW`,
+     emits `NO_LOCAL_SPEND_RECORDED`, and sets `implied_pool_*_usd` and
+     `remaining_usd_*` to `null` instead of emitting misleading `$0.0` values.
+   - Multi-machine/web/IDE/isolated-session usage on the **same** account **underestimates**
      pool size; multiple accounts sharing **one** local client directory
      **overestimates** single-account capacity.
    - Surface all script warnings (including `tokscale` unpriced/stale-pricing
-     stderr notices and `UNKNOWN_WINDOW` labels).
+     stderr notices, `NO_LOCAL_SPEND_RECORDED`, `DISABLED_BUCKET`, and `UNKNOWN_WINDOW` labels).
 
 ## Output Format
 

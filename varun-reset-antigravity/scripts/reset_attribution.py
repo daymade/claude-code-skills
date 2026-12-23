@@ -22,13 +22,18 @@ from typing import Any
 from urllib.parse import SplitResult, urlsplit
 
 NATURAL_TOLERANCE = timedelta(minutes=10)
+SLIDING_UNTOUCHED_TOLERANCE = timedelta(minutes=2)
 JUMP_THRESHOLD = 0.05
 SHIFT_THRESHOLD_SECONDS = 600
 UNOPENED_RESET_MAX = datetime(1970, 1, 1, 0, 0, 1, tzinfo=timezone.utc)
+WINDOW_DURATIONS = {
+    "5h": timedelta(hours=5),
+    "weekly": timedelta(days=7),
+}
 
 VALID_POOLS = {"gemini", "3p"}
 VALID_WINDOWS = {"5h", "weekly"}
-VALID_BUCKET_STATUSES = {"ACTIVE", "UNOPENED", "SOFT_LOCKOUT", "LOCKED"}
+VALID_BUCKET_STATUSES = {"ACTIVE", "UNOPENED", "SOFT_LOCKOUT", "LOCKED", "DISABLED"}
 VALID_EVENT_KINDS = {
     "official_announcement",
     "official_teaser",
@@ -132,7 +137,9 @@ def validate_observation(obj: Any, label: str) -> dict[str, Any]:
     reset_at = parse_utc(reset_time, f"{label}.reset_time_utc") if reset_time is not None else None
     if reset_at is not None and reset_at <= UNOPENED_RESET_MAX:
         raise AttributionError(f"{label}.reset_time_utc must use null for the epoch sentinel")
-    if reset_at is None:
+    if status == "DISABLED":
+        consistent = True
+    elif reset_at is None:
         consistent = status == "UNOPENED" and rem >= 1.0 - 1e-6
     else:
         consistent = (
@@ -202,6 +209,18 @@ def validate_event(obj: Any, label: str) -> dict[str, Any]:
     }
 
 
+def _is_untouched_sliding_obs(obs: dict[str, Any]) -> bool:
+    if obs.get("status") != "ACTIVE":
+        return False
+    if obs["remaining_fraction"] < 1.0 - 1e-6:
+        return False
+    reset_at = obs.get("reset_at")
+    duration = WINDOW_DURATIONS.get(str(obs.get("window") or ""))
+    if reset_at is None or duration is None:
+        return False
+    return abs((reset_at - duration) - obs["checked_at"]) <= SLIDING_UNTOUCHED_TOLERANCE
+
+
 def analyze_transition(before: dict[str, Any] | None, after: dict[str, Any] | None) -> dict[str, Any]:
     if before is None or after is None:
         return {
@@ -229,7 +248,27 @@ def analyze_transition(before: dict[str, Any] | None, after: dict[str, Any] | No
         if before["reset_at"] is not None and after["reset_at"] is not None
         else None
     )
-    reset_to_unopened = before["status"] != "UNOPENED" and after["status"] == "UNOPENED"
+    before_disabled = before["status"] == "DISABLED"
+    after_disabled = after["status"] == "DISABLED"
+    before_sliding = _is_untouched_sliding_obs(before)
+    after_sliding = _is_untouched_sliding_obs(after)
+    duration = WINDOW_DURATIONS.get(str(after.get("window") or ""))
+    after_implied_start = (
+        after["reset_at"] - duration
+        if (after["reset_at"] is not None and duration is not None)
+        else None
+    )
+    sliding_window_settled = (
+        before_sliding
+        and not after_disabled
+        and after["status"] != "UNOPENED"
+        and rem_delta <= 0.001
+        and after_implied_start is not None
+        and before["checked_at"] - SLIDING_UNTOUCHED_TOLERANCE
+        <= after_implied_start
+        <= after["checked_at"] + SLIDING_UNTOUCHED_TOLERANCE
+    )
+    reset_to_unopened = before["status"] not in ("UNOPENED", "DISABLED") and after["status"] == "UNOPENED"
     upward_jump = rem_delta >= JUMP_THRESHOLD
     forward_shift = shift_seconds is not None and shift_seconds > SHIFT_THRESHOLD_SECONDS
     large_forward_shift = shift_seconds is not None and shift_seconds > 1800
@@ -240,6 +279,16 @@ def analyze_transition(before: dict[str, Any] | None, after: dict[str, Any] | No
         shape = "unverified_account_binding"
     elif before_account != after_account:
         shape = "account_mismatch"
+    elif before_disabled and after_disabled:
+        shape = "no_reset_signal"
+    elif after_disabled:
+        shape = "disabled_by_parent_limit"
+    elif before_disabled:
+        shape = "reenabled_from_disabled"
+    elif before_sliding and (after_sliding or after["status"] == "UNOPENED"):
+        shape = "untouched_sliding_window"
+    elif sliding_window_settled:
+        shape = "normal_consumption" if rem_delta < -0.001 else "no_reset_signal"
     elif (
         reset_to_unopened
         or (upward_jump and (forward_shift or not natural_passed))

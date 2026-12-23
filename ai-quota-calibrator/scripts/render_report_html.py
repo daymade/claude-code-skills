@@ -86,12 +86,16 @@ def _fmt_usd(val: float | None, digits: int = 2) -> str:
 
 def _pool_badge(b: dict[str, Any]) -> tuple[str, str]:
     state = b.get("lockout_state", "OPEN")
+    if state == "DISABLED":
+        return "周限停用", "badge-alert"
     if state == "LOCKED":
         return "已锁死", "badge-alert"
     if state == "SOFT_LOCKOUT":
         return "软锁死 (<1%)", "badge-alert"
     if b.get("boundary_hour_overcount"):
         return "刚刷新 · 待校准", "badge-warn"
+    if b.get("no_local_spend"):
+        return "无本地账单 · 待校准", "badge-warn"
     if b.get("confidence") == "UNTOUCHED":
         return "满额未用", "badge-safe"
     rem = max(0.0, min(100.0, _finite_float(b.get("remaining_fraction"), 0.0) * 100.0))
@@ -357,6 +361,8 @@ def render_html_report(result: dict[str, Any]) -> str:
             "usedPct": round(used_pct, 2),
             "remPct": round(rem_pct, 2),
             "locked": locked,
+            "disabled": b.get("lockout_state") == "DISABLED",
+            "noLocalSpend": bool(b.get("no_local_spend")),
             "lockoutState": str(b.get("lockout_state") or "OPEN"),
             "overcount": bool(b.get("boundary_hour_overcount")),
             "untouched": b.get("confidence") == "UNTOUCHED",
@@ -1269,8 +1275,12 @@ def render_html_report(result: dict[str, Any]) -> str:
           callout = scaleMode === "norm"
             ? `已用 ${{p.usedPct.toFixed(1)}}% · ${{p.spendUsd !== null ? fmtUsd(p.spendUsd, 2) : "—"}} / ${{capTxt}}`
             : `${{capTxt}}${{multTxt}} · 已用 ${{p.usedPct.toFixed(1)}}%`;
+        }} else if (p.disabled) {{
+          callout = `已停用 (DISABLED · 受周限阻塞，当前不适用)`;
         }} else if (p.overcount) {{
           callout = `已用 ${{p.usedPct.toFixed(1)}}% · 跨整点刷新暂不外推美元上限`;
+        }} else if (p.noLocalSpend) {{
+          callout = `已用 ${{p.usedPct.toFixed(1)}}% · 本地无消费记录，暂不外推美元上限`;
         }} else if (p.untouched) {{
           callout = `已用 ${{p.usedPct.toFixed(1)}}% · 满额未用 (尚无花费可反推上限)`;
         }} else if (p.locked) {{
@@ -1296,21 +1306,27 @@ def render_html_report(result: dict[str, Any]) -> str:
         const cEl = elSvg("text", {{ x: txtX, y: y + 14.5, fill: txtFill, "font-family": "var(--mono)", "font-size": "10.5", "font-weight": "700" }}, g);
         cEl.textContent = callout;
       }} else {{
-        // Honest uncalibrated / mid-hour reset / untouched / uncalibrated-locked slot (zero fabricated USD bar!)
-        const fillPaint = p.overcount ? "url(#patWarn)" : (p.locked ? "#FDECE9" : "#EDF2F7");
-        const strokeCol = p.overcount ? "#D97706" : (p.locked ? "#C8321B" : (p.untouched ? "#156D50" : "#8D99A8"));
+        // Honest uncalibrated / disabled / mid-hour reset / no-local-spend / untouched / uncalibrated-locked slot (zero fabricated USD bar!)
+        const fillPaint = p.disabled ? "#FDECE9" : (p.overcount || p.noLocalSpend ? "url(#patWarn)" : (p.locked ? "#FDECE9" : "#EDF2F7"));
+        const strokeCol = p.disabled || p.locked ? "#C8321B" : (p.overcount || p.noLocalSpend ? "#D97706" : (p.untouched ? "#156D50" : "#8D99A8"));
         elSvg("rect", {{ x: L, y: y, width: trackW, height: barH, rx: 2.5, fill: fillPaint, stroke: strokeCol, "stroke-dasharray": "4,3" }}, g);
-        const pctW = (p.usedPct / 100) * trackW;
+        const pctW = p.disabled ? 0 : (p.usedPct / 100) * trackW;
         if (pctW > 0) {{
           const subFill = p.locked
             ? "url(#patLock)"
-            : (p.overcount ? "rgba(217,119,6,0.22)" : (p.untouched ? "rgba(21,109,80,0.18)" : "rgba(75,85,99,0.20)"));
+            : (p.overcount || p.noLocalSpend ? "rgba(217,119,6,0.22)" : (p.untouched ? "rgba(21,109,80,0.18)" : "rgba(75,85,99,0.20)"));
           elSvg("rect", {{ x: L, y: y, width: pctW.toFixed(2), height: barH, rx: 2, fill: subFill }}, g);
         }}
         let noteTxt = `已用 ${{p.usedPct.toFixed(1)}}% · 尚无有效美元上限 (待校准)`;
         let noteFill = "#4B5563";
-        if (p.overcount) {{
+        if (p.disabled) {{
+          noteTxt = `已停用 (DISABLED · 受周限阻塞，当前不适用)`;
+          noteFill = "#C8321B";
+        }} else if (p.overcount) {{
           noteTxt = `刚刷新已用 ${{p.usedPct.toFixed(1)}}% · 跨整点刷新暂不外推美元上限`;
+          noteFill = "#B45309";
+        }} else if (p.noLocalSpend) {{
+          noteTxt = `已用 ${{p.usedPct.toFixed(1)}}% · 本地无消费记录，暂不外推美元上限`;
           noteFill = "#B45309";
         }} else if (p.untouched) {{
           noteTxt = `满额未用 (0.0%) · 尚无花费可反推上限`;
@@ -1326,11 +1342,13 @@ def render_html_report(result: dict[str, Any]) -> str:
       // Right-hand remaining readout
       const rTop = elSvg("text", {{
         x: W - 8, y: y + 10, "text-anchor": "end",
-        fill: p.locked ? "#C8321B" : "#156D50", "font-family": "var(--mono)", "font-size": "11.5", "font-weight": "700"
+        fill: p.locked || p.disabled ? "#C8321B" : "#156D50", "font-family": "var(--mono)", "font-size": "11.5", "font-weight": "700"
       }}, g);
-      rTop.textContent = p.locked
-        ? "⊘ $0 · 锁死"
-        : (p.remUsd !== null ? `余 ${{fmtUsd(p.remUsd, 0)}} (${{p.remPct.toFixed(1)}}%)` : `余 ${{p.remPct.toFixed(1)}}%`);
+      rTop.textContent = p.disabled
+        ? "⊘ 停用"
+        : (p.locked
+          ? "⊘ $0 · 锁死"
+          : (p.remUsd !== null ? `余 ${{fmtUsd(p.remUsd, 0)}} (${{p.remPct.toFixed(1)}}%)` : `余 ${{p.remPct.toFixed(1)}}%`));
       const rSub = elSvg("text", {{
         x: W - 8, y: y + 22, "text-anchor": "end",
         fill: "#6B7280", "font-family": "var(--mono)", "font-size": "9.5"
@@ -1380,9 +1398,11 @@ def render_html_report(result: dict[str, Any]) -> str:
       lt.textContent = "99% 预扣线";
     }}
 
-    const lLabelStr = sel.capUsd !== null
-      ? `已用 ${{sel.usedPct.toFixed(2)}}% · ${{sel.spendUsd !== null ? fmtUsd(sel.spendUsd, 2) : "—"}} / ${{fmtUsd(sel.capUsd, 2)}}`
-      : `已用 ${{sel.usedPct.toFixed(2)}}% · 剩余 ${{sel.remPct.toFixed(2)}}%`;
+    const lLabelStr = sel.disabled
+      ? "已停用 (DISABLED · 受周限阻塞)"
+      : (sel.capUsd !== null
+        ? `已用 ${{sel.usedPct.toFixed(2)}}% · ${{sel.spendUsd !== null ? fmtUsd(sel.spendUsd, 2) : "—"}} / ${{fmtUsd(sel.capUsd, 2)}}`
+        : `已用 ${{sel.usedPct.toFixed(2)}}% · 剩余 ${{sel.remPct.toFixed(2)}}%`);
     let lTxtX = L + 10;
     let lTxtFill = "#161B22";
     if (loupeFillW >= 300) {{
@@ -1411,14 +1431,16 @@ def render_html_report(result: dict[str, Any]) -> str:
 
     const lRightTop = elSvg("text", {{
       x: W - 8, y: loupeY + 14, "text-anchor": "end",
-      fill: sel.locked ? "#C8321B" : "#156D50", "font-family": "var(--mono)", "font-size": "12", "font-weight": "700"
+      fill: sel.locked || sel.disabled ? "#C8321B" : "#156D50", "font-family": "var(--mono)", "font-size": "12", "font-weight": "700"
     }}, svg);
-    lRightTop.textContent = sel.locked ? `余 ${{sel.remPct.toFixed(2)}}% (锁死)` : (sel.remUsd !== null ? `余 ${{sel.remPct.toFixed(1)}}% (${{fmtUsd(sel.remUsd, 0)}})` : `余 ${{sel.remPct.toFixed(1)}}%`);
+    lRightTop.textContent = sel.disabled
+      ? "已停用 (DISABLED)"
+      : (sel.locked ? `余 ${{sel.remPct.toFixed(2)}}% (锁死)` : (sel.remUsd !== null ? `余 ${{sel.remPct.toFixed(1)}}% (${{fmtUsd(sel.remUsd, 0)}})` : `余 ${{sel.remPct.toFixed(1)}}%`));
     const lRightSub = elSvg("text", {{
       x: W - 8, y: loupeY + 27, "text-anchor": "end",
       fill: "#6B7280", "font-size": "10.5"
     }}, svg);
-    lRightSub.textContent = sel.locked ? `${{sel.resetShort}} 解锁` : (sel.remMsgs ? `约可跑 ${{sel.remMsgs.toLocaleString()}} 轮` : `重置 ${{sel.ttr}}`);
+    lRightSub.textContent = sel.disabled ? "等待周限重置" : (sel.locked ? `${{sel.resetShort}} 解锁` : (sel.remMsgs ? `约可跑 ${{sel.remMsgs.toLocaleString()}} 轮` : `重置 ${{sel.ttr}}`));
 
     // Caption underneath loupe (textContent only — zero XSS!)
     if (capEl) {{
@@ -1426,8 +1448,12 @@ def render_html_report(result: dict[str, Any]) -> str:
       const leftSpan = document.createElement("span");
       const rightSpan = document.createElement("span");
       rightSpan.className = "mono";
-      if (sel.overcount) {{
+      if (sel.disabled) {{
+        leftSpan.textContent = `当前检视：${{sel.name}} (${{sel.window}}) — 已由上游周限停用，5h 配额当前不适用。`;
+      }} else if (sel.overcount) {{
         leftSpan.textContent = `当前检视：${{sel.name}} (${{sel.window}}) — 刚于窗口内刷新，小时账单含重置前消耗，暂仅展示准确剩余比例 (${{sel.remPct.toFixed(1)}}%)。`;
+      }} else if (sel.noLocalSpend) {{
+        leftSpan.textContent = `当前检视：${{sel.name}} (${{sel.window}}) — 本机 tokscale 未记录该窗口消费（可能来自隔离会话或其他设备），暂仅展示准确剩余比例 (${{sel.remPct.toFixed(1)}}%)。`;
       }} else if (sel.capUsd !== null && DATA.maxCap > 0 && scaleMode === "true") {{
         leftSpan.textContent = `物理尺度真相：${{sel.name}} (${{sel.window}}) 隐含上限 ${{fmtUsd(sel.capUsd, 2)}}，占最大池的 ${{sel.pctOfMax.toFixed(2)}}% (${{magStr}} 放大检视)，当前已用 ${{sel.usedPct.toFixed(2)}}%。`;
       }} else {{

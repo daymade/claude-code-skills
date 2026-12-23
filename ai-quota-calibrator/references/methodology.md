@@ -31,17 +31,22 @@ never an exact multiplier.
   Antigravity applies a `0.01` (1%) pre-reservation check before executing a
   turn, so requests can already be rate-limited even while the UI displays `1%`.
 - `LOCKED`: `remaining_fraction <= 0.001` (`>= 99.9%` used).
+- `DISABLED` (Antigravity `agy 1.6.x+`): provider returned `"disabled": true`
+  (typically on a `5h` bucket after its sibling `weekly` bucket hit `0%`). Even
+  when `remaining_fraction` is `1.0`, the sub-window does not apply; it is
+  never treated as `OPEN`/`UNTOUCHED` and never enters `weekly_to_5h_multipliers`.
 
 ### Confidence Grades
 
 | Grade | Conditions | How to interpret |
 |---|---|---|
-| `LOCKOUT_CAP` | Antigravity `5h` bucket hits `LOCKED`/`SOFT_LOCKOUT` from a fresh simultaneous `5h+weekly` start while `weekly` remains open (`< 99%`), with no mixed-hour ambiguity or severe jitter | Direct empirical measurement of the 5h hard cap (uses observed spend directly as the cap) |
-| `HIGH` | `used_pct >= 10%`, `< 99.9%`, stable reads (`|Δ| <= 0.002`) OR minor monotonic concurrent burn (`v2 < v1`, `<= 5%` relative on `>= 20%` used), no mixed-hour ambiguity, single-account attribution | Reliable within ~±15–25% of provider internal pricing |
-| `MEDIUM` | `2% <= used_pct < 10%`, OR upward rebound (`v2 > v1` within non-severe bounds), OR moderate concurrent drift (`5%–15%` relative), OR multi-account caveat | Solid order-of-magnitude estimate; re-check when idle or once >= 10% is consumed |
-| `LOW` | `used_pct < 2%`, `SATURATED` (`>= 99.9%` without fresh-lockout-cap proof), severe jitter (`|Δ|/used > 15%` or `|Δ| > 1.5%`), or unresolved mixed-hour ambiguity | Directional only; do not treat as a firm pool size |
-| `UNTOUCHED` | `used_pct == 0%` (`remaining_fraction == 1.0`) | Bucket has not started; no inversion possible |
-| `UNKNOWN_WINDOW` | Unrecognized window duration label or missing `reset_time` | Cannot derive `window_start` without guessing; spend and pool remain `N/A` |
+| `LOCKOUT_CAP` | Antigravity `5h` bucket hits `LOCKED`/`SOFT_LOCKOUT` from a fresh simultaneous `5h+weekly` start while `weekly` remains open (`< 99%`), with positive local spend and no mixed-hour ambiguity or severe jitter | Direct empirical measurement of the 5h hard cap (uses observed spend directly as the cap) |
+| `HIGH` | `used_pct >= 10%`, `< 99.9%`, positive local spend, stable reads (`|Δ| <= 0.002`) OR minor monotonic concurrent burn (`v2 < v1`, `<= 5%` relative on `>= 20%` used), no mixed-hour ambiguity, single-account attribution | Reliable within ~±15–25% of provider internal pricing |
+| `MEDIUM` | `2% <= used_pct < 10%` with positive local spend, OR upward rebound (`v2 > v1` within non-severe bounds), OR moderate concurrent drift (`5%–15%` relative), OR multi-account caveat | Solid order-of-magnitude estimate; re-check when idle or once >= 10% is consumed |
+| `LOW` | `used_pct < 2%`, `NO_LOCAL_SPEND_RECORDED` (`used_pct > 0` with `$0.00` local window spend; dollar capacity/runway withheld as `null`), `SATURATED` (`>= 99.9%` without fresh-lockout-cap proof), severe jitter (`|Δ|/used > 15%` or `|Δ| > 1.5%`), or unresolved mixed-hour ambiguity | Directional only (or uncalibrated when local spend is missing); do not treat as a firm pool size |
+| `UNTOUCHED` | Known window duration with `used_pct == 0%` (`remaining_fraction == 1.0`, including omitted or epoch-sentinel `reset_time` on `agy 1.6.x`) | Bucket has not started; no inversion possible |
+| `DISABLED` | Provider flagged `"disabled": true` (typically 5h disabled by weekly exhaustion) | Sub-window inapplicable; spend, implied pool, and runway remain `N/A` |
+| `UNKNOWN_WINDOW` | Unrecognized window duration label, or missing `reset_time` on a non-zero-usage bucket | Cannot derive `window_start` without guessing; spend and pool remain `N/A` |
 
 ## 3. Directional Stability Checks (`v2 - v1`)
 
@@ -184,8 +189,17 @@ on `250k+` sessions—without recommending unrealistic `<250k` auto-compact rule
 
 ### Antigravity (`--provider antigravity`)
 - **Quota source**: `agy -p /usage --output-format json` (`command.data.groups[].buckets[]`).
+- **Opaque account identity**: best-effort `agy login --status` runs concurrently with the first `/usage` read; the normalized principal is hashed into an 8-hex SHA-256 `account_fp` (never emitting or storing plaintext email).
 - **Spend source**: `tokscale` client `antigravity-cli` (reads local CLI
   conversation SQLite databases under `~/.gemini/antigravity-cli/conversations/`).
+  Sessions run inside isolated app-data directories (e.g., orchestrator/IDE
+  isolated session stores) are not scanned by `tokscale`, triggering
+  `NO_LOCAL_SPEND_RECORDED` (`LOW` confidence, `null` dollar capacity/runway)
+  rather than bogus `$0.0` calibration.
+- **Fast path (`--top-sessions 0`)**: skips both `tokscale --group-by session,model`
+  and `window_forensics`, excludes untouched/disabled buckets from `tokscale`
+  date queries, and skips `tokscale hourly` when `tokscale models` reports zero
+  matching spend for active buckets.
 - **Known `tokscale` mapping**: For Antigravity CLI Claude models, `tokscale`
   places output tokens in `reasoning` (`output == 0`) and prices `reasoning` at
   the output rate.
