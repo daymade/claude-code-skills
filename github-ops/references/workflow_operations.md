@@ -168,7 +168,7 @@ When a job fails on a **shared self-hosted runner** (for example, a host that sh
 3. **Deterministic PR regression** — assertions, type/build errors, or timeouts inside code, shared fixtures/config, or callers affected by the PR diff.
 4. **Clock-sensitive assertion in an unchanged test** — read the actual assertion and values even if the enclosing step is called Build. Compare the implementation, fixtures, dependencies, and CI inputs on the base and candidate. For a remaining-lifetime value rounded down to whole seconds, advance a controlled clock across the rounding boundary to reproduce the failure. If the implementation matches the intended elapsed-time behavior, use a fixed clock for the exact-value assertion and retain the tests that advance time through expiry. Run the affected test file locally and verify the required hosted checks for the repaired candidate.
 
-When tuning intra-step test parallelism on shared Linux self-hosted runners (Vitest, Playwright, or Python worker pools), derive the worker cap from the runner's Linux cgroup v2 `cpu.max` quota (capped to a safe shared-host ceiling) instead of `os.availableParallelism()`, which reports full physical cores and starves sibling jobs. Account for the **parent cgroup slice quota** shared across concurrent matrix shards (`concurrent_shards × workers_per_job ≤ parent_slice_cpus`), not only the individual runner's `cpu.max`. In custom parallel test runners, poll and reap sibling process groups immediately via `os.killpg` on first failure or `SIGTERM` from a single main-thread event loop so failed shards do not leave orphan workers consuming shared host cores. Measure speedup separately on isolated single-domain PR runs versus full-matrix runs where multiple jobs contend for the same host cores.
+When tuning intra-step test parallelism on shared Linux self-hosted runners (Vitest, Playwright, or Python worker pools), derive the worker cap from **both** the runner's Linux cgroup v2 `cpu.max` quota and `memory.max` limit (`min(cpu_quota, floor(memory_max_mb / peak_mb_per_worker))`, capped to a safe shared-host ceiling — for example ~1,500–1,600 MiB/worker for jsdom or media-processing suites) instead of `os.availableParallelism()`, which reports full physical cores and can OOM-kill or GC-thrash workers inside low-memory containers. Account for the **parent cgroup slice quota** shared across concurrent matrix shards (`concurrent_shards × workers_per_job ≤ parent_slice_cpus`), not only the individual runner's `cpu.max`. In custom parallel test runners, poll and reap sibling process groups immediately via `os.killpg` on first failure or `SIGTERM` from a single main-thread event loop so failed shards do not leave orphan workers consuming shared host cores. Measure speedup separately on isolated single-domain PR runs versus full-matrix runs where multiple jobs contend for the same host cores.
 
 In a read-only diagnosis, report the classification and recommended next step without mutating Actions state. When a rerun remains `queued` on a mixed-architecture self-hosted pool, check `busy` per required label subset (for example, X64 browser runners saturated by concurrent PRs while ARM64 runners sit idle) and inspect active `in_progress` job steps before declaring a runner dead or touching sibling runs. When rerun writes are explicitly authorized, confirm the PR `head_sha` has not moved, invoke the rerun through the checked `gh` wrapper (`python3 <github-ops-dir>/scripts/checked_gh.py --expected-login EXPECTED_LOGIN --host HOST -- run rerun RUN_ID -R OWNER/REPO --failed`), confirm `run_attempt` has incremented (or status has left `completed`) so post-rerun monitoring does not match the stale prior failure, and monitor the rerun to a verified terminal state with `--interval 15` or the resilient watch loop below. Right after a rerun turns green, a guarded merge can briefly return `mergeability_unknown` while GitHub recomputes mergeability — issue one fresh `gh pr view` read before retrying the merge. Cap unchanged retries: if **untouched** files time out again on rerun, stop retrying and escalate to persistent runner/cgroup capacity diagnosis ([Self-Hosted Runner Capacity and Acceptance](#self-hosted-runner-capacity-and-acceptance)) or a `main` baseline comparison — and never treat repeated timeouts in PR-touched paths as runner flakiness.
 
@@ -874,8 +874,27 @@ operator procedure; no bundled tool enforces its deployment or process boundarie
 
    **Container concurrency caps:** inside cgroup-limited runner containers
    (`cpus`, `mem_limit`, `pids_limit`), `nproc` often reports host CPUs rather
-   than container limits. Cap parallel build/test flags (such as `make -jN`) to
-   container limits or cgroup `cpu.max` (and `pids_limit`), never raw `$(nproc)`.
+   than container limits. Cap parallel build/test flags (such as `make -jN` or
+   test runner `--maxWorkers`) to container limits from both cgroup `cpu.max`
+   and `memory.max` (plus `pids_limit`), never raw `$(nproc)`.
+
+   **Avoid straggler poisoning in heterogeneous pools:** GitHub does not strictly
+   prefer lower runner IDs when dispatching concurrent jobs across idle runners
+   sharing the same `runs-on` label. Mixing slower, memory-constrained, or
+   production-loaded hosts into the same label as dedicated fast runners lets a
+   single straggler multiply tail wall-clock latency across every parallel matrix
+   PR and starve co-resident services. Isolate slower/shared hosts behind a
+   distinct overflow label or retire them from heavy check pools rather than
+   relying on runner registration order. When retiring a runner profile from
+   configuration or GitHub, stop and remove its container/service on the host so
+   it does not enter a crash-loop consuming host CPU.
+
+   **Diagnose `Set up runner` slot-lock stalls before blaming GitHub queues:**
+   when jobs spend many minutes inside `Set up runner` before checkout on a
+   self-hosted host that enforces a local concurrency lock (such as heavy-slot
+   locks), check whether active listeners for the same repository on that host
+   exceed the host's slot budget. Keep per-host listeners for a given heavy
+   repository at or below the host's heavy-slot limit.
 
    For mixed-architecture pools (for example, Linux ARM64 and X64 runners sharing
    one checks label), pin architecture-specific checksums for downloaded tool

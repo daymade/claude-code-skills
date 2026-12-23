@@ -705,6 +705,19 @@ unverified; do not retry the mutation to obtain a cleaner receipt. If there is n
 matching suite in the first page, paginate the bounded query; do not interpret an
 empty page as a pass. This readback is an executor step, not an atomic server lock.
 
+#### OAuth `workflow` scope when merging `.github/workflows/**` PRs
+
+Merging a PR that creates or modifies files under `.github/workflows/**` with an
+OAuth-backed `gh` token fails with a `422`/refusal (`refusing to allow an OAuth
+App to create or update workflow ... without workflow scope`) when the active
+token lacks the `workflow` scope. Check `gh auth status` scopes before merging
+workflow-touching PRs. If the required scope is missing, do not silently treat a
+one-off browser merge as fixing the CLI; with explicit user authorization,
+refresh only the minimal needed scopes (for example `gh auth refresh -s workflow`,
+adding `admin:org` only when managing organization runners or settings) and
+verify the refreshed scope set via `gh auth status` before retrying the CLI
+operation.
+
 #### Recovering missing PR checks after a GitHub incident
 
 During a GitHub Webhooks or Actions incident, a manual `workflow_dispatch` run

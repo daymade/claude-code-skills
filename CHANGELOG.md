@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **github-ops** (`github-ops` v1.20.38 → v1.20.39). Document heterogeneous self-hosted runner straggler poisoning (high runner IDs do not prevent concurrent dispatch; isolate or retire slow/production-loaded hosts and clean up retired containers), dual cgroup `cpu.max` + `memory.max` test-worker caps, `Set up runner` local heavy-slot lock stalls, CI ceremony elimination (private-repo `ref=main` selector loading, canceling superseded default-branch `push` runs, narrow selector-test lanes, pool-label proof reuse), and `gh` OAuth `workflow` scope preflight/refresh when merging `.github/workflows/**` PRs.
+
 - **local-codex** (`daymade-codex` v2.4.34 → v2.4.35). Account for active ephemeral threads and preserve restart-sensitive work and the initiating turn during an idle-window App Server upgrade.
 
 - **claude-switch-models-setup** (`daymade-claude-code` v5.3.78 → v5.3.79). Update `assets/templates/kimi.json` to keep main/Opus on `k3.1-pro[1m]` while routing subagent/Sonnet/Haiku to `k3.2-flash[1m]`, and add `assets/templates/kimi-flash.json` for an all-Flash (`k3.2-flash[1m]`) profile.
