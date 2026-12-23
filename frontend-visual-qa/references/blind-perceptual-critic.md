@@ -77,20 +77,34 @@ echo chamber without leaking author intent:
    Level A/B journeys first so their neutral workflow-parity outcomes are ready
    for the handoff. Start from a copy of the generated `blind-critic-prompt.md`
    (leaving `review-packet.json` and the candidate image list, IDs, SHA-256
-   digests, and verdict JSON schema unchanged) and append a neutral
-   `## Redesign baseline-parity addendum` to the handed-off brief. That
+   digests, and existing verdict JSON keys unchanged) and append a neutral
+   `## Redesign baseline-parity addendum` whose header records (a) that
+   packet's exact `packet_sha256` (extracted by the auditor from
+   `visual_review_gate.mjs template --packet <review-packet.json>` while
+   keeping the failing template itself out of the blind handoff) and (b)
+   `addendum_body_sha256` (the SHA-256 digest computed by the auditor over the
+   neutral addendum body below before prepending the header lines). That
    addendum must explicitly (i) authorize inspecting the addendum and paired
    baseline PNGs as part of the blind brief (superseding the default template's
    candidate-only `Use only these images` note), (ii) instruct the reviewer to
-   still return only `blind-critique-verdict.json`, include **only** the
-   candidate packet's full views and zone crops in `reviewed_images`, and bind
-   every parity finding's `image_id` to a real candidate full-view `image_id`
-   from the table below — allowing a workflow-parity finding's `description` to
-   report an observed Level A/B interaction failure even when resting PNGs look
-   visually unchanged (or, when an unapproved removal has no suitable candidate
-   anchor in the packet, setting `"status": "fail"` without emitting an unbound
-   finding ID, while the auditor records the removal reason in the audit report
-   from the pairing table and journey evidence), and (iii) contain:
+   still return only `blind-critique-verdict.json`, keep `reviewed_images`
+   strictly limited to that candidate packet's full views and zone crops, add
+   top-level `"packet_sha256"` (echoing the header digest so
+   `visual_review_gate.mjs` blocks cross-packet verdict reuse) and
+   `"baseline_parity": {"addendum_body_sha256": "<header digest>",
+   "reviewed_baselines": [{"path": "<baseline PNG path>", "sha256":
+   "<SHA-256>", "candidate_image_id": "<candidate full-view image_id or null
+   when marked no candidate image_id>"}],
+   "workflow_rows_reviewed": ["<row_id>", ...]}` (echoing every baseline PNG
+   with its pairing target or `null` and every workflow observation `row_id`
+   listed in that packet's addendum), and bind every parity finding's `image_id` to a real candidate
+   full-view `image_id` from the table below — allowing a workflow-parity
+   finding's `description` to report an observed Level A/B interaction failure
+   even when resting PNGs look visually unchanged (or, when an unapproved
+   removal has no suitable candidate anchor in the packet, setting
+   `"status": "fail"` without emitting an unbound finding ID, while the auditor
+   records the removal reason in the audit report from the pairing table and
+   journey evidence), and (iii) contain the neutral addendum body:
    - an explicit pairing table: **across all packet addenda and direct
      audit-report entries combined**, cover **both** the **ordinary default
      entry** and **every other affected pre-change state/route** (including the
@@ -103,39 +117,47 @@ echo chamber without leaking author intent:
      that same packet — never mix IDs from another packet even when two packets
      share the same `storage_state`/profile. Record rows with no candidate
      successor (approved retirements, zero-view scopes, or unanchored removals)
-     explicitly in the audit report, and where a packet's reviewer needs
-     retirement/removal context for that surface, list those rows in that
-     packet's addendum marked `no candidate image_id`. Each **pre-change
-     baseline full-viewport PNG** is stored at a distinct path outside the
-     candidate packet directory and captured at the pre-change route/state
-     (matching the candidate's populated data state, actor role, viewport, and
-     DPR), with every row assigned one of three dispositions:
-     - **mapped successor** — `pre-change state/route -> candidate state/route
-       (same or explicitly mapped successor in an IA overhaul) & viewport ->
-       baseline PNG path -> candidate full-view image_id` (plus scope and
-       approval authority for any explicitly user-approved default-view or
-       paradigm change). For every **ordinary default-entry** row with this
-       disposition, **both** the pre-change baseline and the candidate capture
-       must enter each build's ordinary surface entry with **no view-specific
-       deep link, query override, saved view/layout preference in
-       `storage_state` or profile state, or view-switching setup action**
-       (retaining authentication, actor-role, and populated fixture/workspace
-       data state while clearing only view- or layout-selection preferences;
-       because `visual_review_packet.mjs` applies one top-level `storage_state`
-       to every state in a packet, capture saved-view restoration when promised
-       — or any state requiring a different `storage_state` or actor role — in
-       separate packets, each with its own pairing rows, candidate-only
-       verdict, and `visual_review_gate.mjs` invocation), so an unapproved
-       default-view swap at any viewport cannot hide behind per-view `A -> A`
-       and `B -> B` rows or a persisted preference; explicit ID pairing is
-       required across all rows because `blind-critic-prompt.md` lists paths,
-       digests, and positional full-view IDs without state labels;
+     and surviving non-packet states explicitly in the audit report, and where
+     a packet's reviewer needs retirement/removal context for that surface,
+     list those rows in that packet's addendum marked `no candidate image_id`.
+     Each **pre-change baseline full-viewport PNG** is stored at a distinct
+     path outside the candidate packet directory and captured at the pre-change
+     route/state (matching the candidate's populated data state, actor role,
+     viewport, and DPR), with every row assigned one of three dispositions:
+     - **mapped successor** — for a packet-captured candidate view:
+       `pre-change state/route -> candidate state/route (same or explicitly
+       mapped successor in an IA overhaul) & viewport -> baseline PNG path &
+       sha256 -> candidate packet state_id & full-view image_id` (plus scope
+       and approval authority for any explicitly user-approved default-view or
+       paradigm change); for a surviving non-packet candidate view (`file://`,
+       native shell, or held-pointer drag state): `pre-change state/route ->
+       candidate state/route & viewport -> baseline PNG path & sha256 ->
+       candidate PNG path & sha256 (direct audit report; no packet image_id)`
+       (plus scope and approval authority for any approved change). For every
+       **ordinary default-entry** row with this disposition, **both** the
+       pre-change baseline and the candidate capture must enter each build's
+       ordinary surface entry with **no view-specific deep link, query
+       override, saved view/layout preference in `storage_state` or profile
+       state, or view-switching setup action** (retaining authentication,
+       actor-role, and populated fixture/workspace data state while clearing
+       only view- or layout-selection preferences; because
+       `visual_review_packet.mjs` applies one top-level `storage_state` to
+       every state in a packet, capture saved-view restoration when promised —
+       or any state requiring a different `storage_state` or actor role — in
+       separate packets, each with its own pairing rows, `packet_sha256`-bound
+       candidate-only verdict, and `visual_review_gate.mjs` invocation), so an
+       unapproved default-view swap at any viewport cannot hide behind per-view
+       `A -> A` and `B -> B` rows or a persisted preference; explicit ID
+       pairing is required across all packet rows because
+       `blind-critic-prompt.md` lists paths, digests, and positional full-view
+       IDs without state labels;
      - **approved retirement** — `pre-change state/route (or ordinary default
-       entry at a retired viewport) & viewport -> baseline PNG path (or
-       unavailable — retired, non-blocking when approval authority is recorded)
-       -> retired (scope & approval authority)`; or
+       entry at a retired viewport) & viewport -> baseline PNG path & sha256
+       (or unavailable — retired, non-blocking when approval authority is
+       recorded) -> retired (scope & approval authority)`; or
      - **unapproved removal (no successor)** — `pre-change state/route (or
-       ordinary default entry) & viewport -> baseline PNG path -> none
+       ordinary default entry) & viewport -> baseline PNG path & sha256 (or
+       immutable pre-change commit/journey evidence if PNG unavailable) -> none
        (unapproved); anchor P0 finding to the candidate landing/navigation
        full-view image_id` (when no suitable candidate landing/navigation
        anchor exists in the packet, set verdict `"status": "fail"` without an
@@ -150,15 +172,22 @@ echo chamber without leaking author intent:
      explicitly user-approved paradigm/default-view changes or retirements
      (each paired with its scope and approval authority); and
    - neutral **Level A/B workflow-parity observations** recorded by the auditor
-     for non-visual or interactive power workflows (`workflow -> pre-change ->
-     observed in candidate -> approved change/retirement scope & authority if
-     any`), because resting screenshots alone cannot prove whether shortcuts,
-     drag actions, or bulk controls still work.
+     for non-visual or interactive power workflows (scoped to that packet's
+     views inside each packet addendum, and covering every affected workflow
+     across the full audit), each row keyed explicitly as:
+     `row_id | workflow | affected state/route & viewport | candidate full-view
+     image_id (or candidate PNG path / no candidate anchor) | pre-change |
+     observed in candidate | approved change/retirement scope & authority if
+     any`, because resting screenshots alone cannot prove whether shortcuts,
+     drag actions, or bulk controls still work, and the explicit candidate
+     target lets the reviewer bind a workflow finding to the exact affected
+     view even when a workflow passes in one state and fails in another.
    Continue keeping author rationale, source code, diffs, matrix specs,
    persuasive prose, and the contact sheet out of the reviewer context. Because
-   the addendum supplies only neutral baseline visuals and factual parity
-   observations inside the blind brief, the reviewer still attests
-   `reviewer_context_isolated: true` when no excluded author context was seen.
+   the addendum supplies only neutral baseline visuals, opaque packet/addendum
+   digests, and factual parity observations inside the blind brief, the
+   reviewer still attests `reviewer_context_isolated: true` when no excluded
+   author context was seen.
 2. **Add baseline-vs-candidate parity as a blocking critique axis.** Instruct
    the isolated reviewer to compare each explicitly paired baseline and
    candidate view (starting with the ordinary default-entry pairs) on
@@ -183,45 +212,59 @@ echo chamber without leaking author intent:
 3. **Keep verdict bindings aligned with the mechanical gate and missing-baseline limits.**
    `visual_review_packet.mjs` captures candidate screenshots and browser
    telemetry, and `visual_review_gate.mjs` validates candidate packet integrity,
-   physics, and blocking findings; neither script checks whether baseline PNGs,
-   explicit pairings, an inventory, or workflow observations were attached. Keep
-   `review-packet.json`, `reviewed_images`, and every finding's `image_id` bound
-   strictly to the candidate packet's IDs and SHA-256 digests so a `P0` parity
-   finding with `"status": "fail"` (or `"status": "fail"` when no candidate
-   anchor exists) makes `visual_review_gate.mjs` exit 1 (`image_coverage`
-   validates `reviewed_images` entry shape, 64-lowercase-hex digest format,
-   total array length, and unique `image_id` count against the candidate
-   packet; `image_proof` validates that every required candidate `image_id` is
-   present with its expected digest; and `invalid_finding` validates finding
-   object shape, candidate ID membership via `image_id` or fallback `crop_id`,
-   and a trimmed description of at least four characters — because a baseline
+   physics, `"packet_sha256"` (only when present, failing with `packet_digest`
+   on mismatch), and blocking findings; it permits extra top-level verdict keys
+   such as `"baseline_parity"`, but neither script enforces whether
+   `"packet_sha256"`, baseline PNGs, explicit pairings, an inventory, or
+   workflow observations were handed off or reviewed. Keep `review-packet.json`,
+   `reviewed_images`, and every finding's `image_id` bound strictly to the
+   candidate packet's IDs and SHA-256 digests so a `P0` parity finding with
+   `"status": "fail"` (or `"status": "fail"` when no candidate anchor exists)
+   makes `visual_review_gate.mjs` exit 1 (`image_coverage` validates
+   `reviewed_images` entry shape, 64-lowercase-hex digest format, total array
+   length, and unique `image_id` count against the candidate packet;
+   `image_proof` validates that every required candidate `image_id` is present
+   with its expected digest; and `invalid_finding` validates finding object
+   shape, candidate ID membership via `image_id` or fallback `crop_id`, and a
+   trimmed description of at least four characters — because a baseline
    captured with `visual_review_packet.mjs` reuses positional full-view IDs
-   such as `view-1-1`, refer to baseline PNGs by their distinct file paths
-   rather than packet IDs). If any non-retired row in the pairing table
-   (ordinary default entry or another affected state/route at any affected
-   viewport) lacks a paired pre-change baseline capture, a `0` exit from
-   `visual_review_gate.mjs` accepts only the candidate packet,
-   telemetry/physics checks, and submitted verdict — mark each missing pair and
-   overall redesign baseline parity explicitly as **unverified** (leaving
-   overhaul verification `partial`, not `verified`); an approved retirement row
-   with recorded scope and authority does not fail for lacking an archived
-   baseline PNG or successor capture. Across all dispositions, when an entire
-   actor role, profile, or audited surface has zero surviving candidate views
-   (an empty packet exits 2 with `invalid_packet`), omit `visual_review_gate.mjs`
-   for that zero-view scope and record its disposition rows directly in the
-   audit report: non-blocking only when every removed view carries recorded
-   approved-retirement scope and approval authority, and an immediate blocking
-   `NO_GO` parity failure at the audit completion gate whenever any removal
-   lacks approval, even if packets for surviving roles exit 0. For affected
-   states outside `visual_review_packet.mjs`'s HTTP(S) and discrete-action
-   capture scope (such as `file://` artifacts, native shells, or held-pointer
-   drag states — including an overhaul made solely of such views), omit
+   such as `view-1-1`, refer to baseline PNGs by their distinct file paths and
+   digests rather than packet IDs). Before treating a `0` exit from
+   `visual_review_gate.mjs` as a completed redesign parity check, the auditor
+   must positively verify that `blind-critique-verdict.json` includes BOTH
+   (a) `"packet_sha256"` matching that exact packet and (b) `"baseline_parity"`
+   matching that packet addendum's exact `addendum_body_sha256`, every baseline
+   entry `{path, sha256, candidate_image_id}` listed in that packet's addendum,
+   and every workflow observation `row_id`. If either confirmation is absent or mismatched (for
+   example, when the unmodified `blind-critic-prompt.md` was accidentally sent
+   or a verdict from another packet was reused), or if any non-retired row in
+   the pairing table (ordinary default entry or another affected state/route at
+   any affected viewport) lacks a paired pre-change baseline capture, a `0`
+   exit from `visual_review_gate.mjs` accepts only the candidate packet,
+   telemetry/physics checks, and submitted verdict — mark each missing pair,
+   unconfirmed packet, and overall redesign baseline parity explicitly as
+   **unverified** (leaving overhaul verification `partial`, not `verified`); an
+   approved retirement row with recorded scope and authority does not fail for
+   lacking an archived baseline PNG or successor capture. Across all
+   dispositions, when an entire actor role, profile, or audited surface has
+   zero surviving candidate views (an empty packet exits 2 with
+   `invalid_packet`), omit `visual_review_gate.mjs` for that zero-view scope
+   and record its disposition rows directly in the audit report: non-blocking
+   only when every removed view carries recorded approved-retirement scope and
+   approval authority, and an immediate blocking `NO_GO` parity failure at the
+   audit completion gate whenever any removal lacks approval, even if packets
+   for surviving roles exit 0. For affected states outside
+   `visual_review_packet.mjs`'s HTTP(S) and discrete-action capture scope (such
+   as `file://` artifacts, native shells, or held-pointer drag states —
+   including an overhaul made solely of such views), omit
    `visual_review_gate.mjs` for those non-packet states and satisfy redesign
    parity directly through the audit report using scale-matched Level A/B
-   baseline/candidate captures, isolated review of those paired PNGs with the
-   neutral inventory and workflow-parity evidence, and the exact same `NO_GO`
-   blocking rule, approved-retirement rule, and missing-baseline (`partial`)
-   rule rather than fabricating a packet `image_id`.
+   baseline/candidate captures, an isolated reviewer's parity verdict
+   positively confirming its `addendum_body_sha256`, each paired
+   baseline/candidate PNG path + SHA-256, and each workflow observation
+   `row_id`, and the exact same `NO_GO` blocking rule, approved-retirement
+   rule, and missing-baseline (`partial`) rule rather than fabricating a packet
+   `image_id`.
 4. **Compose with `Refactor Preservation` without duplicating it.**
    [Refactor Preservation](journey-and-page-contracts.md#refactor-preservation)
    owns Level A/B verification of operational, interactive-workflow,
