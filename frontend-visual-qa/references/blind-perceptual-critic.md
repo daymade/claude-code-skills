@@ -85,47 +85,45 @@ echo chamber without leaking author intent:
    still return only `blind-critique-verdict.json`, include **only** the
    candidate packet's full views and zone crops in `reviewed_images`, and bind
    every parity finding's `image_id` to a real candidate full-view `image_id`
-   from the table below (or, when an unapproved removal has no suitable
-   candidate anchor in the packet, set `"status": "fail"` without emitting an
-   unbound finding ID, while the auditor records the removal reason in the
-   audit report from the pairing table and journey evidence), and (iii) contain:
-   - an explicit pairing table covering every affected viewport, where each
-     **pre-change baseline full-viewport PNG** is stored at a distinct path
-     outside the candidate packet directory and captured at the pre-change
-     route/state (matching the candidate's populated data state, actor role,
-     viewport, and DPR):
-     - **ordinary default entry (required at every affected viewport)** — for
-       each affected viewport, enter **both** the pre-change build and the
-       candidate build through each build's ordinary surface entry with **no
-       view-specific deep link, query override, or view-switching setup
-       action** (`ordinary default entry (both builds entered with no view
-       preselected) & viewport -> pre-change default baseline PNG path ->
-       candidate default full-view image_id`, plus scope and approval authority
-       for any explicitly user-approved default-view or paradigm change), so an
+   from the table below — allowing a workflow-parity finding's `description` to
+   report an observed Level A/B interaction failure even when resting PNGs look
+   visually unchanged (or, when an unapproved removal has no suitable candidate
+   anchor in the packet, setting `"status": "fail"` without emitting an unbound
+   finding ID, while the auditor records the removal reason in the audit report
+   from the pairing table and journey evidence), and (iii) contain:
+   - an explicit pairing table with rows covering **both** the **ordinary
+     default entry** and **every other affected pre-change state/route**
+     (including the former default view whenever an approved default-view swap
+     changes the landing view without approving retirement of that former view)
+     at every affected viewport, where each **pre-change baseline full-viewport
+     PNG** is stored at a distinct path outside the candidate packet directory
+     and captured at the pre-change route/state (matching the candidate's
+     populated data state, actor role, viewport, and DPR), with every row
+     assigned one of three dispositions:
+     - **mapped successor** — `pre-change state/route -> candidate state/route
+       (same or explicitly mapped successor in an IA overhaul) & viewport ->
+       baseline PNG path -> candidate full-view image_id` (plus scope and
+       approval authority for any explicitly user-approved default-view or
+       paradigm change). For every **ordinary default-entry** row with this
+       disposition, **both** the pre-change baseline and the candidate capture
+       must enter each build's ordinary surface entry with **no view-specific
+       deep link, query override, or view-switching setup action**, so an
        unapproved default-view swap at any viewport cannot hide behind per-view
-       `A -> A` and `B -> B` rows; and
-     - **every affected pre-change state/route** (including the former default
-       view whenever an approved default-view swap changes the landing view
-       without approving retirement of that former view), each paired with one
-       of three dispositions:
-       - **mapped successor** — `pre-change state/route -> candidate
-         state/route (same or explicitly mapped successor in an IA overhaul) &
-         viewport -> baseline PNG path -> candidate full-view image_id` (plus
-         scope and approval authority for any explicitly user-approved paradigm
-         change), because `blind-critic-prompt.md` lists only positional
-         candidate IDs without state labels and views at the same viewport can
-         otherwise be mis-paired;
-       - **approved retirement** — `pre-change state/route & viewport ->
-         baseline PNG path (or unavailable — retired, non-blocking when
-         approval authority is recorded) -> retired (scope & approval
-         authority)`; or
-       - **unapproved removal (no successor)** — `pre-change state/route &
-         viewport -> baseline PNG path -> none (unapproved); anchor P0 finding
-         to the candidate landing/navigation full-view image_id` (when no
-         suitable candidate landing/navigation anchor exists in the packet, set
-         verdict `"status": "fail"` without an unbound finding ID; the auditor
-         records the blocking removal reason directly in the audit report from
-         the pairing table and journey evidence);
+       `A -> A` and `B -> B` rows; explicit ID pairing is required across all
+       rows because `blind-critic-prompt.md` lists only positional candidate
+       IDs without state labels;
+     - **approved retirement** — `pre-change state/route (or ordinary default
+       entry at a retired viewport) & viewport -> baseline PNG path (or
+       unavailable — retired, non-blocking when approval authority is recorded)
+       -> retired (scope & approval authority)`; or
+     - **unapproved removal (no successor)** — `pre-change state/route (or
+       ordinary default entry) & viewport -> baseline PNG path -> none
+       (unapproved); anchor P0 finding to the candidate landing/navigation
+       full-view image_id` (when no suitable candidate landing/navigation
+       anchor exists in the packet, set verdict `"status": "fail"` without an
+       unbound finding ID; the auditor records the blocking removal reason
+       directly in the audit report from the pairing table and journey
+       evidence);
    - a neutral **pre-change capability & spatial-paradigm inventory** naming the
      primary canvas grammar (for example, a dense multi-column visual calendar
      matrix versus a horizontal task board), default visible density and
@@ -155,11 +153,14 @@ echo chamber without leaking author intent:
    swap) or unapproved removal of high-frequency power workflows** as a **P0
    Blocker (`NO_GO`, encoded in `blind-critique-verdict.json` as `"status":
    "fail"` with a `"P0"` finding when a candidate anchor view exists, or
-   `"status": "fail"` with the auditor recording the removal reason directly in
-   the audit report when no suitable candidate anchor exists — never literal
+   or `"status": "fail"` with the auditor recording the removal reason directly
+   in the audit report when no suitable candidate anchor exists — never literal
    `"NO_GO"`, which fails schema validation with exit 2)**, even when candidate
    telemetry and screenshots show zero layout bugs, zero console errors, and
-   strong surface polish.
+   strong surface polish. For a non-visual power-workflow removal (such as a
+   dropped shortcut or drag action whose resting PNGs match), state the
+   observed Level A/B workflow failure in the finding's `description` and use
+   `image_id` to locate the affected candidate view.
 3. **Keep verdict bindings aligned with the mechanical gate and missing-baseline limits.**
    `visual_review_packet.mjs` captures candidate screenshots and browser
    telemetry, and `visual_review_gate.mjs` validates candidate packet integrity,
@@ -177,13 +178,14 @@ echo chamber without leaking author intent:
    and a trimmed description of at least four characters — because a baseline
    captured with `visual_review_packet.mjs` reuses positional IDs such as
    `view-1-1`, refer to baseline PNGs by their distinct file paths rather than
-   packet IDs). If the ordinary default entry at any affected viewport or any
-   affected non-retired state/viewport lacks a paired pre-change baseline
-   capture, a `0` exit from `visual_review_gate.mjs` certifies candidate-only
-   craft/physics only — mark each missing pair and overall redesign baseline
-   parity explicitly as **unverified** (leaving overhaul verification `partial`,
-   not `verified`); an approved retirement with recorded scope and authority
-   does not fail for lacking an archived baseline PNG.
+   packet IDs). If any non-retired row in the pairing table (ordinary default
+   entry or another affected state/route at any affected viewport) lacks a
+   paired pre-change baseline capture, a `0` exit from `visual_review_gate.mjs`
+   certifies candidate-only craft/physics only — mark each missing pair and
+   overall redesign baseline parity explicitly as **unverified** (leaving
+   overhaul verification `partial`, not `verified`); an approved retirement row
+   with recorded scope and authority does not fail for lacking an archived
+   baseline PNG or successor capture.
 4. **Compose with `Refactor Preservation` without duplicating it.**
    [Refactor Preservation](journey-and-page-contracts.md#refactor-preservation)
    owns Level A/B verification of operational, interactive-workflow,
