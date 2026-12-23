@@ -1147,6 +1147,51 @@ it. Wait for the WIP owner, or use a verified guarded synchronizer that preserve
 unstaged, untracked and ignored content and reconciles HEAD, index and working tree as one
 transaction. A stash-free manual recipe is not a sanctioned substitute.
 
+#### Lossless convergence of a dirty unpushed legacy/archive branch under no-discard guards
+
+**Scenario:** A canonical checkout sits on a local, **unpushed** legacy or archive branch that
+diverged from `origin/<default>`. Every dirty tracked file has already been 3-way
+cryptographically audited (archive base vs. working tree vs. `origin/<default>`), and every
+genuine increment has already landed on `origin/<default>` via an isolated PR. Yet in-place
+cleanup hits two legitimate safety boundaries simultaneously: a no-discard worktree guard blocks
+`git checkout --`, `git reset --hard`, and `git clean`, while a strict fast-forward sync helper
+refuses the diverged branch.
+
+**Mandatory preconditions (all required — if any fails, stop and keep the checkout untouched):**
+
+1. **Strictly local and unpushed branch:** The checked-out branch exists only locally and has
+   never been pushed or shared with a collaborator (verify `git ls-remote --exit-code origin
+   refs/heads/<branch>` returns exit `2` — never treat exit `128` / unreachable remote as absent —
+   and `git config --get branch.<name>.merge` is empty). Never use this procedure on a shared,
+   pushed, or collaborator branch.
+2. **Complete 3-way cryptographic proof with zero `ambiguous_hold` files:** Every dirty tracked
+   file is proven (by SHA-256 or patch equivalence against `origin/<default>` and the merged PR
+   commits) to be either landed via a merged PR or already superseded on `origin/<default>`, with
+   zero `ambiguous_hold` files and zero unexplained staged or untracked deltas.
+3. **Verified writer quiescence:** No active writer, scheduled job, or sibling session is
+   mutating the checkout.
+4. **External backup outside the repository:** Copies of all dirty files and the complete diff
+   are stored in a verified backup directory outside the repository.
+
+**Zero-discard convergence procedure:**
+
+1. **Preserve 100% of dirty bytes in local Git history without bypassing any guard:** Stage and
+   commit only the audited dirty files onto the **local unpushed archive branch** so zero bytes
+   are discarded (`--no-verify` and `--no-gpg-sign` remain forbidden). Re-read
+   `git branch --show-current` and `git diff --cached --stat` immediately before committing, and
+   do **not** push the archive branch.
+2. **Switch to `<default>` and fast-forward strictly from the remote:**
+   ```bash
+   git switch <default> && git fetch origin && git merge --ff-only origin/<default>
+   ```
+3. **Independently read back the converged state:** Confirm `git branch --show-current` equals
+   `<default>`, `git rev-parse HEAD` equals `git rev-parse origin/<default>`, `git status --short`
+   is empty, and any downstream symlinked consumers resolve the converged `<default>` content.
+
+**Anti-pattern warning:** Never use this pattern to sweep unverified dirty files, shared or
+pushed branches, or active WIP under the rug. Committing unverified deltas onto an archive branch
+without complete 3-way proof merely hides unlanded work instead of converging it.
+
 ## Sanitize inherited Git environment variables inside hook-invoked scripts
 
 **Failure mode:** Git exports `GIT_DIR` (and related local repo env vars) into hook subprocesses
