@@ -908,8 +908,9 @@ For safe direct `~/.codex/` config reads, follow [local-codex safety notes](daym
 
 For a local Codex upgrade or a cached standalone install blocked on release metadata, enter the
 [coordinated CLI and App Server procedure](daymade-codex/local-codex/references/shared-daemon-maintenance.md#upgrade-the-cli-and-shared-app-server-together).
-For native updater eligibility or an authorized shared backend restart, enter
-[shared daemon maintenance](daymade-codex/local-codex/references/shared-daemon-maintenance.md).
+For native updater eligibility, check the [installation and channel](daymade-codex/local-codex/references/shared-daemon-maintenance.md#select-native-updating-per-component).
+Before waiting for an idle window or restarting the shared backend, follow
+[work preservation](daymade-codex/local-codex/references/shared-daemon-maintenance.md#bind-the-service-and-preserve-affected-work).
 
 ### Codex Quota and Account Checks
 

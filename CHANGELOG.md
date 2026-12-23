@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **local-codex** (`daymade-codex` v2.4.35 → v2.4.36). Clarify when authorized fleet work can proceed during an App Server idle-window wait and where to check restart-sensitive jobs.
+
 - **local-codex** (`daymade-codex` v2.4.34 → v2.4.35). Account for active ephemeral threads and preserve restart-sensitive work and the initiating turn during an idle-window App Server upgrade.
 
 - **claude-switch-models-setup** (`daymade-claude-code` v5.3.78 → v5.3.79). Update `assets/templates/kimi.json` to keep main/Opus on `k3.1-pro[1m]` while routing subagent/Sonnet/Haiku to `k3.2-flash[1m]`, and add `assets/templates/kimi-flash.json` for an all-Flash (`k3.2-flash[1m]`) profile.
