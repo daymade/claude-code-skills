@@ -11,7 +11,9 @@ lockout-cap detection, directional stability checks, and top burning sessions.
 from __future__ import annotations
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import datetime as dt
+import hashlib
 import json
 import math
 import re
@@ -56,11 +58,16 @@ ANTIGRAVITY_SOFT_LOCKOUT_THRESHOLD = 0.01  # 1% pre-reservation lockout floor
 DEFAULT_CMD_TIMEOUT = 60.0
 AUTO_SESSIONS_USED_THRESHOLD = 80.0
 DEFAULT_TOP_SESSIONS = 5
+UNOPENED_EPOCH_MAX = dt.datetime(1970, 1, 1, 0, 0, 1, tzinfo=dt.timezone.utc)
+ACCOUNT_FP_CHARS = 8
 
 _FRAC_SECONDS_RE = re.compile(r"(\d{2}:\d{2}:\d{2})\.(\d+)")
 _NUM_HOURS_RE = re.compile(r"^(\d+)[\s-]?h(?:ours?|rs?)?$")
 _NUM_DAYS_RE = re.compile(r"^(\d+)[\s-]?d(?:ays?)?$")
 _NUM_WEEKS_RE = re.compile(r"^(\d+)[\s-]?w(?:eeks?|ks?)?$")
+_LOGIN_STATUS_LINE_RE = re.compile(r"(?im)^\s*signed\s+in\s+as\s+(.+?)\s*$")
+_LOGIN_STATUS_TRAILING_PAREN_RE = re.compile(r"(?:\s*\([^()]*\))+\.?\s*$")
+_LOGIN_STATUS_ANGLE_ADDR_RE = re.compile(r"<([^<>\s]+)>")
 
 
 class CalibrationError(RuntimeError):
@@ -147,6 +154,37 @@ def format_duration(seconds: float) -> str:
     if hours > 0:
         return f"{hours}h {mins}m"
     return f"{mins}m"
+
+
+def parse_agy_login_status_fp(stdout: str) -> str | None:
+    """Extract normalized principal from `agy login --status` and return opaque 8-hex SHA-256."""
+    for match in _LOGIN_STATUS_LINE_RE.finditer(stdout or ""):
+        raw = match.group(1).strip()
+        raw = _LOGIN_STATUS_TRAILING_PAREN_RE.sub("", raw).strip().rstrip(".").strip()
+        angle = _LOGIN_STATUS_ANGLE_ADDR_RE.search(raw)
+        principal = angle.group(1).strip() if angle else raw
+        if principal and not any(ch.isspace() for ch in principal):
+            return hashlib.sha256(principal.lower().encode("utf-8")).hexdigest()[:ACCOUNT_FP_CHARS]
+    return None
+
+
+def fetch_antigravity_account_fp(timeout: float = DEFAULT_CMD_TIMEOUT) -> str | None:
+    """Best-effort opaque account fingerprint via `agy login --status`; never returns raw email."""
+    if shutil.which("agy") is None:
+        return None
+    try:
+        proc = subprocess.run(
+            ["agy", "login", "--status"],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=min(timeout, 15.0),
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if proc.returncode != 0:
+        return None
+    return parse_agy_login_status_fp(proc.stdout)
 
 
 def extract_stderr_notices(stderr: str) -> list[str]:
@@ -317,9 +355,12 @@ def assess_antigravity_stability(
     info_notes: list[str] = []
     delta_by_bucket: dict[str, float] = {}
 
-    def extract_buckets(payload: dict[str, Any]) -> tuple[dict[str, float], dict[str, dict[str, float]]]:
+    def extract_buckets(
+        payload: dict[str, Any],
+    ) -> tuple[dict[str, float], dict[str, dict[str, float]], set[str]]:
         by_id: dict[str, float] = {}
         by_group_win: dict[str, dict[str, float]] = {}
+        disabled_ids: set[str] = set()
         groups = payload.get("command", {}).get("data", {}).get("groups", [])
         for g in groups:
             gname = str(g.get("name", ""))
@@ -329,14 +370,25 @@ def assess_antigravity_stability(
                 win = str(b.get("window") or "").lower()
                 gk = classify_antigravity_group_name(gname, bid)
                 by_id[bid] = rem
+                if b.get("disabled") is True:
+                    disabled_ids.add(bid)
+                    continue
                 by_group_win.setdefault(gk, {})[win] = max(0.0, 1.0 - rem)
-        return by_id, by_group_win
+        return by_id, by_group_win, disabled_ids
 
     extracted = [extract_buckets(s) for s in samples]
-    last_map, _ = extracted[-1]
+    last_map, _, _ = extracted[-1]
 
     for bid in last_map:
-        series = [m[bid] for m, _ in extracted if bid in m]
+        disabled_flags = [bid in dset for m, _, dset in extracted if bid in m]
+        if any(disabled_flags):
+            delta_by_bucket[bid] = 0.0
+            if not all(disabled_flags):
+                info_notes.append(
+                    f"BUCKET_DISABLED_STATE_CHANGED: bucket '{bid}' changed disabled state between reads."
+                )
+            continue
+        series = [m[bid] for m, _, _ in extracted if bid in m]
         if len(series) < 2:
             delta_by_bucket[bid] = 0.0
             continue
@@ -498,7 +550,14 @@ def compute_group_window_spend(
     }
 
 
-def determine_lockout_state(remaining_fraction: float, provider: str) -> str:
+def determine_lockout_state(
+    remaining_fraction: float,
+    provider: str,
+    *,
+    disabled: bool = False,
+) -> str:
+    if disabled:
+        return "DISABLED"
     if round(remaining_fraction, 6) <= 0.001:
         return "LOCKED"
     if provider == "antigravity" and remaining_fraction < ANTIGRAVITY_SOFT_LOCKOUT_THRESHOLD:
@@ -513,12 +572,19 @@ def grade_confidence(
     multi_account: bool = False,
     lockout_state: str = "OPEN",
     is_fresh_lockout_cap: bool = False,
+    no_local_spend: bool = False,
 ) -> tuple[str, list[str]]:
     reasons: list[str] = []
     used_norm = round(used_fraction, 6)
     signed_norm = round(signed_delta, 6)
     shift_abs = round(abs(signed_norm), 6)
     is_rebound = signed_norm > STABILITY_TOLERANCE
+
+    if lockout_state == "DISABLED":
+        return "DISABLED", [
+            "DISABLED_BUCKET: bucket is disabled by provider (typically because the sibling "
+            "weekly limit is exhausted); remaining_fraction does not represent usable 5h quota."
+        ]
 
     if used_norm <= 0.0:
         return "UNTOUCHED", ["Bucket is at 100% remaining; no spend to invert."]
@@ -528,6 +594,15 @@ def grade_confidence(
             f"SOFT_LOCKOUT: only {(1.0 - used_fraction) * 100:.2f}% remaining (< 1% pre-reservation "
             "threshold); new requests may already be rate-limited."
         )
+
+    if no_local_spend:
+        reasons.append(
+            f"NO_LOCAL_SPEND_RECORDED: provider reports {used_fraction * 100:.2f}% quota used "
+            "but local tokscale spend in this window is $0.00 (usage likely occurred in an "
+            "unscanned surface such as isolated IDE/agent sessions, another machine, or unpriced "
+            "models); withholding dollar capacity and runway estimates."
+        )
+        return "LOW", reasons
 
     rel_shift = round(shift_abs / max(used_norm, 1e-6), 6)
     severe_jitter = shift_abs > STABILITY_TOLERANCE and (rel_shift > 0.15 or shift_abs > 0.015)
@@ -619,7 +694,10 @@ def compute_runway_metrics(
         ttr_str = None
 
     raw_rem_usd: float | None = None
-    if lockout_state in ("LOCKED", "SOFT_LOCKOUT"):
+    if lockout_state == "DISABLED":
+        rem_usd_base = None
+        rem_usd_upper = None
+    elif lockout_state in ("LOCKED", "SOFT_LOCKOUT"):
         rem_usd_base = 0.0
         rem_usd_upper = 0.0
     elif implied_base is not None:
@@ -632,12 +710,19 @@ def compute_runway_metrics(
 
     avg_cpm = (
         round(spend_base / window_msgs, 4)
-        if (spend_base is not None and spend_base > 0 and window_msgs > 0)
+        if (
+            lockout_state != "DISABLED"
+            and spend_base is not None
+            and spend_base > 0
+            and window_msgs > 0
+        )
         else None
     )
 
-    if lockout_state in ("LOCKED", "SOFT_LOCKOUT"):
-        est_rem_msgs: int | None = 0
+    if lockout_state == "DISABLED":
+        est_rem_msgs: int | None = None
+    elif lockout_state in ("LOCKED", "SOFT_LOCKOUT"):
+        est_rem_msgs = 0
     elif rem_usd_base is not None and avg_cpm is not None and avg_cpm > 0:
         est_rem_msgs = int(rem_usd_base / avg_cpm)
     else:
@@ -645,14 +730,16 @@ def compute_runway_metrics(
 
     raw_burn_rate: float | None = None
     burn_rate: float | None = None
-    if window_start is not None and spend_base is not None and spend_base > 0:
+    if lockout_state != "DISABLED" and window_start is not None and spend_base is not None and spend_base > 0:
         elapsed_h = (now - window_start).total_seconds() / 3600.0
         if elapsed_h >= 0.05:
             raw_burn_rate = spend_base / elapsed_h
             burn_rate = round(raw_burn_rate, 2)
 
-    if lockout_state in ("LOCKED", "SOFT_LOCKOUT"):
-        eta_str: str | None = "0m (locked)"
+    if lockout_state == "DISABLED":
+        eta_str: str | None = None
+    elif lockout_state in ("LOCKED", "SOFT_LOCKOUT"):
+        eta_str = "0m (locked)"
     elif raw_rem_usd is not None and raw_rem_usd > 0 and raw_burn_rate is not None and raw_burn_rate > 0:
         eta_sec = (raw_rem_usd / raw_burn_rate) * 3600.0
         eta_str = "< 1m" if eta_sec < 60 else format_duration(eta_sec)
@@ -754,14 +841,38 @@ def calibrate_antigravity(
     tz = local_tz()
     now = dt.datetime.now(tz)
     top_warnings: list[str] = []
+    account_fp: str | None = None
 
     if fixture is not None:
         raw_samples = fixture.get("usage_samples") or [fixture["usage"]]
         now = parse_iso_datetime(fixture["now"], tz) if fixture.get("now") else now
+        if isinstance(fixture.get("login_status_stdout"), str):
+            account_fp = parse_agy_login_status_fp(fixture["login_status_stdout"])
+        elif isinstance(fixture.get("account_fp"), str) and fixture["account_fp"].strip():
+            account_fp = fixture["account_fp"].strip()
     else:
         raw_samples = []
-        for idx in range(max(1, samples_count)):
-            if idx > 0 and settle_seconds > 0:
+        # Run best-effort `agy login --status` concurrently with the first `/usage`
+        # call so opaque account fingerprinting adds zero wall-clock latency.
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            fp_future = pool.submit(fetch_antigravity_account_fp, timeout)
+            try:
+                first_payload, first_notices = run_json_cmd(
+                    ["agy", "-p", "/usage", "--output-format", "json"],
+                    "Install Antigravity CLI (`agy`) and authenticate first.",
+                    timeout=timeout,
+                )
+            finally:
+                try:
+                    account_fp = fp_future.result(timeout=1.0)
+                except Exception:
+                    account_fp = None
+        raw_samples.append(first_payload)
+        for n in first_notices:
+            if n not in top_warnings:
+                top_warnings.append(n)
+        for _ in range(1, max(1, samples_count)):
+            if settle_seconds > 0:
                 time.sleep(settle_seconds)
             payload, notices = run_json_cmd(
                 ["agy", "-p", "/usage", "--output-format", "json"],
@@ -789,15 +900,33 @@ def calibrate_antigravity(
         for b in g.get("buckets", []):
             bid = str(b.get("id") or b.get("name"))
             window = str(b.get("window") or "").lower()
+            is_disabled = bool(b.get("disabled") is True)
             dur = parse_window_duration(window)
-            reset_raw = str(b.get("reset_time") or "")
+            reset_raw = str(b.get("reset_time") or "").strip()
             reset_local = parse_iso_datetime(reset_raw, tz) if reset_raw else None
-            win_start = (reset_local - dur) if (dur is not None and reset_local is not None) else None
+            if reset_local is not None and reset_local.astimezone(dt.timezone.utc) <= UNOPENED_EPOCH_MAX:
+                reset_local = None
+            rem_f = float(b.get("remaining_fraction", 1.0))
+            used_f = 0.0 if is_disabled else max(0.0, 1.0 - rem_f)
+            win_start = (
+                (reset_local - dur)
+                if (not is_disabled and dur is not None and reset_local is not None)
+                else None
+            )
             start_date = win_start.strftime("%Y-%m-%d") if win_start is not None else None
-            if start_date is not None:
+            needs_spend = (not is_disabled) and (win_start is not None) and (round(used_f, 6) > 0.0)
+            if needs_spend and start_date is not None:
                 distinct_dates.add(start_date)
                 if earliest_date is None or start_date < earliest_date:
                     earliest_date = start_date
+            if reset_local is not None:
+                reset_local_str = reset_local.isoformat(timespec="seconds")
+            elif is_disabled:
+                reset_local_str = "disabled"
+            elif dur is not None and round(used_f, 6) <= 0.0:
+                reset_local_str = "unopened"
+            else:
+                reset_local_str = "unknown"
             bucket_specs.append(
                 {
                     "group_name": gname,
@@ -805,14 +934,16 @@ def calibrate_antigravity(
                     "bucket_id": bid,
                     "bucket_name": str(b.get("name", bid)),
                     "window": window,
-                    "remaining_fraction": float(b.get("remaining_fraction", 1.0)),
+                    "window_duration": dur,
+                    "disabled": is_disabled,
+                    "disabled_reason": str(b.get("description") or "").strip() if is_disabled else "",
+                    "remaining_fraction": rem_f,
                     "reset_time_utc": reset_raw,
                     "reset_local_dt": reset_local,
-                    "reset_time_local": (
-                        reset_local.isoformat(timespec="seconds") if reset_local else "unknown"
-                    ),
+                    "reset_time_local": reset_local_str,
                     "window_start_local": win_start,
                     "start_date": start_date,
+                    "needs_spend": needs_spend,
                 }
             )
 
@@ -820,6 +951,8 @@ def calibrate_antigravity(
     by_group_starts: dict[str, dict[str, dt.datetime]] = {}
     by_group_used: dict[str, dict[str, float]] = {}
     for spec in bucket_specs:
+        if spec["disabled"]:
+            continue
         gk = spec["group_key"]
         by_group_used.setdefault(gk, {})[spec["window"]] = max(0.0, 1.0 - spec["remaining_fraction"])
         if spec["window_start_local"] is not None:
@@ -843,7 +976,12 @@ def calibrate_antigravity(
                     top_warnings.append(w)
     else:
         models_by_date = {}
+        empty_from_date: str | None = None
         for d in sorted(distinct_dates):
+            if empty_from_date is not None:
+                # Earlier `--since` date already had zero entries; later subset dates must also be empty.
+                models_by_date[d] = []
+                continue
             m_json, notices = run_json_cmd(
                 [
                     "tokscale",
@@ -858,11 +996,29 @@ def calibrate_antigravity(
                 "Install tokscale (`bun install -g tokscale` or `npm install -g tokscale`).",
                 timeout=timeout,
             )
-            models_by_date[d] = m_json.get("entries", [])
+            entries = m_json.get("entries", [])
+            models_by_date[d] = entries
             for w in notices + inspect_tokscale_completeness(m_json):
                 if w not in top_warnings:
                     top_warnings.append(w)
+            if not entries:
+                empty_from_date = d
+        need_hourly = False
         if earliest_date is not None:
+            for spec in bucket_specs:
+                if not spec["needs_spend"]:
+                    continue
+                ws = spec["window_start_local"]
+                if ws is None or (ws.hour == 0 and ws.minute == 0 and ws.second == 0):
+                    continue
+                d_entries = models_by_date.get(spec["start_date"] or "", [])
+                if any(
+                    classify_antigravity_model(str(e.get("model", ""))) == spec["group_key"]
+                    for e in d_entries
+                ):
+                    need_hourly = True
+                    break
+        if need_hourly and earliest_date is not None:
             h_json, notices = run_json_cmd(
                 [
                     "tokscale",
@@ -889,10 +1045,100 @@ def calibrate_antigravity(
 
     for spec in bucket_specs:
         rem = spec["remaining_fraction"]
-        used = max(0.0, 1.0 - rem)
+        is_disabled = spec["disabled"]
+        used = 0.0 if is_disabled else max(0.0, 1.0 - rem)
         gk = spec["group_key"]
-        lockout_state = determine_lockout_state(rem, "antigravity")
-        group_windows.setdefault(gk, {})[spec["window"]] = used
+        lockout_state = determine_lockout_state(rem, "antigravity", disabled=is_disabled)
+        if not is_disabled:
+            group_windows.setdefault(gk, {})[spec["window"]] = used
+
+        if is_disabled:
+            runway = compute_runway_metrics(
+                now=now,
+                window_start=None,
+                reset_local=spec["reset_local_dt"],
+                remaining_fraction=rem,
+                lockout_state=lockout_state,
+                spend_base=None,
+                implied_base=None,
+                implied_upper=None,
+                window_msgs=0,
+            )
+            disabled_detail = (
+                spec["disabled_reason"]
+                or "bucket is disabled by provider (typically because the sibling weekly limit is exhausted); "
+                "remaining_fraction does not indicate available 5h quota."
+            )
+            calibrated_buckets.append(
+                {
+                    "group_name": spec["group_name"],
+                    "group_key": gk,
+                    "bucket_id": spec["bucket_id"],
+                    "window": spec["window"],
+                    "window_start_local": "disabled",
+                    "reset_time_local": spec["reset_time_local"],
+                    "remaining_fraction": rem,
+                    "used_pct": 0.0,
+                    "disabled": True,
+                    "lockout_state": lockout_state,
+                    "spend_base_usd": None,
+                    "spend_min_usd": None,
+                    "spend_upper_usd": None,
+                    "message_count_since_date": 0,
+                    "window_message_count": 0,
+                    "alignment_method": "disabled_bucket",
+                    "implied_pool_base_usd": None,
+                    "implied_pool_min_usd": None,
+                    "implied_pool_upper_usd": None,
+                    "confidence": "DISABLED",
+                    **runway,
+                    "warnings": [f"DISABLED_BUCKET: {disabled_detail}"],
+                }
+            )
+            continue
+
+        if spec["window_duration"] is not None and round(used, 6) <= 0.0:
+            runway = compute_runway_metrics(
+                now=now,
+                window_start=spec["window_start_local"],
+                reset_local=spec["reset_local_dt"],
+                remaining_fraction=rem,
+                lockout_state=lockout_state,
+                spend_base=0.0,
+                implied_base=None,
+                implied_upper=None,
+                window_msgs=0,
+            )
+            calibrated_buckets.append(
+                {
+                    "group_name": spec["group_name"],
+                    "group_key": gk,
+                    "bucket_id": spec["bucket_id"],
+                    "window": spec["window"],
+                    "window_start_local": (
+                        spec["window_start_local"].isoformat(timespec="seconds")
+                        if spec["window_start_local"] is not None
+                        else "unopened"
+                    ),
+                    "reset_time_local": spec["reset_time_local"],
+                    "remaining_fraction": rem,
+                    "used_pct": 0.0,
+                    "lockout_state": lockout_state,
+                    "spend_base_usd": 0.0,
+                    "spend_min_usd": 0.0,
+                    "spend_upper_usd": 0.0,
+                    "message_count_since_date": 0,
+                    "window_message_count": 0,
+                    "alignment_method": "untouched_bucket",
+                    "implied_pool_base_usd": None,
+                    "implied_pool_min_usd": None,
+                    "implied_pool_upper_usd": None,
+                    "confidence": "UNTOUCHED",
+                    **runway,
+                    "warnings": ["Bucket is at 100% remaining; no spend to invert."],
+                }
+            )
+            continue
 
         if spec["window_start_local"] is None or spec["start_date"] is None:
             runway = compute_runway_metrics(
@@ -936,27 +1182,16 @@ def calibrate_antigravity(
             )
             continue
 
-        if round(used, 6) <= 0.0:
-            spend_info = {
-                "spend_base_usd": 0.0,
-                "spend_min_usd": 0.0,
-                "spend_upper_usd": 0.0,
-                "cache_write_extra_usd": 0.0,
-                "message_count": 0,
-                "window_message_count": 0,
-                "alignment_method": "untouched_bucket",
-                "warnings": [],
-            }
-        else:
-            spend_info = compute_group_window_spend(
-                group_key=gk,
-                window_start=spec["window_start_local"],
-                models_since_entries=models_by_date.get(spec["start_date"], []),
-                hourly_entries=hourly_entries,
-                tz=tz,
-                model_classifier=classify_antigravity_model,
-                fresh_window_start=(gk in fresh_start_groups or spec["window"] == "weekly"),
-            )
+        spend_info = compute_group_window_spend(
+            group_key=gk,
+            window_start=spec["window_start_local"],
+            models_since_entries=models_by_date.get(spec["start_date"], []),
+            hourly_entries=hourly_entries,
+            tz=tz,
+            model_classifier=classify_antigravity_model,
+            fresh_window_start=(gk in fresh_start_groups or spec["window"] == "weekly"),
+        )
+        no_local_spend = spend_info["spend_base_usd"] <= 0.0
         mixed_amb = any("MIXED_HOUR_AMBIGUITY" in w for w in spend_info["warnings"])
         signed_delta = delta_map.get(spec["bucket_id"], 0.0)
         sibling_weekly_used = by_group_used.get(gk, {}).get("weekly", 1.0)
@@ -974,14 +1209,20 @@ def calibrate_antigravity(
             mixed_ambiguity=mixed_amb,
             lockout_state=lockout_state,
             is_fresh_lockout_cap=is_fresh_lockout_cap,
+            no_local_spend=no_local_spend,
         )
 
         # For LOCKOUT_CAP (exact fresh 5h hard cap), the spend itself is the cap even if
         # soft-locked at 99.3% used (avoids tiny 0.7% extrapolation drift).
-        divisor = 0.0 if confidence == "UNTOUCHED" else (1.0 if confidence == "LOCKOUT_CAP" else used)
-        implied_base = (spend_info["spend_base_usd"] / divisor) if divisor > 0 else None
-        implied_min = (spend_info["spend_min_usd"] / divisor) if divisor > 0 else None
-        implied_upper = (spend_info["spend_upper_usd"] / divisor) if divisor > 0 else None
+        if no_local_spend or confidence == "UNTOUCHED":
+            implied_base = None
+            implied_min = None
+            implied_upper = None
+        else:
+            divisor = 1.0 if confidence == "LOCKOUT_CAP" else used
+            implied_base = (spend_info["spend_base_usd"] / divisor) if divisor > 0 else None
+            implied_min = (spend_info["spend_min_usd"] / divisor) if divisor > 0 else None
+            implied_upper = (spend_info["spend_upper_usd"] / divisor) if divisor > 0 else None
 
         runway = compute_runway_metrics(
             now=now,
@@ -994,32 +1235,41 @@ def calibrate_antigravity(
             implied_upper=implied_upper,
             window_msgs=spend_info["window_message_count"],
         )
+        if no_local_spend:
+            runway["remaining_usd_base"] = None
+            runway["remaining_usd_upper"] = None
+            runway["avg_cost_per_msg_usd"] = None
+            runway["estimated_remaining_msgs"] = None
+            runway["burn_rate_usd_per_hour"] = None
+            if lockout_state not in ("LOCKED", "SOFT_LOCKOUT"):
+                runway["eta_to_exhaustion"] = None
 
-        calibrated_buckets.append(
-            {
-                "group_name": spec["group_name"],
-                "group_key": gk,
-                "bucket_id": spec["bucket_id"],
-                "window": spec["window"],
-                "window_start_local": spec["window_start_local"].isoformat(timespec="seconds"),
-                "reset_time_local": spec["reset_time_local"],
-                "remaining_fraction": rem,
-                "used_pct": round(used * 100.0, 4),
-                "lockout_state": lockout_state,
-                "spend_base_usd": round(spend_info["spend_base_usd"], 4),
-                "spend_min_usd": round(spend_info["spend_min_usd"], 4),
-                "spend_upper_usd": round(spend_info["spend_upper_usd"], 4),
-                "message_count_since_date": spend_info["message_count"],
-                "window_message_count": spend_info["window_message_count"],
-                "alignment_method": spend_info["alignment_method"],
-                "implied_pool_base_usd": round(implied_base, 2) if implied_base is not None else None,
-                "implied_pool_min_usd": round(implied_min, 2) if implied_min is not None else None,
-                "implied_pool_upper_usd": round(implied_upper, 2) if implied_upper is not None else None,
-                "confidence": confidence,
-                **runway,
-                "warnings": spend_info["warnings"] + conf_reasons,
-            }
-        )
+        bucket_entry: dict[str, Any] = {
+            "group_name": spec["group_name"],
+            "group_key": gk,
+            "bucket_id": spec["bucket_id"],
+            "window": spec["window"],
+            "window_start_local": spec["window_start_local"].isoformat(timespec="seconds"),
+            "reset_time_local": spec["reset_time_local"],
+            "remaining_fraction": rem,
+            "used_pct": round(used * 100.0, 4),
+            "lockout_state": lockout_state,
+            "spend_base_usd": round(spend_info["spend_base_usd"], 4),
+            "spend_min_usd": round(spend_info["spend_min_usd"], 4),
+            "spend_upper_usd": round(spend_info["spend_upper_usd"], 4),
+            "message_count_since_date": spend_info["message_count"],
+            "window_message_count": spend_info["window_message_count"],
+            "alignment_method": spend_info["alignment_method"],
+            "implied_pool_base_usd": round(implied_base, 2) if implied_base is not None else None,
+            "implied_pool_min_usd": round(implied_min, 2) if implied_min is not None else None,
+            "implied_pool_upper_usd": round(implied_upper, 2) if implied_upper is not None else None,
+            "confidence": confidence,
+            **runway,
+            "warnings": spend_info["warnings"] + conf_reasons,
+        }
+        if no_local_spend:
+            bucket_entry["no_local_spend"] = True
+        calibrated_buckets.append(bucket_entry)
 
     # Guard against physically impossible 5h > weekly implied pool caused by a mid-hour 5h reset
     # or mixed-hour ambiguity sweeping pre-reset spend from boundary hours in `tokscale hourly`.
@@ -1063,12 +1313,19 @@ def calibrate_antigravity(
 
     multipliers: dict[str, float | None] = {}
     clamped_multipliers: dict[str, bool] = {}
-    for gk, wmap in group_windows.items():
+    for gk in dict.fromkeys(b["group_key"] for b in calibrated_buckets):
+        wmap = group_windows.get(gk, {})
         u5 = wmap.get("5h", 0.0)
         uw = wmap.get("weekly", 0.0)
         b5 = next((b for b in calibrated_buckets if b["group_key"] == gk and b["window"] == "5h"), None)
         bw = next((b for b in calibrated_buckets if b["group_key"] == gk and b["window"] == "weekly"), None)
-        if u5 > 0 and uw > 0:
+        if (
+            (b5 and b5.get("lockout_state") == "DISABLED")
+            or (bw and bw.get("lockout_state") == "DISABLED")
+        ):
+            multipliers[gk] = None
+            clamped_multipliers[gk] = False
+        elif u5 > 0 and uw > 0:
             is_clamped = bool(b5 and b5["lockout_state"] in ("LOCKED", "SOFT_LOCKOUT"))
             if gk in fresh_start_groups:
                 multipliers[gk] = round(u5 / uw, 4)
@@ -1138,7 +1395,8 @@ def calibrate_antigravity(
     high_pressure_buckets = [
         b
         for b in calibrated_buckets
-        if b["used_pct"] >= AUTO_SESSIONS_USED_THRESHOLD or b["lockout_state"] != "OPEN"
+        if b["lockout_state"] != "DISABLED"
+        and (b["used_pct"] >= AUTO_SESSIONS_USED_THRESHOLD or b["lockout_state"] != "OPEN")
     ]
     high_pressure_groups = {b["group_key"] for b in high_pressure_buckets}
     effective_top_n = (
@@ -1155,7 +1413,7 @@ def calibrate_antigravity(
         target_dates = [
             b["window_start_local"][:10]
             for b in anchor_buckets
-            if b["window_start_local"] != "unknown"
+            if b["window_start_local"] not in ("unknown", "disabled", "unopened")
         ]
         sess_since = min(target_dates) if target_dates else now.strftime("%Y-%m-%d")
         if fixture is not None:
@@ -1195,6 +1453,7 @@ def calibrate_antigravity(
         "provider": "antigravity",
         "observed_at_local": now.isoformat(timespec="seconds"),
         "samples_taken": len(raw_samples),
+        "account_fp": account_fp,
         "provider_rule_description": cmd_data.get("description", ""),
         "weekly_to_5h_multipliers": multipliers,
         "weekly_to_5h_multipliers_clamped": clamped_multipliers,
@@ -1256,7 +1515,7 @@ def analyze_antigravity_turn_forensics(
 
     tz = local_tz()
     win_start_dt: dt.datetime | None = None
-    if target_bucket and target_bucket.get("window_start_local") not in (None, "unknown"):
+    if target_bucket and target_bucket.get("window_start_local") not in (None, "unknown", "disabled", "unopened"):
         try:
             win_start_dt = parse_iso_datetime(str(target_bucket["window_start_local"]), tz) - dt.timedelta(minutes=5)
         except ValueError:
@@ -1533,10 +1792,10 @@ def build_business_summary(
     )
 
     if result.get("provider") == "antigravity" and (g_w or g_5 or p_w or p_5):
-        p5_locked = bool(p_5 and p_5.get("lockout_state") in ("LOCKED", "SOFT_LOCKOUT"))
-        pw_locked = bool(p_w and p_w.get("lockout_state") in ("LOCKED", "SOFT_LOCKOUT"))
-        g5_locked = bool(g_5 and g_5.get("lockout_state") in ("LOCKED", "SOFT_LOCKOUT"))
-        gw_locked = bool(g_w and g_w.get("lockout_state") in ("LOCKED", "SOFT_LOCKOUT"))
+        p5_locked = bool(p_5 and p_5.get("lockout_state") in ("LOCKED", "SOFT_LOCKOUT", "DISABLED"))
+        pw_locked = bool(p_w and p_w.get("lockout_state") in ("LOCKED", "SOFT_LOCKOUT", "DISABLED"))
+        g5_locked = bool(g_5 and g_5.get("lockout_state") in ("LOCKED", "SOFT_LOCKOUT", "DISABLED"))
+        gw_locked = bool(g_w and g_w.get("lockout_state") in ("LOCKED", "SOFT_LOCKOUT", "DISABLED"))
         opus_locked = p5_locked or pw_locked
         gemini_locked = g5_locked or gw_locked
 
@@ -1544,20 +1803,48 @@ def build_business_summary(
         opus_lock_b = p_w if pw_locked else (p_5 if p5_locked else None)
         gemini_lock_b = g_w if gw_locked else (g_5 if g5_locked else None)
 
-        p_lock_ttr = opus_lock_b.get("time_to_reset") if opus_lock_b else "—"
+        p_lock_ttr = (opus_lock_b.get("time_to_reset") or "—") if opus_lock_b else "—"
         p_lock_raw = str(opus_lock_b.get("reset_time_local") or "") if opus_lock_b else ""
         p_lock_at = p_lock_raw[11:19] if len(p_lock_raw) >= 19 else "—"
-        g_lock_ttr = gemini_lock_b.get("time_to_reset") if gemini_lock_b else "—"
+        g_lock_ttr = (gemini_lock_b.get("time_to_reset") or "—") if gemini_lock_b else "—"
 
         gw_rem_usd = g_w.get("remaining_usd_base") if g_w else None
-        gw_rem_pct = round(g_w["remaining_fraction"] * 100.0, 1) if g_w else None
-        g5_rem_pct = round(g_5["remaining_fraction"] * 100.0, 1) if g_5 else None
+        gw_rem_pct = (
+            round(g_w["remaining_fraction"] * 100.0, 1)
+            if (g_w and g_w.get("lockout_state") != "DISABLED")
+            else None
+        )
+        g5_rem_pct = (
+            round(g_5["remaining_fraction"] * 100.0, 1)
+            if (g_5 and g_5.get("lockout_state") != "DISABLED")
+            else None
+        )
         pw_rem_usd = p_w.get("remaining_usd_base") if p_w else None
-        pw_rem_pct = round(p_w["remaining_fraction"] * 100.0, 1) if p_w else None
-        p5_rem_pct = round(p_5["remaining_fraction"] * 100.0, 1) if p_5 else None
+        pw_rem_pct = (
+            round(p_w["remaining_fraction"] * 100.0, 1)
+            if (p_w and p_w.get("lockout_state") != "DISABLED")
+            else None
+        )
+        p5_rem_pct = (
+            round(p_5["remaining_fraction"] * 100.0, 1)
+            if (p_5 and p_5.get("lockout_state") != "DISABLED")
+            else None
+        )
         p5_rem_usd = p_5.get("remaining_usd_base") if p_5 else None
         pw_ttr_sec = p_w.get("time_to_reset_seconds") if p_w else None
-        pw_ttr = p_w.get("time_to_reset") if p_w else "—"
+        pw_ttr_raw = p_w.get("time_to_reset") if p_w else None
+        pw_ttr = pw_ttr_raw or "—"
+        gw_ttr_raw = g_w.get("time_to_reset") if g_w else None
+        gw_reset_clause = (
+            f"重置 {gw_ttr_raw}"
+            if gw_ttr_raw
+            else ("未开窗" if (g_w and g_w.get("reset_time_local") == "unopened") else "重置 —")
+        )
+        pw_reset_clause = (
+            f"重置 {pw_ttr_raw}"
+            if pw_ttr_raw
+            else ("未开窗" if (p_w and p_w.get("reset_time_local") == "unopened") else "重置 —")
+        )
 
         gw_cap = g_w.get("implied_pool_base_usd") if g_w else None
         pw_cap = p_w.get("implied_pool_base_usd") if p_w else None
@@ -1598,7 +1885,7 @@ def build_business_summary(
             primary_open = {
                 "headline": f"Gemini 5h 余 {_fmt_pct_plain(g5_rem_pct)}",
                 "detail": (
-                    f"周池尚余 {_fmt_usd_plain(gw_rem_usd)}（{_fmt_pct_plain(gw_rem_pct)} · 重置 {g_w.get('time_to_reset') or '—'}）"
+                    f"周池尚余 {_fmt_usd_plain(gw_rem_usd)}（{_fmt_pct_plain(gw_rem_pct)} · {gw_reset_clause}）"
                     if g_w else "同订阅独立主池"
                 ),
             }
@@ -1623,7 +1910,7 @@ def build_business_summary(
             "detail": (
                 f"解锁时间 {p_lock_at} · 周池尚余 {_fmt_usd_plain(pw_rem_usd)}（{_fmt_pct_plain(pw_rem_pct)}）"
                 if opus_locked
-                else f"周池尚余 {_fmt_usd_plain(pw_rem_usd)}（{_fmt_pct_plain(pw_rem_pct)} · 重置 {pw_ttr}）"
+                else f"周池尚余 {_fmt_usd_plain(pw_rem_usd)}（{_fmt_pct_plain(pw_rem_pct)} · {pw_reset_clause}）"
             ),
             "is_locked": opus_locked,
         }
@@ -1641,10 +1928,21 @@ def build_business_summary(
         elif pw_rem_pct is not None:
             waste_status = "ON_TRACK"
             waste_head = f"独立池 · 周余 {_fmt_usd_plain(pw_rem_usd)}"
-            waste_detail = (
-                f"不用 Opus 确实浪费专属周池（~{_fmt_usd_plain(pw_cap)}/周），"
-                f"但当前已用 {100.0 - pw_rem_pct:.1f}% 且距周重置还有 {pw_ttr}，按需花在核心主任务即可。"
-            )
+            if pw_ttr_raw:
+                waste_detail = (
+                    f"不用 Opus 确实浪费专属周池（~{_fmt_usd_plain(pw_cap)}/周），"
+                    f"但当前已用 {100.0 - pw_rem_pct:.1f}% 且距周重置还有 {pw_ttr_raw}，按需花在核心主任务即可。"
+                )
+            else:
+                pw_window_note = (
+                    "周窗尚未开窗"
+                    if (p_w and p_w.get("reset_time_local") == "unopened")
+                    else "周重置时间待确认"
+                )
+                waste_detail = (
+                    f"不用 Opus 确实浪费专属周池（~{_fmt_usd_plain(pw_cap)}/周），"
+                    f"当前已用 {100.0 - pw_rem_pct:.1f}%（{pw_window_note}），按需花在核心主任务即可。"
+                )
         else:
             waste_status = "ON_TRACK"
             waste_head = "Gemini / Opus 独立计费"
@@ -1948,14 +2246,16 @@ def calibrate_codex(
                 spend += cost * (1.0 - boundary_frac)
                 msgs += int(round(mc * (1.0 - boundary_frac)))
 
+        no_local_spend = round(used_frac, 6) > 0.0 and spend <= 0.0
         conf, reasons = grade_confidence(
             used_fraction=used_frac,
             signed_delta=0.0,
             mixed_ambiguity=False,
             multi_account=multi_account,
             lockout_state=lockout_state,
+            no_local_spend=no_local_spend,
         )
-        implied = (spend / used_frac) if used_frac > 0 else None
+        implied = (spend / used_frac) if (used_frac > 0 and not no_local_spend) else None
         runway = compute_runway_metrics(
             now=now,
             window_start=pm["win_start"],
@@ -1967,31 +2267,40 @@ def calibrate_codex(
             implied_upper=implied,
             window_msgs=msgs,
         )
-        buckets.append(
-            {
-                "group_name": f"Codex ({selected.get('plan', 'Unknown')})",
-                "group_key": "codex",
-                "bucket_id": f"codex-{pm['label'].lower()}",
-                "window": pm["label"].lower(),
-                "window_start_local": pm["win_start"].isoformat(timespec="seconds"),
-                "reset_time_local": pm["reset_local"].isoformat(timespec="seconds"),
-                "remaining_fraction": rem_frac,
-                "used_pct": round(pm["used_pct"], 4),
-                "lockout_state": lockout_state,
-                "spend_base_usd": round(spend, 4),
-                "spend_min_usd": round(spend, 4),
-                "spend_upper_usd": round(spend, 4),
-                "message_count_since_date": msgs,
-                "window_message_count": msgs,
-                "alignment_method": "codex_hourly_window",
-                "implied_pool_base_usd": round(implied, 2) if implied is not None else None,
-                "implied_pool_min_usd": round(implied, 2) if implied is not None else None,
-                "implied_pool_upper_usd": round(implied, 2) if implied is not None else None,
-                "confidence": conf,
-                **runway,
-                "warnings": reasons,
-            }
-        )
+        if no_local_spend:
+            runway["remaining_usd_base"] = None
+            runway["remaining_usd_upper"] = None
+            runway["avg_cost_per_msg_usd"] = None
+            runway["estimated_remaining_msgs"] = None
+            runway["burn_rate_usd_per_hour"] = None
+            if lockout_state not in ("LOCKED", "SOFT_LOCKOUT"):
+                runway["eta_to_exhaustion"] = None
+        codex_bucket: dict[str, Any] = {
+            "group_name": f"Codex ({selected.get('plan', 'Unknown')})",
+            "group_key": "codex",
+            "bucket_id": f"codex-{pm['label'].lower()}",
+            "window": pm["label"].lower(),
+            "window_start_local": pm["win_start"].isoformat(timespec="seconds"),
+            "reset_time_local": pm["reset_local"].isoformat(timespec="seconds"),
+            "remaining_fraction": rem_frac,
+            "used_pct": round(pm["used_pct"], 4),
+            "lockout_state": lockout_state,
+            "spend_base_usd": round(spend, 4),
+            "spend_min_usd": round(spend, 4),
+            "spend_upper_usd": round(spend, 4),
+            "message_count_since_date": msgs,
+            "window_message_count": msgs,
+            "alignment_method": "codex_hourly_window",
+            "implied_pool_base_usd": round(implied, 2) if implied is not None else None,
+            "implied_pool_min_usd": round(implied, 2) if implied is not None else None,
+            "implied_pool_upper_usd": round(implied, 2) if implied is not None else None,
+            "confidence": conf,
+            **runway,
+            "warnings": reasons,
+        }
+        if no_local_spend:
+            codex_bucket["no_local_spend"] = True
+        buckets.append(codex_bucket)
 
     session_attribution: list[dict[str, Any]] = []
     high_pressure_buckets = [
@@ -2104,14 +2413,16 @@ def calibrate_custom(
 
     rem_frac = round(1.0 - used_frac, 6)
     lockout_state = determine_lockout_state(rem_frac, "custom")
+    no_local_spend = round(used_frac, 6) > 0.0 and spend_base <= 0.0
     conf, reasons = grade_confidence(
         used_fraction=used_frac,
         signed_delta=0.0,
         mixed_ambiguity=False,
         lockout_state=lockout_state,
+        no_local_spend=no_local_spend,
     )
-    implied_base = (spend_base / used_frac) if used_frac > 0 else None
-    implied_upper = (spend_upper / used_frac) if used_frac > 0 else None
+    implied_base = (spend_base / used_frac) if (used_frac > 0 and not no_local_spend) else None
+    implied_upper = (spend_upper / used_frac) if (used_frac > 0 and not no_local_spend) else None
     runway = compute_runway_metrics(
         now=now,
         window_start=None,
@@ -2123,44 +2434,55 @@ def calibrate_custom(
         implied_upper=implied_upper,
         window_msgs=msgs,
     )
+    if no_local_spend:
+        runway["remaining_usd_base"] = None
+        runway["remaining_usd_upper"] = None
+        runway["avg_cost_per_msg_usd"] = None
+        runway["estimated_remaining_msgs"] = None
+        runway["burn_rate_usd_per_hour"] = None
+        if lockout_state not in ("LOCKED", "SOFT_LOCKOUT"):
+            runway["eta_to_exhaustion"] = None
+
+    custom_bucket: dict[str, Any] = {
+        "group_name": args.label,
+        "group_key": "custom",
+        "bucket_id": "custom",
+        "window": args.window_label,
+        "window_start_local": args.since or "manual",
+        "reset_time_local": "manual",
+        "remaining_fraction": rem_frac,
+        "used_pct": round(used_frac * 100.0, 4),
+        "lockout_state": lockout_state,
+        "spend_base_usd": round(spend_base, 4),
+        "spend_min_usd": round(spend_base, 4),
+        "spend_upper_usd": round(spend_upper, 4),
+        "message_count_since_date": msgs,
+        "window_message_count": msgs,
+        "alignment_method": method,
+        "implied_pool_base_usd": round(implied_base, 2) if implied_base is not None else None,
+        "implied_pool_min_usd": round(implied_base, 2) if implied_base is not None else None,
+        "implied_pool_upper_usd": round(implied_upper, 2) if implied_upper is not None else None,
+        "confidence": conf,
+        **runway,
+        "warnings": reasons,
+    }
+    if no_local_spend:
+        custom_bucket["no_local_spend"] = True
 
     return {
         "provider": "custom",
         "observed_at_local": now.isoformat(timespec="seconds"),
-        "buckets": [
-            {
-                "group_name": args.label,
-                "group_key": "custom",
-                "bucket_id": "custom",
-                "window": args.window_label,
-                "window_start_local": args.since or "manual",
-                "reset_time_local": "manual",
-                "remaining_fraction": rem_frac,
-                "used_pct": round(used_frac * 100.0, 4),
-                "lockout_state": lockout_state,
-                "spend_base_usd": round(spend_base, 4),
-                "spend_min_usd": round(spend_base, 4),
-                "spend_upper_usd": round(spend_upper, 4),
-                "message_count_since_date": msgs,
-                "window_message_count": msgs,
-                "alignment_method": method,
-                "implied_pool_base_usd": round(implied_base, 2) if implied_base is not None else None,
-                "implied_pool_min_usd": round(implied_base, 2) if implied_base is not None else None,
-                "implied_pool_upper_usd": round(implied_upper, 2) if implied_upper is not None else None,
-                "confidence": conf,
-                **runway,
-                "warnings": reasons,
-            }
-        ],
+        "buckets": [custom_bucket],
         "top_sessions": [],
         "warnings": top_warnings,
     }
 
 
 def render_markdown(result: dict[str, Any]) -> str:
+    acct_tag = f" · Account fp: `{result['account_fp']}`" if result.get("account_fp") else ""
     lines = [
         f"### AI Quota Calibration ({result['provider']})",
-        f"- Observed at: `{result['observed_at_local']}`",
+        f"- Observed at: `{result['observed_at_local']}`{acct_tag}",
     ]
     if result.get("weekly_to_5h_multipliers"):
         clamped_map = result.get("weekly_to_5h_multipliers_clamped") or {}
@@ -2198,37 +2520,47 @@ def render_markdown(result: dict[str, Any]) -> str:
         p_upper = b.get("implied_pool_upper_usd")
         p_low = p_min if p_min is not None else p_base
 
+        state = b.get("lockout_state", "OPEN")
         if p_low is None:
-            if b.get("boundary_hour_overcount"):
+            if state == "DISABLED" or b["confidence"] == "DISABLED":
+                pool_str = "N/A (disabled)"
+            elif b.get("boundary_hour_overcount"):
                 pool_str = "N/A (mid-hour reset)"
+            elif b.get("no_local_spend"):
+                pool_str = "N/A (no local spend)"
             elif b["confidence"] == "UNKNOWN_WINDOW":
                 pool_str = "N/A (unknown window)"
-            else:
+            elif b["confidence"] == "UNTOUCHED":
                 pool_str = "N/A (untouched)"
+            else:
+                pool_str = "N/A (uncalibrated)"
         elif p_upper is not None and abs(p_upper - p_low) > 0.5:
             pool_str = f"**${p_low:.0f} ~ ${p_upper:.0f}**"
         else:
             pool_str = f"**${p_low:.0f}**"
 
         ttr = b.get("time_to_reset") or "—"
-        state = b.get("lockout_state", "OPEN")
-        used_str = f"{b['used_pct']:.2f}%"
-        if state == "LOCKED":
-            used_str += " (`LOCKED`)"
-        elif state == "SOFT_LOCKOUT":
-            used_str += " (`SOFT_LOCKOUT`)"
-
-        if state in ("LOCKED", "SOFT_LOCKOUT"):
-            runway_str = f"$0 (resets in {ttr})"
-        elif b.get("remaining_usd_base") is not None:
-            parts = [f"~${b['remaining_usd_base']:.0f}"]
-            if b.get("estimated_remaining_msgs") is not None:
-                parts.append(f"~{b['estimated_remaining_msgs']} msgs")
-            if b.get("eta_to_exhaustion"):
-                parts.append(f"ETA {b['eta_to_exhaustion']}")
-            runway_str = " / ".join(parts)
+        if state == "DISABLED":
+            used_str = "N/A (`DISABLED`)"
+            runway_str = "— (disabled by weekly limit)"
         else:
-            runway_str = "—"
+            used_str = f"{b['used_pct']:.2f}%"
+            if state == "LOCKED":
+                used_str += " (`LOCKED`)"
+            elif state == "SOFT_LOCKOUT":
+                used_str += " (`SOFT_LOCKOUT`)"
+
+            if state in ("LOCKED", "SOFT_LOCKOUT"):
+                runway_str = f"$0 (resets in {ttr})"
+            elif b.get("remaining_usd_base") is not None:
+                parts = [f"~${b['remaining_usd_base']:.0f}"]
+                if b.get("estimated_remaining_msgs") is not None:
+                    parts.append(f"~{b['estimated_remaining_msgs']} msgs")
+                if b.get("eta_to_exhaustion"):
+                    parts.append(f"ETA {b['eta_to_exhaustion']}")
+                runway_str = " / ".join(parts)
+            else:
+                runway_str = "—"
 
         lines.append(
             f"| {b['group_name']} (`{b['bucket_id']}`) | {b['window']} | {ttr} | "
@@ -2254,7 +2586,7 @@ def render_markdown(result: dict[str, Any]) -> str:
             alts = ", ".join(alt_strs)
             lines.append(
                 f"- **{rec['locked_group']}** (`{rec['locked_bucket']}`) is `{rec['lockout_state']}` "
-                f"(resets in `{rec['resets_in']}` at `{rec['reset_time_local']}`). "
+                f"(resets in `{rec.get('resets_in') or '—'}` at `{rec.get('reset_time_local') or '—'}`). "
                 f"Available now in the same subscription: {alts}."
             )
 
@@ -2434,6 +2766,9 @@ def main(argv: list[str] | None = None) -> int:
     if args.plan_usd is not None and (not math.isfinite(args.plan_usd) or args.plan_usd <= 0):
         print(f"Error: --plan-usd must be a finite positive number (got {args.plan_usd}).", file=sys.stderr)
         return 2
+    if args.top_sessions is not None and args.top_sessions < 0:
+        print(f"Error: --top-sessions must be >= 0 (got {args.top_sessions}).", file=sys.stderr)
+        return 2
 
     fixture = None
     if args.input_fixture is not None:
@@ -2455,8 +2790,8 @@ def main(argv: list[str] | None = None) -> int:
                 timeout=args.timeout,
                 top_sessions=args.top_sessions,
             )
-            # Attach bounded local turn-level forensics (disabled in fixture mode unless --brain-dir passed)
-            if fixture is None or args.brain_dir is not None:
+            # Attach bounded local turn-level forensics (skipped when --top-sessions 0; disabled in fixture mode unless --brain-dir passed)
+            if args.top_sessions != 0 and (fixture is None or args.brain_dir is not None):
                 forensics = analyze_antigravity_turn_forensics(result, brain_dir=args.brain_dir)
                 if forensics is not None:
                     result["window_forensics"] = forensics

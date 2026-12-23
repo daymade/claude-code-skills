@@ -1157,6 +1157,440 @@ class CalibrateQuotaTests(unittest.TestCase):
         self.assertIn("尚无有效美元上限 (待校准)", nan_html)
         self.assertIn("已锁死 (未校准美元上限)", nan_html)
 
+    def test_disabled_5h_bucket_and_omitted_reset_untouched_agy_16x(self) -> None:
+        import render_report_html as rrh  # noqa: E402
+
+        tz = cq.local_tz()
+        now = cq.dt.datetime(2026, 12, 23, 18, 0, 0, tzinfo=tz)
+        p_w_start = cq.dt.datetime(2026, 12, 19, 16, 8, 34, tzinfo=tz)
+        p_w_reset = (p_w_start + cq.dt.timedelta(days=7)).astimezone(cq.dt.timezone.utc).isoformat()
+
+        usage = {
+            "status": "SUCCESS",
+            "command": {
+                "name": "usage",
+                "data": {
+                    "description": "Quota is consumed proportionally to the cost of the tokens.",
+                    "groups": [
+                        {
+                            "name": "Gemini Models",
+                            "buckets": [
+                                {"id": "gemini-weekly", "name": "Weekly Limit Remaining", "window": "weekly", "remaining_fraction": 1.0},
+                                {"id": "gemini-5h", "name": "Five Hour Limit Remaining", "window": "5h", "remaining_fraction": 1.0, "reset_time": "1970-01-01T00:00:00Z"},
+                            ],
+                        },
+                        {
+                            "name": "Claude and GPT models",
+                            "buckets": [
+                                {"id": "3p-weekly", "name": "Weekly Limit Remaining", "window": "weekly", "remaining_fraction": 0.0, "reset_time": p_w_reset},
+                                {
+                                    "id": "3p-5h",
+                                    "name": "Five Hour Limit Remaining",
+                                    "description": "You have hit your weekly limit, the 5-hour limit does not currently apply.",
+                                    "window": "5h",
+                                    "disabled": True,
+                                    "remaining_fraction": 1.0,
+                                },
+                            ],
+                        },
+                    ],
+                },
+            },
+        }
+        fixture = {
+            "now": now.isoformat(),
+            "usage_samples": [usage, usage],
+            "models_by_date": {
+                "2026-12-19": [
+                    {"model": "claude-opus-5-5", "provider": "anthropic", "input": 1_000_000, "cacheWrite": 0, "messageCount": 200, "cost": 50.0},
+                ],
+            },
+            "hourly": {"entries": []},
+        }
+        res = cq.calibrate_antigravity(samples_count=2, settle_seconds=0, fixture=fixture, top_sessions=0)
+        by_id = {b["bucket_id"]: b for b in res["buckets"]}
+
+        # Omitted reset_time and epoch sentinel on untouched 100% buckets -> UNTOUCHED, NOT UNKNOWN_WINDOW.
+        self.assertEqual(by_id["gemini-weekly"]["confidence"], "UNTOUCHED")
+        self.assertEqual(by_id["gemini-weekly"]["lockout_state"], "OPEN")
+        self.assertEqual(by_id["gemini-5h"]["confidence"], "UNTOUCHED")
+
+        # disabled: true 5h bucket -> DISABLED lockout_state & confidence, never corrupts multipliers.
+        b_p5 = by_id["3p-5h"]
+        self.assertEqual(b_p5["lockout_state"], "DISABLED")
+        self.assertEqual(b_p5["confidence"], "DISABLED")
+        self.assertTrue(b_p5["disabled"])
+        self.assertIsNone(b_p5["implied_pool_base_usd"])
+        self.assertIsNone(b_p5["remaining_usd_base"])
+        self.assertTrue(any("DISABLED_BUCKET" in w for w in b_p5["warnings"]))
+        self.assertIsNone(res["weekly_to_5h_multipliers"]["3p"])
+        self.assertFalse(res["weekly_to_5h_multipliers_clamped"]["3p"])
+
+        # Switch recommendations target binding 3p-weekly and recommend open Gemini, never 3p-5h.
+        self.assertEqual(len(res["switch_recommendations"]), 1)
+        self.assertEqual(res["switch_recommendations"][0]["locked_bucket"], "3p-weekly")
+        self.assertEqual(res["switch_recommendations"][0]["available_alternatives"][0]["group_key"], "gemini")
+
+        md = cq.render_markdown(res)
+        p5_row = next(line for line in md.splitlines() if "`3p-5h`" in line)
+        self.assertIn("N/A (`DISABLED`)", p5_row)
+        self.assertIn("N/A (disabled)", p5_row)
+        self.assertNotIn("N/A (untouched)", p5_row)
+
+        res["business_summary"] = cq.build_business_summary(res)
+        self.assertNotIn("Opus 5h 余 100.0%", res["business_summary"]["headline"])
+        html_out = rrh.render_html_report(res)
+        self.assertIn("已停用 (DISABLED", html_out)
+        m_data = re.search(r"const DATA = (\{.*?\});", html_out)
+        assert m_data is not None
+        payload = json.loads(m_data.group(1))
+        p5_payload = next(p for p in payload["pools"] if p["id"] == "3p-5h")
+        self.assertTrue(p5_payload["disabled"])
+        self.assertIsNone(p5_payload["capUsd"])
+
+        # Stability check handles toggling disabled flag cleanly as an info note, not a rebound warning.
+        usage_enabled = json.loads(json.dumps(usage))
+        usage_enabled["command"]["data"]["groups"][1]["buckets"][1]["disabled"] = False
+        usage_enabled["command"]["data"]["groups"][1]["buckets"][1]["remaining_fraction"] = 0.25
+        _, stab_warns, stab_notes, _ = cq.assess_antigravity_stability([usage_enabled, usage])
+        self.assertFalse(any("RESERVATION_REFUND" in w for w in stab_warns))
+        self.assertTrue(any("BUCKET_DISABLED_STATE_CHANGED" in n for n in stab_notes))
+
+    def test_zero_local_spend_with_nonzero_used_downgrades_and_withholds_dollars(self) -> None:
+        import render_report_html as rrh  # noqa: E402
+
+        tz = cq.local_tz()
+        now = cq.dt.datetime(2026, 12, 24, 2, 30, 0, tzinfo=tz)
+        g_start = cq.dt.datetime(2026, 12, 24, 2, 9, 15, tzinfo=tz)
+        u = make_antigravity_usage(
+            g_weekly=0.9808,
+            g_5h=0.93078,  # 6.922% used, previously falsely graded MEDIUM with $0.0 implied pool!
+            p_weekly=1.0,
+            p_5h=1.0,
+            g_weekly_reset=(g_start + cq.dt.timedelta(days=7)).astimezone(cq.dt.timezone.utc).isoformat(),
+            g_5h_reset=(g_start + cq.dt.timedelta(hours=5)).astimezone(cq.dt.timezone.utc).isoformat(),
+            p_weekly_reset="",
+            p_5h_reset="",
+        )
+        fixture = {
+            "now": now.isoformat(),
+            "usage_samples": [u],
+            "models_by_date": {"2026-12-24": []},
+            "hourly": {"entries": []},
+        }
+        res = cq.calibrate_antigravity(samples_count=1, settle_seconds=0, fixture=fixture, top_sessions=0)
+        by_id = {b["bucket_id"]: b for b in res["buckets"]}
+
+        g5 = by_id["gemini-5h"]
+        self.assertEqual(g5["confidence"], "LOW")
+        self.assertTrue(g5.get("no_local_spend"))
+        self.assertIsNone(g5["implied_pool_base_usd"])
+        self.assertIsNone(g5["implied_pool_min_usd"])
+        self.assertIsNone(g5["implied_pool_upper_usd"])
+        self.assertIsNone(g5["remaining_usd_base"])
+        self.assertIsNone(g5["remaining_usd_upper"])
+        self.assertTrue(any("NO_LOCAL_SPEND_RECORDED" in w for w in g5["warnings"]))
+        # Pricing-invariant multiplier from simultaneous fresh start still computes cleanly.
+        self.assertIsNotNone(res["weekly_to_5h_multipliers"]["gemini"])
+
+        md = cq.render_markdown(res)
+        g5_row = next(line for line in md.splitlines() if "`gemini-5h`" in line)
+        self.assertIn("N/A (no local spend)", g5_row)
+        self.assertNotIn("N/A (untouched)", g5_row)
+        self.assertNotIn("**$0**", g5_row)
+
+        res["business_summary"] = cq.build_business_summary(res)
+        html_out = rrh.render_html_report(res)
+        self.assertIn("本地无消费记录", html_out)
+        m_data = re.search(r"const DATA = (\{.*?\});", html_out)
+        assert m_data is not None
+        payload = json.loads(m_data.group(1))
+        g5_payload = next(p for p in payload["pools"] if p["id"] == "gemini-5h")
+        self.assertTrue(g5_payload["noLocalSpend"])
+        self.assertIsNone(g5_payload["capUsd"])
+        self.assertIsNone(g5_payload["remUsd"])
+
+        # Codex & custom providers also withhold $0.0 capacity when spend is 0 on non-zero usage.
+        codex_fix = {
+            "now": now.isoformat(),
+            "usage": [
+                {
+                    "provider": "Codex",
+                    "account": {"id": "acc-1", "is_active": True},
+                    "plan": "Pro",
+                    "email": "user-a@example.com",
+                    "metrics": [
+                        {
+                            "label": "5h",
+                            "used_percent": 15.0,
+                            "remaining_percent": 85.0,
+                            "resets_at": (now + cq.dt.timedelta(hours=4)).astimezone(cq.dt.timezone.utc).isoformat(),
+                        }
+                    ],
+                }
+            ],
+            "hourly": {"entries": []},
+        }
+        codex_res = cq.calibrate_codex(fixture=codex_fix, top_sessions=0)
+        cb = codex_res["buckets"][0]
+        self.assertEqual(cb["confidence"], "LOW")
+        self.assertTrue(cb.get("no_local_spend"))
+        self.assertIsNone(cb["implied_pool_base_usd"])
+        self.assertIsNone(cb["remaining_usd_base"])
+
+        custom_proc = subprocess.run(
+            [
+                sys.executable,
+                str(SCRIPTS_DIR / "calibrate_quota.py"),
+                "--provider",
+                "custom",
+                "--used-pct",
+                "12.0",
+                "--spend-usd",
+                "0",
+                "--json",
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(custom_proc.returncode, 0, msg=custom_proc.stderr)
+        custom_b = json.loads(custom_proc.stdout)["buckets"][0]
+        self.assertEqual(custom_b["confidence"], "LOW")
+        self.assertTrue(custom_b.get("no_local_spend"))
+        self.assertIsNone(custom_b["implied_pool_base_usd"])
+        self.assertIsNone(custom_b["remaining_usd_base"])
+
+    def test_top_sessions_zero_fast_path_and_account_fp_privacy(self) -> None:
+        import hashlib
+
+        tz = cq.local_tz()
+        now = cq.dt.datetime(2026, 12, 24, 2, 30, 0, tzinfo=tz)
+        g_start = cq.dt.datetime(2026, 12, 24, 2, 0, 0, tzinfo=tz)
+        p_w_start = cq.dt.datetime(2026, 12, 20, 10, 0, 0, tzinfo=tz)
+
+        usage = {
+            "status": "SUCCESS",
+            "command": {
+                "name": "usage",
+                "data": {
+                    "description": "Quota",
+                    "groups": [
+                        {
+                            "name": "Gemini Models",
+                            "buckets": [
+                                {"id": "gemini-weekly", "window": "weekly", "remaining_fraction": 0.95, "reset_time": (g_start + cq.dt.timedelta(days=7)).astimezone(cq.dt.timezone.utc).isoformat()},
+                                {"id": "gemini-5h", "window": "5h", "remaining_fraction": 0.90, "reset_time": (g_start + cq.dt.timedelta(hours=5)).astimezone(cq.dt.timezone.utc).isoformat()},
+                            ],
+                        },
+                        {
+                            "name": "Claude and GPT models",
+                            "buckets": [
+                                {"id": "3p-weekly", "window": "weekly", "remaining_fraction": 0.0, "reset_time": (p_w_start + cq.dt.timedelta(days=7)).astimezone(cq.dt.timezone.utc).isoformat()},
+                                {"id": "3p-5h", "window": "5h", "disabled": True, "remaining_fraction": 1.0},
+                            ],
+                        },
+                    ],
+                },
+            },
+        }
+
+        # 1. --top-sessions 0 skips top_sessions AND window_forensics even when LOCKED + brain transcripts exist.
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            brain = root / "brain"
+            ld = brain / "sess-locked-1" / ".system_generated" / "logs"
+            ld.mkdir(parents=True)
+            (ld / "transcript.jsonl").write_text(
+                json.dumps({"type": "PLANNER_RESPONSE", "created_at": now.isoformat(), "model": "claude-opus-5-5", "input_tokens": 100000, "cache_read_tokens": 0, "output_tokens": 500}) + "\n",
+                encoding="utf-8",
+            )
+            fix_path = root / "fix.json"
+            fix_path.write_text(
+                json.dumps(
+                    {
+                        "now": now.isoformat(),
+                        "login_status_stdout": "Signed in as user-a@example.com (Google OAuth).\n",
+                        "usage_samples": [usage],
+                        "models_by_date": {
+                            "2026-12-20": [{"model": "claude-opus-5-5", "provider": "anthropic", "input": 1000, "cost": 50.0, "messageCount": 100}],
+                            "2026-12-24": [],
+                        },
+                        "hourly": {"entries": []},
+                        "sessions": {"entries": [{"sessionId": "sess-locked-1", "model": "claude-opus-5-5", "messageCount": 100, "input": 1000, "cacheRead": 1000, "cost": 50.0}]},
+                    }
+                ),
+                encoding="utf-8",
+            )
+            with mock.patch.object(cq, "analyze_antigravity_turn_forensics", side_effect=AssertionError("forensics must be skipped")):
+                from contextlib import redirect_stdout
+                from io import StringIO
+
+                buf = StringIO()
+                with redirect_stdout(buf):
+                    rc = cq.main(
+                        [
+                            "--provider",
+                            "antigravity",
+                            "--input-fixture",
+                            str(fix_path),
+                            "--brain-dir",
+                            str(brain),
+                            "--top-sessions",
+                            "0",
+                            "--json",
+                        ]
+                    )
+            self.assertEqual(rc, 0)
+            raw_json = buf.getvalue()
+            data = json.loads(raw_json)
+            self.assertEqual(data["top_sessions"], [])
+            self.assertNotIn("window_forensics", data)
+            expected_fp = hashlib.sha256(b"user-a@example.com").hexdigest()[:8]
+            self.assertEqual(data["account_fp"], expected_fp)
+            # Raw email must never appear in JSON or Markdown output.
+            self.assertNotIn("user-a@example.com", raw_json)
+            self.assertNotIn("user-a@example.com", cq.render_markdown(data))
+            self.assertIn(expected_fp, cq.render_markdown(data))
+
+        # 2. Live fast path short-circuits later empty dates, skips hourly when zero entries, and skips session query.
+        called_cmds: list[list[str]] = []
+
+        def fake_run_json_cmd(argv: list[str], binary_hint: str, timeout: float = 60.0):
+            called_cmds.append(list(argv))
+            if argv[0] == "agy":
+                return usage, []
+            if argv[:2] == ["tokscale", "models"]:
+                return {"entries": []}, []
+            raise AssertionError(f"Unexpected command invoked on zero-spend fast path: {argv}")
+
+        with (
+            mock.patch.object(cq, "run_json_cmd", side_effect=fake_run_json_cmd),
+            mock.patch.object(cq, "fetch_antigravity_account_fp", return_value="abcd1234"),
+        ):
+            live_res = cq.calibrate_antigravity(samples_count=1, settle_seconds=0, top_sessions=0)
+        self.assertEqual(live_res["account_fp"], "abcd1234")
+        # Expect exactly 1 agy /usage call + 1 tokscale models call (earliest date only; later date + hourly + sessions skipped!).
+        self.assertEqual(len(called_cmds), 2, f"Expected 2 commands, got {called_cmds}")
+        self.assertEqual(called_cmds[0][:3], ["agy", "-p", "/usage"])
+        self.assertEqual(called_cmds[1][:2], ["tokscale", "models"])
+        self.assertNotIn("--group-by", called_cmds[1])
+
+        # 3. Negative --top-sessions fails closed, and --help formats cleanly without unescaped %.
+        self.assertEqual(cq.main(["--provider", "antigravity", "--top-sessions", "-1"]), 2)
+        help_text = cq.build_parser().format_help()
+        self.assertIn("--top-sessions", help_text)
+
+    def test_business_summary_and_renderers_never_leak_none_on_missing_reset_times(self) -> None:
+        import render_report_html as rrh  # noqa: E402
+
+        tz = cq.dt.timezone(cq.dt.timedelta(hours=8))
+        now = cq.dt.datetime(2026, 12, 24, 3, 25, 0, tzinfo=tz)
+        g_reset_w = (now + cq.dt.timedelta(days=6, hours=22)).astimezone(cq.dt.timezone.utc).isoformat()
+        g_reset_5 = (now + cq.dt.timedelta(hours=3, minutes=40)).astimezone(cq.dt.timezone.utc).isoformat()
+        p_reset_w = (now + cq.dt.timedelta(days=2, hours=20)).astimezone(cq.dt.timezone.utc).isoformat()
+
+        scenarios: list[tuple[str, list[dict[str, object]], list[dict[str, object]]]] = [
+            (
+                "3p_unopened_omitted_reset",
+                [
+                    {"id": "gemini-weekly", "window": "weekly", "remaining_fraction": 0.95, "reset_time": g_reset_w},
+                    {"id": "gemini-5h", "window": "5h", "remaining_fraction": 0.81, "reset_time": g_reset_5},
+                ],
+                [
+                    {"id": "3p-weekly", "window": "weekly", "remaining_fraction": 1.0},
+                    {"id": "3p-5h", "window": "5h", "remaining_fraction": 1.0},
+                ],
+            ),
+            (
+                "gemini_unopened_3p_locked_5h_disabled",
+                [
+                    {"id": "gemini-weekly", "window": "weekly", "remaining_fraction": 1.0},
+                    {"id": "gemini-5h", "window": "5h", "remaining_fraction": 1.0},
+                ],
+                [
+                    {"id": "3p-weekly", "window": "weekly", "remaining_fraction": 0.0, "reset_time": p_reset_w},
+                    {"id": "3p-5h", "window": "5h", "disabled": True, "remaining_fraction": 1.0},
+                ],
+            ),
+            (
+                "3p_5h_disabled_only_no_reset",
+                [
+                    {"id": "gemini-weekly", "window": "weekly", "remaining_fraction": 0.90, "reset_time": g_reset_w},
+                    {"id": "gemini-5h", "window": "5h", "remaining_fraction": 0.80, "reset_time": g_reset_5},
+                ],
+                [
+                    {"id": "3p-weekly", "window": "weekly", "remaining_fraction": 0.50, "reset_time": p_reset_w},
+                    {"id": "3p-5h", "window": "5h", "disabled": True, "remaining_fraction": 1.0},
+                ],
+            ),
+            (
+                "3p_weekly_locked_missing_reset",
+                [
+                    {"id": "gemini-weekly", "window": "weekly", "remaining_fraction": 0.90, "reset_time": g_reset_w},
+                    {"id": "gemini-5h", "window": "5h", "remaining_fraction": 0.80, "reset_time": g_reset_5},
+                ],
+                [
+                    {"id": "3p-weekly", "window": "weekly", "remaining_fraction": 0.0},
+                    {"id": "3p-5h", "window": "5h", "disabled": True, "remaining_fraction": 1.0},
+                ],
+            ),
+            (
+                "both_locked_missing_resets",
+                [
+                    {"id": "gemini-weekly", "window": "weekly", "remaining_fraction": 0.0},
+                    {"id": "gemini-5h", "window": "5h", "disabled": True, "remaining_fraction": 1.0},
+                ],
+                [
+                    {"id": "3p-weekly", "window": "weekly", "remaining_fraction": 0.0},
+                    {"id": "3p-5h", "window": "5h", "disabled": True, "remaining_fraction": 1.0},
+                ],
+            ),
+            (
+                "all_unopened",
+                [
+                    {"id": "gemini-weekly", "window": "weekly", "remaining_fraction": 1.0},
+                    {"id": "gemini-5h", "window": "5h", "remaining_fraction": 1.0},
+                ],
+                [
+                    {"id": "3p-weekly", "window": "weekly", "remaining_fraction": 1.0},
+                    {"id": "3p-5h", "window": "5h", "remaining_fraction": 1.0},
+                ],
+            ),
+        ]
+
+        for label, gemini_buckets, third_party_buckets in scenarios:
+            with self.subTest(scenario=label):
+                usage = {
+                    "status": "SUCCESS",
+                    "command": {
+                        "name": "usage",
+                        "data": {
+                            "groups": [
+                                {"name": "Gemini Models", "buckets": gemini_buckets},
+                                {"name": "Claude and GPT models", "buckets": third_party_buckets},
+                            ]
+                        },
+                    },
+                }
+                fixture = {
+                    "now": now.isoformat(),
+                    "usage_samples": [usage],
+                    "models_by_date": {},
+                    "hourly": {"entries": []},
+                }
+                res = cq.calibrate_antigravity(samples_count=1, settle_seconds=0, fixture=fixture, top_sessions=0)
+                res["business_summary"] = cq.build_business_summary(res)
+                bs_json = json.dumps(res["business_summary"], ensure_ascii=False)
+                md = cq.render_markdown(res)
+                html_out = rrh.render_html_report(res)
+                self.assertNotIn("None", bs_json, f"{label}: None leaked in business_summary: {bs_json}")
+                self.assertNotIn("None", md, f"{label}: None leaked in Markdown:\n{md}")
+                self.assertNotIn("None", html_out, f"{label}: None leaked in HTML")
+                if label == "3p_unopened_omitted_reset":
+                    self.assertIn("未开窗", res["business_summary"]["watched_pool"]["detail"])
+                    self.assertIn("周窗尚未开窗", res["business_summary"]["waste_risk"]["detail"])
+
 
 if __name__ == "__main__":
     unittest.main()
