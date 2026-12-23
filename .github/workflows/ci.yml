@@ -303,11 +303,14 @@ jobs:
       - name: Install registered-suite runtime tools
         if: ${{ steps.scope.outcome != 'success' || steps.scope.outputs.need_apt_self_test != 'false' || steps.scope.outputs.need_ripgrep != 'false' || steps.scope.outputs.need_zsh != 'false' || steps.scope.outputs.need_ffmpeg != 'false' }}
         env:
+          NEED_APT_SELF_TEST: ${{ steps.scope.outputs.need_apt_self_test }}
           NEED_RIPGREP: ${{ steps.scope.outputs.need_ripgrep }}
           NEED_ZSH: ${{ steps.scope.outputs.need_zsh }}
           NEED_FFMPEG: ${{ steps.scope.outputs.need_ffmpeg }}
         run: |
-          scripts/ci/apt_install_bounded.sh --self-test
+          if [ "${NEED_APT_SELF_TEST:-true}" != "false" ]; then
+            scripts/ci/apt_install_bounded.sh --self-test
+          fi
           packages=()
           if [ "${NEED_RIPGREP:-true}" != "false" ] && ! command -v rg >/dev/null 2>&1; then
             packages+=(ripgrep)

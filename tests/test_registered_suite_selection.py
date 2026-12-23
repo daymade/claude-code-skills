@@ -50,7 +50,15 @@ class SelectionTests(unittest.TestCase):
 
     def test_unknown_ci_and_root_test_inputs_run_all(self):
         expected = len(scope.registry(scope.ROOT))
-        for paths in (None, ["unknown-skill/SKILL.md"], ["scripts/ci/test-suites.txt"], [".github/workflows/ci.yml"], ["tests/test_new.py"], ["requirements.txt"]):
+        cases = (
+            (None, True),
+            (["unknown-skill/SKILL.md"], False),
+            (["scripts/ci/test-suites.txt"], True),
+            ([".github/workflows/ci.yml"], True),
+            (["tests/test_new.py"], False),
+            (["requirements.txt"], False),
+        )
+        for paths, want_self_test in cases:
             with self.subTest(paths=paths):
                 result = scope.select(paths)
                 self.assertTrue(result["full"])
@@ -61,26 +69,44 @@ class SelectionTests(unittest.TestCase):
                 self.assertTrue(result["need_ripgrep"])
                 self.assertTrue(result["need_zsh"])
                 self.assertTrue(result["need_ffmpeg"])
-                self.assertTrue(result["need_apt_self_test"])
+                self.assertEqual(result["need_apt_self_test"], want_self_test)
 
     def test_runtime_tool_selection_tracks_actual_suite_consumers(self):
         rg_res = scope.select(["daymade-claude-code/prior-work-retrieval/SKILL.md"])
         self.assertTrue(rg_res["need_ripgrep"])
         self.assertTrue(rg_res["need_zsh"])
         self.assertFalse(rg_res["need_ffmpeg"])
-        self.assertTrue(rg_res["need_apt_self_test"])
+        self.assertFalse(rg_res["need_apt_self_test"])
 
         audio_res = scope.select(["daymade-audio/transcript-fixer/SKILL.md"])
         self.assertTrue(audio_res["need_ffmpeg"])
         self.assertFalse(audio_res["need_ripgrep"])
         self.assertFalse(audio_res["need_zsh"])
-        self.assertTrue(audio_res["need_apt_self_test"])
+        self.assertFalse(audio_res["need_apt_self_test"])
 
         zsh_res = scope.select(["ghostty-use/SKILL.md"])
         self.assertTrue(zsh_res["need_zsh"])
         self.assertFalse(zsh_res["need_ripgrep"])
         self.assertFalse(zsh_res["need_ffmpeg"])
-        self.assertTrue(zsh_res["need_apt_self_test"])
+        self.assertFalse(zsh_res["need_apt_self_test"])
+
+    def test_apt_self_test_runs_only_for_ci_scripts_workflow_or_unavailable_diff(self):
+        for paths in (
+            None,
+            ["scripts/ci/apt_install_bounded.sh"],
+            ["scripts/ci/select_registered_suites.py"],
+            [".github/workflows/ci.yml"],
+        ):
+            with self.subTest(expected=True, paths=paths):
+                self.assertTrue(scope.select(paths)["need_apt_self_test"])
+        for paths in (
+            ["git-safety-net/SKILL.md"],
+            ["daymade-audio/transcript-fixer/SKILL.md"],
+            ["daymade-claude-code/prior-work-retrieval/SKILL.md"],
+            ["ghostty-use/SKILL.md"],
+        ):
+            with self.subTest(expected=False, paths=paths):
+                self.assertFalse(scope.select(paths)["need_apt_self_test"])
 
     def test_repository_instructions_keep_shared_contracts_and_real_changed_owner(self):
         contracts = {"tests", "daymade-claude-code/marketplace-dev/tests"}
@@ -109,7 +135,7 @@ class SelectionTests(unittest.TestCase):
         self.assertFalse(result["need_ripgrep"])
         self.assertFalse(result["need_zsh"])
         self.assertTrue(result["need_ffmpeg"])
-        self.assertTrue(result["need_apt_self_test"])
+        self.assertFalse(result["need_apt_self_test"])
 
     def test_extra_jobs_include_source_tests_and_shared_inputs(self):
         for path in ("report-with-html/assets/template.html", "tests/report-with-html/test_regressions.py", "data-visualization-discipline/SKILL.md"):

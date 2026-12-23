@@ -402,26 +402,39 @@ run_bounded_install() {
     apt-config dump Acquire::Retries Acquire::http::Timeout Acquire::https::Timeout
   fi
 
+  local skip_update=0
+  local update_stamp=""
+  if [ "$fixture" -ne 1 ] && [ -n "${RUNNER_TEMP:-}" ] && [ -d "${RUNNER_TEMP}" ]; then
+    update_stamp="${RUNNER_TEMP}/.apt-bounded-updated"
+    if [ -f "$update_stamp" ]; then
+      skip_update=1
+    fi
+  fi
+
   local runner
   runner="$(mktemp)"
   trap 'rm -f "$runner"' EXIT
   cat > "$runner" <<'EOF'
 set -eu
+export DEBIAN_FRONTEND=noninteractive
+export NEEDRESTART_SUSPEND=1
 aptget="${APT_GET:-apt-get}"
-opts="-o Acquire::Retries=1 -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15"
+opts="-o Acquire::Retries=1 -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15 -o Acquire::Languages=none -o APT::Install-Recommends=false -o APT::Install-Suggests=false"
 # shellcheck disable=SC2086
-"$aptget" $opts update
+if [ "${CI_APT_SKIP_UPDATE:-0}" != "1" ]; then
+  "$aptget" $opts update
+fi
 "$aptget" $opts install -y "$@"
 EOF
 
   local start end rc
   start="$(date +%s)"
-  echo "--- bounded apt update+install: deadline=${deadline}s grace=${grace}s packages: $*"
+  echo "--- bounded apt update+install: deadline=${deadline}s grace=${grace}s skip_update=${skip_update} packages: ${packages[*]}"
   set +e
   if [ "$fixture" -eq 1 ]; then
-    timeout -k "$grace" "$deadline" /bin/sh "$runner" "${packages[@]}"
+    CI_APT_SKIP_UPDATE="$skip_update" timeout -k "$grace" "$deadline" /bin/sh "$runner" "${packages[@]}"
   else
-    sudo timeout -k "$grace" "$deadline" /bin/sh "$runner" "${packages[@]}"
+    sudo env CI_APT_SKIP_UPDATE="$skip_update" timeout -k "$grace" "$deadline" /bin/sh "$runner" "${packages[@]}"
   fi
   rc=$?
   set -e
@@ -435,6 +448,9 @@ EOF
   fi
   if [ "$rc" -ne 0 ]; then
     fail_with_status "$rc" "apt update+install failed with exit $rc after $((end - start))s"
+  fi
+  if [ -n "$update_stamp" ] && [ "$skip_update" -eq 0 ]; then
+    : > "$update_stamp"
   fi
   echo "bounded apt preparation OK in $((end - start))s"
 }
