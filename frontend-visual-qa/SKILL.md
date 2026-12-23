@@ -339,7 +339,11 @@ those observations plus explicitly paired pre-change baseline full-viewport
 PNG(s) and a neutral capability & spatial-paradigm inventory to a copy of the
 blind brief (still excluding author rationale and diffs), and treat unapproved
 paradigm replacement or power-workflow removal as a P0 Blocker (`NO_GO`,
-verdict `status: "fail"`).
+verdict `status: "fail"`). If an entire audited surface or role has zero
+surviving candidate views, omit the empty-packet gate run and record its
+disposition rows directly in the audit report (non-blocking only when every
+removal carries recorded approval scope and authority; blocking `NO_GO`
+otherwise).
 
 Capture the whole visible composition before zooming into the defect, then the
 affected component, relevant responsive widths, and lower sections. Open every
