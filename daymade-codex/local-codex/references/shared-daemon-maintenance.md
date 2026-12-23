@@ -122,8 +122,13 @@ checks even if the target version is already running.
    report that the running version has yet to be checked. If the operation
    cannot converge, use a supported recovery path when safe and report the
    observed versions and remaining gap.
-   Verify the local client through the running App Server, then apply the
+   Verify the local client through the running App Server and complete the
    [fleet parity check](#verify-managed-fleet-parity) before closing the upgrade.
+   If the CLI and daemon have independent selectors, the verified CLI is on the
+   target release, and the fleet preflight passes, authorized worker work can
+   proceed while the App Server waits for an idle window. Before restarting,
+   apply the [work-preservation check](#bind-the-service-and-preserve-affected-work)
+   to any fleet job launched from the service.
 
 ## Verify managed fleet parity
 
