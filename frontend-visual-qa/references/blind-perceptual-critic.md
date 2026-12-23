@@ -107,11 +107,14 @@ echo chamber without leaking author intent:
        paradigm change). For every **ordinary default-entry** row with this
        disposition, **both** the pre-change baseline and the candidate capture
        must enter each build's ordinary surface entry with **no view-specific
-       deep link, query override, or view-switching setup action**, so an
-       unapproved default-view swap at any viewport cannot hide behind per-view
-       `A -> A` and `B -> B` rows; explicit ID pairing is required across all
-       rows because `blind-critic-prompt.md` lists only positional candidate
-       IDs without state labels;
+       deep link, query override, saved view/layout preference in
+       `storage_state` or profile state, or view-switching setup action**
+       (retaining only authentication and actor-role state; verify saved-view
+       restoration as a separate state when promised), so an unapproved
+       default-view swap at any viewport cannot hide behind per-view `A -> A`
+       and `B -> B` rows or a persisted preference; explicit ID pairing is
+       required across all rows because `blind-critic-prompt.md` lists only
+       positional candidate IDs without state labels;
      - **approved retirement** — `pre-change state/route (or ordinary default
        entry at a retired viewport) & viewport -> baseline PNG path (or
        unavailable — retired, non-blocking when approval authority is recorded)
@@ -143,11 +146,11 @@ echo chamber without leaking author intent:
    `reviewer_context_isolated: true` when no excluded author context was seen.
 2. **Add baseline-vs-candidate parity as a blocking critique axis.** Instruct
    the isolated reviewer to compare each explicitly paired baseline and
-   candidate view (starting with the ordinary default-entry pair) on
+   candidate view (starting with the ordinary default-entry pairs) on
    (a) primary spatial scanning paradigm and visible control affordances from
-   the paired PNGs, (b) default visible information and visual density at the
-   primary viewport, and (c) preservation of high-frequency power interactions
-   from the observed Level A/B workflow outcomes outside explicitly
+   the paired PNGs, (b) default visible information and visual density across
+   every affected ordinary default-entry viewport (primary and secondary widths
+   alike), and (c) preservation of high-frequency power interactions from the observed Level A/B workflow outcomes outside explicitly
    user-approved changes or retirements. Treat any **unapproved replacement of
    an existing primary canvas paradigm (including an unapproved default-view
    swap) or unapproved removal of high-frequency power workflows** as a **P0
