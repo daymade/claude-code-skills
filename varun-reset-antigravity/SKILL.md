@@ -23,7 +23,7 @@ Google Antigravity（Google DeepMind）没有固定的每周加餐日历，但�
 1. **没有备用重置券（No Banked Reset）**：Antigravity 的所有官方重置均为**即时生效**，不会存进“下次用完自动抵扣”的券里。一旦出现官方预告（如 2026-11-20 预告“缓存优化上线后会重置”，14.7 小时后落地），预告前未用完的对应池额度就是**过期作废（use-or-lose）**。
 2. **双池严格隔离（Gemini vs 3P）**：Antigravity 将额度拆为两个独立配额池——**Gemini Models**（`gemini-weekly`、`gemini-5h`）与 **Claude and GPT models**（`3p-weekly`、`3p-5h`）。绝大多数常规重置**仅重置 Gemini 池**；仅极少数大型里程碑（如 2026-11-17 一周年 *"across all models"*）同时重置 3P 池。**绝不能把 `gemini_only` 公告外推为 3P 或全模型重置。**
 3. **没有官方 Antigravity Status Page**：不像 OpenAI 有 `status.openai.com`；故障与异常消耗核查只能结合第一方 X 原文、本机 `agy /usage` 快照和独立社区交叉信号，不能谎称查过官方状态页。
-4. **滚动窗口与未开窗 sentinel**：`agy -p /usage --output-format json` 中，未触发过的窗口返回 `reset_time == "1970-01-01T00:00:00Z"`（`UNOPENED`）；剩余 `< 1%`（`< 0.01`）即为 `SOFT_LOCKOUT`（系统 1% 预留门槛）；`reset_time - 7d/5h` 只是**首次重置后请求的开窗时间**（`implied_window_start_utc`），不是官方后台点击重置的精确时刻。
+4. **滚动窗口、停用桶与未开窗 sentinel**：`agy -p /usage --output-format json` 中，未触发过的窗口返回 `reset_time == "1970-01-01T00:00:00Z"` 或省略 `reset_time`（`UNOPENED`）；当周限耗尽时，对应 5h 桶可能返回 `disabled: true` 且 `remaining_fraction: 1`（`DISABLED`，表示周限停用而非 100% 可用 5h 额度）；`agy 1.6.x` 在刚滚窗且尚未消费时也可能返回 `remaining_fraction: 1.0` 且 `reset_time` 随墙钟滑动（`observed_at + window`），直至首次请求锁死锚点；剩余 `< 1%`（`< 0.01`）即为 `SOFT_LOCKOUT`（系统 1% 预留门槛）；`reset_time - 7d/5h` 只是**首次重置后请求的开窗时间**（`implied_window_start_utc`），不是官方后台点击重置的精确时刻。
 
 ### 信号分级与核验清单
 
@@ -108,12 +108,14 @@ python3 scripts/query_antigravity_usage.py --markdown --no-ledger
 python3 scripts/query_antigravity_usage.py --account-id primary --diff --record
 ```
 
-成对取证由脚本的身份门机械把关：`--diff`/`--record` 自动采集登录凭据指纹（钥匙串 `gemini`/`antigravity` 条目与 credential-user-scope 的 sha256 截断指纹，只落指纹、不落凭据本体或邮箱），`account_binding` 仅在两次快照的账号绑定指纹一致时为 `verified`。指纹不一致＝换号，成对立即作 `account_mismatch` 破对，跃升形状不得进归因闸；任一侧缺指纹（含旧台账行）降级 `unverified`。本地标签（如 `primary`）只是展示用常量，不构成绑定证据。避免使用邮箱等可识别个人的信息。账号标签缺失时仍可查看当前额度。
+成对取证由脚本的身份门机械把关：`--diff`/`--record` 自动采集不透明账号指纹——主信号为 `agy_login_status_fp`（调用 `agy login --status` 提取并规范化登录主体后的 SHA-256 截断 8 位哈希，跨 OAuth 令牌刷新稳定，绝不落盘或输出原始邮箱），回退信号为 `keychain_cred_fp`（优先读钥匙串 `gemini`/`antigravity-unified`，兼容回退旧版 `gemini`/`antigravity`，仅落哈希）及 `credential-user-scope` 辅助指纹。双侧均有 `ok` 的 `agy_login_status_fp` 时以它为权威判定 `verified`/`mismatch`（不被钥匙串 OAuth 令牌轮换覆盖），否则回退比较双侧 `keychain_cred_fp`。指纹不一致＝换号，成对立即作 `account_mismatch` 破对，跃升形状不得进归因闸；任一侧缺可用账号指纹（含旧台账行）降级 `unverified`。本地标签（如 `primary`）只是展示用常量，不构成绑定证据。避免使用邮箱等可识别个人的信息。账号标签缺失时仍可查看当前额度。
 
 **首轮巡检（无 `--record` 基线或台账为空）时，`implied_window_start_utc` 即使与官宣时刻吻合，也不得写成该账号「已到账」**：窗口由重置后首次请求开启，旧重置后长期不用、首次请求会开在任意时刻，与某次官宣接近只是弱证据。正确动作是本轮 `--record` 建基线并按输出合同报「官方层结论（过闸）+ 现值 + 本机到账未核实」，把到账判定留给下一轮 `--diff` 的成对快照——`claim_local_reset_observed` 只在成对快照实测提前跃升时 `allow`。
 
 脚本调用本机 `agy -p /usage --output-format json`，标准化输出四个常见桶（`gemini-weekly`、`gemini-5h`、`3p-weekly`、`3p-5h`）：
-- `reset_time == "1970-01-01T00:00:00Z"` → 标记 `status: "UNOPENED"`，不伪造开窗时间。
+- `disabled: true` → 标记 `status: "DISABLED"`（`disabled: true`），Markdown 渲染为 `周限停用 / disabled` 而非 `100.00% | 未开窗 (UNOPENED)`；涉及 `DISABLED` 的切换（如周限打穿导致 `ACTIVE -> DISABLED` 或恢复时的 `DISABLED -> ACTIVE/UNOPENED`）不触发 `premature_jump_candidate`。
+- `reset_time == "1970-01-01T00:00:00Z"` 或缺失且满额 → 标记 `status: "UNOPENED"`，不伪造开窗时间。
+- 未消费 100% 滑动窗（`remaining_fraction == 1.0` 且 `implied_window_start` 在 `observed_at ± 2min` 内）→ 标记 `sliding_untouched: true`；两次未消费读数间或首次消费锁窗时的 `reset_time` 随墙钟前移不误判为 `premature_jump_candidate`。
 - `0 < remaining_fraction < 0.01` → 标记 `status: "SOFT_LOCKOUT"`（1% 预留门槛）。
 - `implied_window_start_utc = reset_time - window` → 仅标注为“重置后首次请求开窗时刻”，不得宣称为官方执行重置的精确服务器时刻。
 - 若启用 `--diff`，区分 `premature_jump_candidate`（提前跃升或未到期滚窗大幅前移）与 `natural_rollover_candidate`（已过原到期时刻的自然滚窗）。只有身份指纹一致（`account_binding=verified`）且观测时间递增的快照才能报提前跃升；指纹不一致或缺失时，跃升形状一律降级为 `account_mismatch`/`unverified_account_binding`，不得作为重置证据。详细机制见 [references/quota-mechanics-and-attribution.md](references/quota-mechanics-and-attribution.md)。

@@ -437,6 +437,424 @@ class QueryAntigravityUsageTests(unittest.TestCase):
         with self.assertRaisesRegex(usage.UsageQueryError, "unopened window without full quota"):
             usage.normalize_usage_payload(sample_agy_payload(p3_weekly_rem=0.8), datetime(2026, 12, 6, tzinfo=timezone.utc))
 
+    def test_agy_login_status_fp_oauth_refresh_precedence_and_no_pii_leak(self) -> None:
+        import hashlib
+
+        usage = load_script("query_antigravity_usage")
+        expected_fp_a = hashlib.sha256(b"user-a@example.com").hexdigest()[:8]
+        expected_fp_b = hashlib.sha256(b"user-b@example.com").hexdigest()[:8]
+
+        for stdout, expected in (
+            ("Signed in as user-a@example.com (Google OAuth).\n", "user-a@example.com"),
+            ("Signed in as User-A@Example.COM (Google OAuth).\n", "user-a@example.com"),
+            ("Update check ok\nSigned in as user-a@example.com.\n", "user-a@example.com"),
+            ("Signed in as Example User <user-a@example.com> (Google OAuth).\n", "user-a@example.com"),
+            ("Not signed in.\n", None),
+            ("Signed in as invalid multiple tokens\n", None),
+        ):
+            with self.subTest(stdout=stdout):
+                self.assertEqual(usage._parse_login_status_principal(stdout), expected)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            t = Path(tmp)
+            stub_ok = t / "fake_agy_ok.py"
+            stub_ok.write_text(
+                "#!/usr/bin/env python3\n"
+                "import sys\n"
+                "if sys.argv[1:3] == ['login', '--status']:\n"
+                "    print('Signed in as user-a@example.com (Google OAuth).')\n"
+                "    raise SystemExit(0)\n"
+                "raise SystemExit(1)\n",
+                encoding="utf-8",
+            )
+            stub_ok.chmod(0o755)
+            sig = usage._read_agy_login_status_fingerprint(str(stub_ok), 5.0)
+            self.assertEqual(sig, {"status": "ok", "fp": expected_fp_a})
+            self.assertNotIn("user-a@example.com", json.dumps(sig))
+
+            # Signed-out stub whose stderr/stdout contains email must NEVER leak it into reason.
+            stub_out = t / "fake_agy_out.py"
+            stub_out.write_text(
+                "#!/usr/bin/env python3\n"
+                "import sys\n"
+                "print('Expired session for user-a@example.com', file=sys.stderr)\n"
+                "raise SystemExit(1)\n",
+                encoding="utf-8",
+            )
+            stub_out.chmod(0o755)
+            sig_out = usage._read_agy_login_status_fingerprint(str(stub_out), 5.0)
+            self.assertEqual(sig_out["status"], "unavailable")
+            self.assertNotIn("user-a@example.com", json.dumps(sig_out))
+
+        # OAuth token rotation changes keychain_cred_fp on the SAME account; authoritative
+        # matching agy_login_status_fp keeps identity_binding == "verified".
+        before = usage.normalize_usage_payload(
+            sample_agy_payload(gemini_weekly_rem=0.15, gemini_weekly_reset="2026-12-08T10:00:00Z"),
+            usage.parse_utc("2026-12-05T15:00:00Z", "before"),
+            "primary",
+        )
+        after = usage.normalize_usage_payload(
+            sample_agy_payload(gemini_weekly_rem=0.90, gemini_weekly_reset="2026-12-12T22:00:00Z"),
+            usage.parse_utc("2026-12-06T02:00:00Z", "after"),
+            "primary",
+        )
+        before["identity"] = {
+            "source": "live",
+            "signals": {
+                "agy_login_status_fp": {"status": "ok", "fp": expected_fp_a},
+                "keychain_cred_fp": {"status": "ok", "fp": "1111aaaa", "slot": "antigravity-unified"},
+            },
+        }
+        after["identity"] = {
+            "source": "live",
+            "signals": {
+                "agy_login_status_fp": {"status": "ok", "fp": expected_fp_a},
+                "keychain_cred_fp": {"status": "ok", "fp": "2222bbbb", "slot": "antigravity-unified"},
+            },
+        }
+        diff_rotated = usage.diff_snapshots(before, after)
+        self.assertEqual(diff_rotated["identity_binding"], "verified")
+        self.assertEqual(diff_rotated["account_binding"], "verified")
+        self.assertTrue(diff_rotated["any_candidate_reset_jump"])
+
+        # Different agy_login_status_fp breaks pairing as account_mismatch even if keychain matched.
+        after_switched = {
+            **after,
+            "identity": {
+                "source": "live",
+                "signals": {
+                    "agy_login_status_fp": {"status": "ok", "fp": expected_fp_b},
+                    "keychain_cred_fp": {"status": "ok", "fp": "1111aaaa", "slot": "antigravity-unified"},
+                },
+            },
+        }
+        diff_switched = usage.diff_snapshots(before, after_switched)
+        self.assertEqual(diff_switched["identity_binding"], "mismatch")
+        self.assertEqual(diff_switched["account_binding"], "mismatch")
+        self.assertFalse(diff_switched["any_candidate_reset_jump"])
+
+        # Legacy snapshot without agy_login_status_fp falls back to keychain_cred_fp.
+        legacy_before = {**before, "identity": identity_block("1111aaaa")}
+        new_after_same_kc = {
+            **after,
+            "identity": {
+                "source": "live",
+                "signals": {
+                    "agy_login_status_fp": {"status": "ok", "fp": expected_fp_a},
+                    "keychain_cred_fp": {"status": "ok", "fp": "1111aaaa", "slot": "antigravity-unified"},
+                },
+            },
+        }
+        self.assertEqual(usage.identity_binding_between(legacy_before, new_after_same_kc), "verified")
+        self.assertEqual(usage.identity_binding_between(legacy_before, after), "mismatch")
+
+    def test_keychain_fingerprint_tries_unified_then_legacy_slot(self) -> None:
+        import hashlib
+
+        usage = load_script("query_antigravity_usage")
+        unified_secret = "synthetic-unified-token-value"
+        legacy_secret = "synthetic-legacy-token-value"
+
+        with patch.object(
+            usage.subprocess,
+            "run",
+            return_value=subprocess.CompletedProcess([], 0, stdout=unified_secret + "\n", stderr=""),
+        ) as run_mock:
+            sig = usage._read_keychain_credential_fingerprint(5.0)
+            self.assertEqual(run_mock.call_count, 1)
+            self.assertIn("antigravity-unified", run_mock.call_args.args[0])
+            self.assertEqual(sig["status"], "ok")
+            self.assertEqual(sig["slot"], "antigravity-unified")
+            self.assertEqual(sig["fp"], hashlib.sha256(unified_secret.encode()).hexdigest()[:8])
+            self.assertNotIn(unified_secret, json.dumps(sig))
+
+        with patch.object(
+            usage.subprocess,
+            "run",
+            side_effect=[
+                subprocess.CompletedProcess([], 44, stdout="", stderr="SecKeychainSearchCopyNext"),
+                subprocess.CompletedProcess([], 0, stdout=legacy_secret + "\n", stderr=""),
+            ],
+        ) as run_mock:
+            sig = usage._read_keychain_credential_fingerprint(5.0)
+            self.assertEqual(run_mock.call_count, 2)
+            self.assertIn("antigravity-unified", run_mock.call_args_list[0].args[0])
+            self.assertIn("antigravity", run_mock.call_args_list[1].args[0])
+            self.assertEqual(sig["status"], "ok")
+            self.assertEqual(sig["slot"], "antigravity")
+            self.assertEqual(sig["fp"], hashlib.sha256(legacy_secret.encode()).hexdigest()[:8])
+            self.assertNotIn(legacy_secret, json.dumps(sig))
+
+        with patch.object(
+            usage.subprocess,
+            "run",
+            return_value=subprocess.CompletedProcess([], 44, stdout="", stderr=""),
+        ):
+            sig = usage._read_keychain_credential_fingerprint(5.0)
+            self.assertEqual(sig["status"], "unavailable")
+            self.assertIn("antigravity-unified", sig["reason"])
+
+    def test_disabled_bucket_normalization_markdown_diff_and_attribution(self) -> None:
+        usage = load_script("query_antigravity_usage")
+        gate = load_script("reset_attribution")
+
+        raw_disabled = sample_agy_payload(
+            p3_weekly_rem=0.0,
+            p3_weekly_reset="2026-12-26T16:08:34Z",
+            p3_5h_rem=1.0,
+        )
+        p3_5h_raw = raw_disabled["command"]["data"]["groups"][1]["buckets"][1]
+        del p3_5h_raw["reset_time"]
+        p3_5h_raw["disabled"] = True
+        p3_5h_raw["description"] = (
+            "You have hit your weekly limit, the 5-hour limit does not currently apply."
+        )
+
+        snap_disabled = usage.normalize_usage_payload(
+            raw_disabled,
+            usage.parse_utc("2026-12-23T18:00:00Z", "disabled"),
+            "primary",
+        )
+        snap_disabled["identity"] = identity_block("aaaaaaaa")
+        usage.validate_snapshot(snap_disabled, "disabled")
+        b_p3_5h = next(b for b in snap_disabled["buckets"] if b["id"] == "3p-5h")
+        self.assertEqual(b_p3_5h["status"], "DISABLED")
+        self.assertTrue(b_p3_5h["disabled"])
+        self.assertIsNone(b_p3_5h["reset_time_utc"])
+        self.assertIsNone(b_p3_5h["implied_window_start_utc"])
+
+        # Contradictory disabled/status combinations must fail validation.
+        with self.assertRaisesRegex(usage.UsageQueryError, "status is inconsistent"):
+            usage.validate_snapshot(
+                {**snap_disabled, "buckets": [{**b_p3_5h, "disabled": False}]}, "bad-disabled-false"
+            )
+        with self.assertRaisesRegex(usage.UsageQueryError, "status is inconsistent"):
+            usage.validate_snapshot(
+                {**snap_disabled, "buckets": [{**b_p3_5h, "status": "UNOPENED", "disabled": True}]},
+                "bad-disabled-unopened",
+            )
+        with self.assertRaisesRegex(usage.UsageQueryError, "disabled must be a boolean"):
+            usage.validate_snapshot(
+                {**snap_disabled, "buckets": [{**b_p3_5h, "disabled": "yes"}]}, "bad-disabled-type"
+            )
+
+        # Markdown renders DISABLED cleanly and never mislabels it as 100.00% UNOPENED.
+        md = usage.render_markdown(snap_disabled, None)
+        p3_5h_line = next(line for line in md.splitlines() if "`3p-5h`" in line)
+        self.assertIn("DISABLED", p3_5h_line)
+        self.assertIn("周限停用", p3_5h_line)
+        self.assertNotIn("100.00%", p3_5h_line)
+        self.assertNotIn("未开窗 (UNOPENED)", p3_5h_line)
+
+        # ACTIVE (0.20) -> DISABLED (1.0) must NOT fire premature_jump_candidate.
+        snap_active = usage.normalize_usage_payload(
+            sample_agy_payload(
+                p3_weekly_rem=0.05,
+                p3_weekly_reset="2026-12-26T16:08:34Z",
+                p3_5h_rem=0.20,
+                p3_5h_reset="2026-12-23T22:00:00Z",
+            ),
+            usage.parse_utc("2026-12-23T17:30:00Z", "active"),
+            "primary",
+        )
+        snap_active["identity"] = identity_block("aaaaaaaa")
+        diff_to_disabled = usage.diff_snapshots(snap_active, snap_disabled)
+        self.assertFalse(diff_to_disabled["any_candidate_reset_jump"])
+        tr_to_dis = next(t for t in diff_to_disabled["transitions"] if t["id"] == "3p-5h")
+        self.assertEqual(tr_to_dis["kind"], "disabled_by_parent_limit")
+        self.assertFalse(tr_to_dis["candidate_reset_jump"])
+        md_diff = usage.render_markdown(snap_disabled, diff_to_disabled)
+        self.assertIn("20.00% → DISABLED", md_diff)
+        self.assertIn("reset_shift=N/A", md_diff)
+        self.assertNotIn("Nones", md_diff)
+
+        # DISABLED -> DISABLED stays unchanged.
+        snap_disabled_later = {**snap_disabled, "observed_at_utc": "2026-12-23T19:00:00Z"}
+        diff_stay_disabled = usage.diff_snapshots(snap_disabled, snap_disabled_later)
+        tr_stay = next(t for t in diff_stay_disabled["transitions"] if t["id"] == "3p-5h")
+        self.assertEqual(tr_stay["kind"], "unchanged")
+        self.assertFalse(tr_stay["candidate_reset_jump"])
+
+        # DISABLED -> UNOPENED on 3p-5h never triggers premature jump on 3p-5h itself, while
+        # 3p-weekly LOCKED -> UNOPENED before weekly reset DOES still detect a real premature reset.
+        snap_reenabled = usage.normalize_usage_payload(
+            sample_agy_payload(
+                p3_weekly_rem=1.0,
+                p3_weekly_reset="1970-01-01T00:00:00Z",
+                p3_5h_rem=1.0,
+                p3_5h_reset="1970-01-01T00:00:00Z",
+            ),
+            usage.parse_utc("2026-12-24T00:00:00Z", "reenabled"),
+            "primary",
+        )
+        snap_reenabled["identity"] = identity_block("aaaaaaaa")
+        diff_reenabled = usage.diff_snapshots(snap_disabled, snap_reenabled)
+        tr_map = {t["id"]: t for t in diff_reenabled["transitions"]}
+        self.assertEqual(tr_map["3p-5h"]["kind"], "reenabled_from_disabled")
+        self.assertFalse(tr_map["3p-5h"]["candidate_reset_jump"])
+        self.assertEqual(tr_map["3p-weekly"]["kind"], "premature_jump_candidate")
+        self.assertTrue(tr_map["3p-weekly"]["candidate_reset_jump"])
+
+        # reset_attribution.py agrees on DISABLED observations and transitions.
+        report = gate.evaluate_bundle(
+            {
+                "transitions": [
+                    {
+                        "before": {
+                            "account_id": "primary",
+                            "pool": "3p",
+                            "window": "5h",
+                            "status": "ACTIVE",
+                            "remaining_fraction": 0.20,
+                            "checked_at_utc": "2026-12-23T17:30:00Z",
+                            "reset_time_utc": "2026-12-23T22:00:00Z",
+                        },
+                        "after": {
+                            "account_id": "primary",
+                            "pool": "3p",
+                            "window": "5h",
+                            "status": "DISABLED",
+                            "remaining_fraction": 1.0,
+                            "checked_at_utc": "2026-12-23T18:00:00Z",
+                            "reset_time_utc": None,
+                        },
+                    },
+                    {
+                        "before": {
+                            "account_id": "primary",
+                            "pool": "3p",
+                            "window": "5h",
+                            "status": "DISABLED",
+                            "remaining_fraction": 1.0,
+                            "checked_at_utc": "2026-12-23T18:00:00Z",
+                            "reset_time_utc": None,
+                        },
+                        "after": {
+                            "account_id": "primary",
+                            "pool": "3p",
+                            "window": "5h",
+                            "status": "UNOPENED",
+                            "remaining_fraction": 1.0,
+                            "checked_at_utc": "2026-12-24T00:00:00Z",
+                            "reset_time_utc": None,
+                        },
+                    },
+                ]
+            }
+        )
+        self.assertEqual(report["transitions"][0]["shape"], "disabled_by_parent_limit")
+        self.assertFalse(report["transitions"][0]["premature_jump"])
+        self.assertEqual(report["transitions"][1]["shape"], "reenabled_from_disabled")
+        self.assertFalse(report["transitions"][1]["premature_jump"])
+        self.assertEqual(report["claim_gates"]["claim_local_reset_observed"]["decision"], "block")
+
+    def test_untouched_sliding_100_percent_window_avoids_false_premature_jump(self) -> None:
+        usage = load_script("query_antigravity_usage")
+        gate = load_script("reset_attribution")
+
+        # agy 1.6.3 observed shape: untouched 100% bucket with reset_time sliding along observed_at + window.
+        s1 = usage.normalize_usage_payload(
+            sample_agy_payload(
+                gemini_weekly_rem=1.0,
+                gemini_weekly_reset="2026-12-30T18:07:00Z",  # +7s clock skew from obs 18:06:53Z
+                gemini_5h_rem=1.0,
+                gemini_5h_reset="2026-12-23T23:07:00Z",
+            ),
+            usage.parse_utc("2026-12-23T18:06:53Z", "s1"),
+            "primary",
+        )
+        s1["identity"] = identity_block("aaaaaaaa")
+        b_gw1 = next(b for b in s1["buckets"] if b["id"] == "gemini-weekly")
+        self.assertTrue(b_gw1["sliding_untouched"])
+        self.assertIn("未消费滑动", usage.render_markdown(s1, None))
+
+        # 48 minutes later (> 1800s shift!), still untouched at 100% -> must NOT flag premature_jump_candidate.
+        s2 = usage.normalize_usage_payload(
+            sample_agy_payload(
+                gemini_weekly_rem=1.0,
+                gemini_weekly_reset="2026-12-30T18:55:00Z",
+                gemini_5h_rem=1.0,
+                gemini_5h_reset="2026-12-23T23:55:00Z",
+            ),
+            usage.parse_utc("2026-12-23T18:55:00Z", "s2"),
+            "primary",
+        )
+        s2["identity"] = identity_block("aaaaaaaa")
+        diff_slide = usage.diff_snapshots(s1, s2)
+        self.assertFalse(diff_slide["any_candidate_reset_jump"])
+        tr_slide = {t["id"]: t for t in diff_slide["transitions"]}
+        self.assertEqual(tr_slide["gemini-weekly"]["kind"], "untouched_sliding_window")
+        self.assertEqual(tr_slide["gemini-5h"]["kind"], "untouched_sliding_window")
+        self.assertGreater(tr_slide["gemini-weekly"]["reset_shift_seconds"], 1800)
+
+        # First real prompt at 18:58:00Z locks anchor and consumes 5% -> normal_consumption, not premature jump.
+        s3 = usage.normalize_usage_payload(
+            sample_agy_payload(
+                gemini_weekly_rem=0.95,
+                gemini_weekly_reset="2026-12-30T18:58:00Z",
+                gemini_5h_rem=0.90,
+                gemini_5h_reset="2026-12-23T23:58:00Z",
+            ),
+            usage.parse_utc("2026-12-23T19:00:00Z", "s3"),
+            "primary",
+        )
+        s3["identity"] = identity_block("aaaaaaaa")
+        diff_lock = usage.diff_snapshots(s1, s3)
+        self.assertFalse(diff_lock["any_candidate_reset_jump"])
+        tr_lock = {t["id"]: t for t in diff_lock["transitions"]}
+        self.assertEqual(tr_lock["gemini-weekly"]["kind"], "normal_consumption")
+        self.assertEqual(tr_lock["gemini-5h"]["kind"], "normal_consumption")
+
+        # Recall control: a non-sliding 100% bucket with an established historical anchor shifting forward
+        # BEFORE expiry MUST still trigger premature_jump_candidate.
+        s_old_anchor = usage.normalize_usage_payload(
+            sample_agy_payload(
+                gemini_weekly_rem=1.0,
+                gemini_weekly_reset="2026-12-28T18:00:00Z",  # implied start Dec 21, 2 days before obs!
+                gemini_5h_rem=0.80,
+                gemini_5h_reset="2026-12-23T21:00:00Z",
+            ),
+            usage.parse_utc("2026-12-23T18:06:53Z", "s_old_anchor"),
+            "primary",
+        )
+        s_old_anchor["identity"] = identity_block("aaaaaaaa")
+        diff_real_jump = usage.diff_snapshots(s_old_anchor, s2)
+        self.assertTrue(diff_real_jump["any_candidate_reset_jump"])
+        tr_real = {t["id"]: t for t in diff_real_jump["transitions"]}
+        self.assertEqual(tr_real["gemini-weekly"]["kind"], "premature_jump_candidate")
+        self.assertTrue(tr_real["gemini-weekly"]["candidate_reset_jump"])
+
+        # Attribution gate agrees on untouched sliding window.
+        attr = gate.evaluate_bundle(
+            {
+                "transitions": [
+                    {
+                        "before": {
+                            "account_id": "primary",
+                            "pool": "gemini",
+                            "window": "weekly",
+                            "status": "ACTIVE",
+                            "remaining_fraction": 1.0,
+                            "checked_at_utc": "2026-12-23T18:06:53Z",
+                            "reset_time_utc": "2026-12-30T18:07:00Z",
+                        },
+                        "after": {
+                            "account_id": "primary",
+                            "pool": "gemini",
+                            "window": "weekly",
+                            "status": "ACTIVE",
+                            "remaining_fraction": 1.0,
+                            "checked_at_utc": "2026-12-23T18:55:00Z",
+                            "reset_time_utc": "2026-12-30T18:55:00Z",
+                        },
+                    }
+                ]
+            }
+        )
+        self.assertEqual(attr["transitions"][0]["shape"], "untouched_sliding_window")
+        self.assertFalse(attr["transitions"][0]["premature_jump"])
+        self.assertEqual(attr["claim_gates"]["claim_local_reset_observed"]["decision"], "block")
+
 
 class FetchSignalsTests(unittest.TestCase):
     def test_nonfinite_timeouts_are_rejected_before_io(self) -> None:
@@ -1739,7 +2157,9 @@ class ForecastLogTests(unittest.TestCase):
     def test_fchmod_failure_closes_both_ledgers_without_appending(self) -> None:
         journal = load_script("forecast_log")
         usage = load_script("query_antigravity_usage")
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(
+            os.environ, {"VARUN_AGY_IDENTITY_JSON": json.dumps(IDENTITY_FIXTURE_SIGNALS)}
+        ):
             root = Path(tmp)
             input_usage = root / "usage.json"
             input_usage.write_text(json.dumps(sample_agy_payload()), encoding="utf-8")

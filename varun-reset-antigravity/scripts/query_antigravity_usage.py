@@ -15,6 +15,7 @@ import json
 import math
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -25,17 +26,27 @@ UNOPENED_RESET_MAX = datetime(1970, 1, 1, 0, 0, 1, tzinfo=timezone.utc)
 SOFT_LOCKOUT_THRESHOLD = 0.01  # Antigravity enforces a 1% pre-reservation floor.
 CANDIDATE_JUMP_DELTA = 0.05  # >= 5 percentage-point upward remaining jump.
 NATURAL_ROLLOVER_TOLERANCE = timedelta(minutes=10)
+SLIDING_UNTOUCHED_TOLERANCE = timedelta(minutes=2)
 WINDOW_DURATIONS = {
     "5h": timedelta(hours=5),
     "weekly": timedelta(days=7),
 }
 # Identity gate: `agy /usage` exposes no account identity, so snapshot pairing
-# binds on opaque fingerprints of account-bound local credentials. Only keys
+# binds on opaque fingerprints of account-bound local identity signals.
+# `agy_login_status_fp` (hashed principal from `agy login --status`, added in
+# agy 1.6.x) is primary and survives OAuth token refresh; `keychain_cred_fp`
+# remains the fallback for legacy snapshots and older agy versions. Only keys
 # listed here may verify a pair; labels like `--account-id` never do.
 IDENTITY_ENV_OVERRIDE = "VARUN_AGY_IDENTITY_JSON"
 KEYCHAIN_IDENTITY_SERVICE = "gemini"
-KEYCHAIN_IDENTITY_ACCOUNT = "antigravity"
-ACCOUNT_BOUND_IDENTITY_KEYS = ("keychain_cred_fp",)
+KEYCHAIN_IDENTITY_ACCOUNTS = ("antigravity-unified", "antigravity")
+KEYCHAIN_IDENTITY_ACCOUNT = KEYCHAIN_IDENTITY_ACCOUNTS[0]
+PRIMARY_ACCOUNT_IDENTITY_KEY = "agy_login_status_fp"
+FALLBACK_ACCOUNT_IDENTITY_KEYS = ("keychain_cred_fp",)
+ACCOUNT_BOUND_IDENTITY_KEYS = (PRIMARY_ACCOUNT_IDENTITY_KEY, *FALLBACK_ACCOUNT_IDENTITY_KEYS)
+LOGIN_STATUS_LINE_RE = re.compile(r"(?im)^\s*signed\s+in\s+as\s+(.+?)\s*$")
+LOGIN_STATUS_TRAILING_PAREN_RE = re.compile(r"(?:\s*\([^()]*\))+\.?\s*$")
+LOGIN_STATUS_ANGLE_ADDR_RE = re.compile(r"<([^<>\s]+)>")
 CREDENTIAL_SCOPE_CANDIDATE_PATHS = (
     "Library/Application Support/Antigravity/credential-user-scope",
     "Library/Application Support/antigravity/credential-user-scope",
@@ -89,7 +100,14 @@ def classify_pool(group_name: str, bucket_id: str) -> str:
     return "other"
 
 
-def classify_bucket_status(remaining_fraction: float, reset_dt: datetime | None) -> str:
+def classify_bucket_status(
+    remaining_fraction: float,
+    reset_dt: datetime | None,
+    *,
+    disabled: bool = False,
+) -> str:
+    if disabled:
+        return "DISABLED"
     if reset_dt is None:
         return "UNOPENED"
     if remaining_fraction <= 0.0:
@@ -103,33 +121,90 @@ def _fingerprint(raw: str) -> str:
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:IDENTITY_FINGERPRINT_CHARS]
 
 
-def _read_keychain_credential_fingerprint(timeout: float) -> dict[str, Any]:
-    """Fingerprint the agy login credential; emit the hash only, never the secret."""
+def _resolve_agy_bin(agy_bin: str) -> str | None:
+    resolved = shutil.which(agy_bin) if "/" not in agy_bin else agy_bin
+    if not resolved or not Path(resolved).exists():
+        return None
+    return resolved
+
+
+def _parse_login_status_principal(stdout: str) -> str | None:
+    """Extract and normalize the signed-in principal from `agy login --status`."""
+    for match in LOGIN_STATUS_LINE_RE.finditer(stdout or ""):
+        raw = match.group(1).strip()
+        raw = LOGIN_STATUS_TRAILING_PAREN_RE.sub("", raw).strip().rstrip(".").strip()
+        angle = LOGIN_STATUS_ANGLE_ADDR_RE.search(raw)
+        principal = angle.group(1).strip() if angle else raw
+        if principal and not any(ch.isspace() for ch in principal):
+            return principal.lower()
+    return None
+
+
+def _read_agy_login_status_fingerprint(agy_bin: str, timeout: float) -> dict[str, Any]:
+    """Fingerprint the signed-in account from `agy login --status`; emit hash only, never email."""
+    resolved = _resolve_agy_bin(agy_bin)
+    if not resolved:
+        return {"status": "unavailable", "reason": "agy binary not found"}
     try:
         proc = subprocess.run(
-            [
-                "security",
-                "find-generic-password",
-                "-s",
-                KEYCHAIN_IDENTITY_SERVICE,
-                "-a",
-                KEYCHAIN_IDENTITY_ACCOUNT,
-                "-w",
-            ],
+            [resolved, "login", "--status"],
             capture_output=True,
             text=True,
             timeout=timeout,
             check=False,
         )
     except (OSError, subprocess.TimeoutExpired) as exc:
-        return {"status": "unavailable", "reason": f"security unavailable: {type(exc).__name__}"}
-    secret = proc.stdout.strip()
-    if proc.returncode != 0 or not secret:
         return {
             "status": "unavailable",
-            "reason": f"security exited {proc.returncode} (item missing or access denied)",
+            "reason": f"agy login --status unavailable: {type(exc).__name__}",
         }
-    return {"status": "ok", "fp": _fingerprint(secret)}
+    if proc.returncode != 0:
+        return {
+            "status": "unavailable",
+            "reason": f"agy login --status exited {proc.returncode} (signed out or unsupported)",
+        }
+    principal = _parse_login_status_principal(proc.stdout)
+    if not principal:
+        return {
+            "status": "unavailable",
+            "reason": "agy login --status output did not contain a parseable signed-in principal",
+        }
+    return {"status": "ok", "fp": _fingerprint(principal)}
+
+
+def _read_keychain_credential_fingerprint(timeout: float) -> dict[str, Any]:
+    """Fingerprint the agy login credential; emit the hash only, never the secret."""
+    last_rc: int | None = None
+    for account in KEYCHAIN_IDENTITY_ACCOUNTS:
+        try:
+            proc = subprocess.run(
+                [
+                    "security",
+                    "find-generic-password",
+                    "-s",
+                    KEYCHAIN_IDENTITY_SERVICE,
+                    "-a",
+                    account,
+                    "-w",
+                ],
+                capture_output=True,
+                text=True,
+                timeout=timeout,
+                check=False,
+            )
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            return {"status": "unavailable", "reason": f"security unavailable: {type(exc).__name__}"}
+        secret = proc.stdout.strip()
+        if proc.returncode == 0 and secret:
+            return {"status": "ok", "fp": _fingerprint(secret), "slot": account}
+        last_rc = proc.returncode
+    return {
+        "status": "unavailable",
+        "reason": (
+            f"security exited {last_rc} (checked {', '.join(KEYCHAIN_IDENTITY_ACCOUNTS)}; "
+            "item missing or access denied)"
+        ),
+    }
 
 
 def _read_credential_scope_file() -> dict[str, Any]:
@@ -149,7 +224,7 @@ def _read_credential_scope_file() -> dict[str, Any]:
     return {"status": "unavailable", "reason": "credential-user-scope not found"}
 
 
-def collect_identity_signals(timeout: float) -> dict[str, Any]:
+def collect_identity_signals(timeout: float, agy_bin: str = "agy") -> dict[str, Any]:
     """Collect local login-identity fingerprints for snapshot pairing.
 
     Emits opaque fingerprint hashes only — never credential material or an
@@ -172,12 +247,14 @@ def collect_identity_signals(timeout: float) -> dict[str, Any]:
         "collected_at_utc": collected_at,
         "account_bound_keys": list(ACCOUNT_BOUND_IDENTITY_KEYS),
         "signals": {
+            "agy_login_status_fp": _read_agy_login_status_fingerprint(agy_bin, timeout),
             "keychain_cred_fp": _read_keychain_credential_fingerprint(timeout),
             "cred_scope_file": _read_credential_scope_file(),
         },
         "identity_note": (
-            "Opaque credential fingerprints bind readings across snapshots; labels "
-            "like --account-id are display-only and never prove binding."
+            "Opaque account fingerprints (`agy_login_status_fp` primary, `keychain_cred_fp` "
+            "fallback) bind readings across snapshots; labels like --account-id are "
+            "display-only and never prove binding."
         ),
     }
 
@@ -201,19 +278,41 @@ def _account_bound_fingerprints(identity: Any) -> dict[str, str]:
 def identity_binding_between(previous: dict[str, Any], current: dict[str, Any]) -> str:
     """Compare account-bound identity fingerprints across a snapshot pair.
 
-    Returns "verified" only when at least one account-bound fingerprint exists on
-    both sides and every shared one matches; a differing fingerprint returns
-    "mismatch" (the account switched); anything else returns "unverified". Local
-    labels never contribute to this decision.
+    `agy_login_status_fp` (refresh-stable hashed principal) is authoritative
+    whenever ok on both snapshots, preventing false mismatches from OAuth token
+    refresh in Keychain. Otherwise falls back to `keychain_cred_fp` when ok on
+    both snapshots for legacy compatibility. Local labels never contribute.
     """
     prev_fp = _account_bound_fingerprints(previous.get("identity"))
     curr_fp = _account_bound_fingerprints(current.get("identity"))
-    shared = [key for key in ACCOUNT_BOUND_IDENTITY_KEYS if key in prev_fp and key in curr_fp]
+    if PRIMARY_ACCOUNT_IDENTITY_KEY in prev_fp and PRIMARY_ACCOUNT_IDENTITY_KEY in curr_fp:
+        return (
+            "verified"
+            if prev_fp[PRIMARY_ACCOUNT_IDENTITY_KEY] == curr_fp[PRIMARY_ACCOUNT_IDENTITY_KEY]
+            else "mismatch"
+        )
+    shared = [key for key in FALLBACK_ACCOUNT_IDENTITY_KEYS if key in prev_fp and key in curr_fp]
     if not shared:
         return "unverified"
     if any(prev_fp[key] != curr_fp[key] for key in shared):
         return "mismatch"
     return "verified"
+
+
+def _is_untouched_sliding_bucket(bucket: dict[str, Any], observed_at: datetime) -> bool:
+    """Detect an untouched 100% bucket whose reset_time slides with wall clock (agy 1.6.x)."""
+    if bucket.get("status") != "ACTIVE":
+        return False
+    rem = bucket.get("remaining_fraction")
+    if isinstance(rem, bool) or not isinstance(rem, (int, float)) or rem < 1.0 - 1e-6:
+        return False
+    duration = WINDOW_DURATIONS.get(str(bucket.get("window") or ""))
+    reset_raw = bucket.get("reset_time_utc")
+    if duration is None or not reset_raw:
+        return False
+    reset_dt = parse_utc(reset_raw, "bucket.reset_time_utc")
+    implied_start = reset_dt - duration
+    return abs(implied_start - observed_at) <= SLIDING_UNTOUCHED_TOLERANCE
 
 
 def normalize_usage_payload(
@@ -253,21 +352,26 @@ def normalize_usage_payload(
                 raise UsageQueryError(f"bucket {bucket_id!r} has invalid remaining_fraction: {rem!r}")
             rem_f = float(rem)
 
+            raw_disabled = raw_bucket.get("disabled")
+            if raw_disabled is not None and not isinstance(raw_disabled, bool):
+                raise UsageQueryError(f"bucket {bucket_id!r} has invalid disabled flag: {raw_disabled!r}")
+            is_disabled = bool(raw_disabled)
+
             reset_raw = raw_bucket.get("reset_time")
             if reset_raw is None or (isinstance(reset_raw, str) and not reset_raw.strip()):
-                # agy omits `reset_time` entirely for never-opened windows (observed
-                # 2026-12-09); treat it like the epoch sentinel.
+                # agy omits `reset_time` entirely for never-opened or disabled windows
+                # (observed 2026-12-09 / 2026-12-24); treat it like the epoch sentinel.
                 reset_dt = None
-                if rem_f < 1.0 - 1e-6:
+                if not is_disabled and rem_f < 1.0 - 1e-6:
                     raise UsageQueryError(f"bucket {bucket_id!r} has no reset_time without full quota")
             else:
                 reset_dt = parse_utc(reset_raw, f"bucket {bucket_id!r} reset_time")
                 if reset_dt <= UNOPENED_RESET_MAX:
                     reset_dt = None
-                    if rem_f < 1.0 - 1e-6:
+                    if not is_disabled and rem_f < 1.0 - 1e-6:
                         raise UsageQueryError(f"bucket {bucket_id!r} has an unopened window without full quota")
             pool = classify_pool(group_name, bucket_id)
-            bucket_status = classify_bucket_status(rem_f, reset_dt)
+            bucket_status = classify_bucket_status(rem_f, reset_dt, disabled=is_disabled)
             duration = WINDOW_DURATIONS.get(window)
 
             if reset_dt is None:
@@ -276,6 +380,7 @@ def normalize_usage_payload(
                 resets_in_seconds = None
                 implied_start_utc = None
                 implied_start_bj = None
+                sliding_untouched = False
             else:
                 reset_utc_out = fmt_utc(reset_dt)
                 reset_bj_out = fmt_bj(reset_dt)
@@ -284,9 +389,30 @@ def normalize_usage_payload(
                     implied_dt = reset_dt - duration
                     implied_start_utc = fmt_utc(implied_dt)
                     implied_start_bj = fmt_bj(implied_dt)
+                    sliding_untouched = (
+                        bucket_status == "ACTIVE"
+                        and rem_f >= 1.0 - 1e-6
+                        and abs(implied_dt - observed_at) <= SLIDING_UNTOUCHED_TOLERANCE
+                    )
                 else:
                     implied_start_utc = None
                     implied_start_bj = None
+                    sliding_untouched = False
+
+            if is_disabled:
+                implied_note: str | None = (
+                    "Bucket disabled by parent (weekly) limit exhaustion; remaining_fraction "
+                    "does not represent usable 5h capacity."
+                )
+            elif sliding_untouched:
+                implied_note = (
+                    "Untouched 100% bucket whose reset_time slides with observed_at until "
+                    "the first request locks the window."
+                )
+            elif implied_start_utc is not None:
+                implied_note = "Rolling-window opening (first post-reset request), not exact server reset instant."
+            else:
+                implied_note = None
 
             entry = {
                 "id": bucket_id,
@@ -295,6 +421,8 @@ def normalize_usage_payload(
                 "group_models": group_desc,
                 "window": window,
                 "status": bucket_status,
+                "disabled": is_disabled,
+                "sliding_untouched": sliding_untouched,
                 "remaining_fraction": rem_f,
                 "remaining_pct": round(rem_f * 100.0, 2),
                 "used_pct": round((1.0 - rem_f) * 100.0, 2),
@@ -304,17 +432,14 @@ def normalize_usage_payload(
                 "resets_in_seconds": resets_in_seconds,
                 "implied_window_start_utc": implied_start_utc,
                 "implied_window_start_bj": implied_start_bj,
-                "implied_start_note": (
-                    "Rolling-window opening (first post-reset request), not exact server reset instant."
-                    if implied_start_utc is not None
-                    else None
-                ),
+                "implied_start_note": implied_note,
             }
             buckets.append(entry)
             pools_summary.setdefault(pool, {"group_name": group_name, "windows": {}})
             pools_summary[pool]["windows"][window] = {
                 "id": bucket_id,
                 "status": bucket_status,
+                "disabled": is_disabled,
                 "remaining_pct": entry["remaining_pct"],
                 "reset_time_bj": reset_bj_out,
             }
@@ -335,8 +460,8 @@ def normalize_usage_payload(
 
 
 def fetch_live_agy_usage(agy_bin: str, timeout: float) -> dict[str, Any]:
-    resolved = shutil.which(agy_bin) if "/" not in agy_bin else agy_bin
-    if not resolved or not Path(resolved).exists():
+    resolved = _resolve_agy_bin(agy_bin)
+    if not resolved:
         raise UsageQueryError(
             f"Antigravity CLI ({agy_bin!r}) not found in PATH; install agy or pass --agy-bin / --input-json."
         )
@@ -381,8 +506,11 @@ def validate_snapshot(obj: Any, label: str) -> None:
                 raise UsageQueryError(f"{prefix}.{field} must be a non-empty string")
         if bucket["pool"] not in ("gemini", "3p", "other"):
             raise UsageQueryError(f"{prefix}.pool is unknown")
-        if bucket["status"] not in ("ACTIVE", "UNOPENED", "SOFT_LOCKOUT", "LOCKED"):
+        if bucket["status"] not in ("ACTIVE", "UNOPENED", "SOFT_LOCKOUT", "LOCKED", "DISABLED"):
             raise UsageQueryError(f"{prefix}.status is unknown")
+        disabled_raw = bucket.get("disabled")
+        if disabled_raw is not None and not isinstance(disabled_raw, bool):
+            raise UsageQueryError(f"{prefix}.disabled must be a boolean")
         for field, maximum in (("remaining_fraction", 1), ("remaining_pct", 100)):
             number = bucket.get(field)
             if isinstance(number, bool) or not isinstance(number, (int, float)) or not 0 <= number <= maximum:
@@ -393,8 +521,12 @@ def validate_snapshot(obj: Any, label: str) -> None:
             raise UsageQueryError(f"{prefix}.reset_time_utc must use null for the epoch sentinel")
         fraction = bucket["remaining_fraction"]
         status = bucket["status"]
-        if status != classify_bucket_status(fraction, reset_at) or (status == "UNOPENED" and fraction < 1.0 - 1e-6):
-            raise UsageQueryError(f"{prefix}.status is inconsistent with remaining_fraction or reset_time_utc")
+        is_disabled = (status == "DISABLED") if disabled_raw is None else disabled_raw
+        if (
+            status != classify_bucket_status(fraction, reset_at, disabled=is_disabled)
+            or (status == "UNOPENED" and fraction < 1.0 - 1e-6)
+        ):
+            raise UsageQueryError(f"{prefix}.status is inconsistent with remaining_fraction, disabled, or reset_time_utc")
     identity = obj.get("identity")
     if identity is not None:
         if not isinstance(identity, dict) or not isinstance(identity.get("signals"), dict):
@@ -497,12 +629,47 @@ def diff_snapshots(previous: dict[str, Any], current: dict[str, Any]) -> dict[st
         natural_window_passed = (
             prev_reset is not None and curr_obs >= prev_reset - NATURAL_ROLLOVER_TOLERANCE
         )
-        reset_to_unopened = prev["status"] != "UNOPENED" and curr["status"] == "UNOPENED"
+        prev_disabled = prev["status"] == "DISABLED"
+        curr_disabled = curr["status"] == "DISABLED"
+        prev_sliding = _is_untouched_sliding_bucket(prev, prev_obs)
+        curr_sliding = _is_untouched_sliding_bucket(curr, curr_obs)
+        curr_duration = WINDOW_DURATIONS.get(str(curr.get("window") or ""))
+        curr_implied_start = (
+            curr_reset - curr_duration
+            if (curr_reset is not None and curr_duration is not None)
+            else None
+        )
+        sliding_window_settled = (
+            prev_sliding
+            and not curr_disabled
+            and curr["status"] != "UNOPENED"
+            and rem_delta <= 0.001
+            and curr_implied_start is not None
+            and prev_obs - SLIDING_UNTOUCHED_TOLERANCE
+            <= curr_implied_start
+            <= curr_obs + SLIDING_UNTOUCHED_TOLERANCE
+        )
+        reset_to_unopened = prev["status"] not in ("UNOPENED", "DISABLED") and curr["status"] == "UNOPENED"
         reset_shifted_forward = shift_seconds is not None and shift_seconds > 600
         large_forward_shift = shift_seconds is not None and shift_seconds > 1800
         upward_jump = rem_delta >= CANDIDATE_JUMP_DELTA
 
-        if (
+        if prev_disabled and curr_disabled:
+            kind = "unchanged"
+            candidate_reset_jump = False
+        elif curr_disabled:
+            kind = "disabled_by_parent_limit"
+            candidate_reset_jump = False
+        elif prev_disabled:
+            kind = "reenabled_from_disabled"
+            candidate_reset_jump = False
+        elif prev_sliding and (curr_sliding or curr["status"] == "UNOPENED"):
+            kind = "untouched_sliding_window"
+            candidate_reset_jump = False
+        elif sliding_window_settled:
+            kind = "normal_consumption" if rem_delta < -0.001 else "unchanged"
+            candidate_reset_jump = False
+        elif (
             reset_to_unopened
             or (upward_jump and (reset_shifted_forward or not natural_window_passed))
             or (large_forward_shift and not natural_window_passed)
@@ -574,11 +741,19 @@ def render_markdown(snapshot: dict[str, Any], diff_obj: dict[str, Any] | None) -
         "|---|---|---|---|---|---|---|",
     ]
     for b in snapshot["buckets"]:
-        reset_s = b["reset_time_bj"] or "未开窗 (UNOPENED)"
-        start_s = b["implied_window_start_bj"] or "—"
+        if b["status"] == "DISABLED":
+            rem_s = "N/A (周限停用 / disabled)"
+            reset_s = b["reset_time_bj"] or "周限停用 (DISABLED)"
+            start_s = "—"
+        else:
+            rem_s = f"{b['remaining_pct']:.2f}%"
+            reset_s = b["reset_time_bj"] or "未开窗 (UNOPENED)"
+            start_s = b["implied_window_start_bj"] or "—"
+            if b.get("sliding_untouched") and b["implied_window_start_bj"]:
+                start_s = f"{start_s} (未消费滑动)"
         lines.append(
             f"| `{b['id']}` | {b['pool']} | {b['window']} | {b['status']} | "
-            f"{b['remaining_pct']:.2f}% | {reset_s} | {start_s} |"
+            f"{rem_s} | {reset_s} | {start_s} |"
         )
     if diff_obj is not None:
         lines.append("")
@@ -595,11 +770,20 @@ def render_markdown(snapshot: dict[str, Any], diff_obj: dict[str, Any] | None) -
         for t in diff_obj["transitions"]:
             if "previous_status" not in t:
                 lines.append(f"- `{t['id']}`: {t['kind'].replace('_', ' ')}")
+            elif t["previous_status"] == "DISABLED" or t["current_status"] == "DISABLED":
+                prev_disp = "DISABLED" if t["previous_status"] == "DISABLED" else f"{t['previous_remaining_pct']:.2f}%"
+                curr_disp = "DISABLED" if t["current_status"] == "DISABLED" else f"{t['current_remaining_pct']:.2f}%"
+                shift_disp = f"{t['reset_shift_seconds']}s" if t.get("reset_shift_seconds") is not None else "N/A"
+                lines.append(
+                    f"- `{t['id']}` ({t['kind']}): {prev_disp} → {curr_disp}, "
+                    f"reset_shift={shift_disp}, natural_passed={t['natural_window_passed']}"
+                )
             else:
+                shift_disp = f"{t['reset_shift_seconds']}s" if t.get("reset_shift_seconds") is not None else "N/A"
                 lines.append(
                     f"- `{t['id']}` ({t['kind']}): {t['previous_remaining_pct']:.2f}% → "
                     f"{t['current_remaining_pct']:.2f}% ({t['remaining_delta_pct']:+.2f}pp), "
-                    f"reset_shift={t['reset_shift_seconds']}s, natural_passed={t['natural_window_passed']}"
+                    f"reset_shift={shift_disp}, natural_passed={t['natural_window_passed']}"
                 )
     return "\n".join(lines)
 
@@ -647,7 +831,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.diff or args.record:
             state_dir = args.state_dir.expanduser() if args.state_dir else default_state_dir()
             ledger_path = state_dir / "usage-snapshots.jsonl"
-            snapshot["identity"] = collect_identity_signals(args.timeout)
+            snapshot["identity"] = collect_identity_signals(args.timeout, agy_bin=args.agy_bin)
         if args.diff:
             existing = load_snapshots(ledger_path)
             if existing:
