@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **github-ops** (`github-ops` v1.20.41 → v1.20.42). Add a repository-to-organization pool blue-green cutover checklist to `references/workflow_operations.md`: audit hardcoded runner-label selectors and SLO monitors for repository vs. organization API scope, migrate warm read-only tool/dependency caches (never `.runner`/`.credentials` or job workspaces) before retiring legacy pools, pre-install OS packages required by workflows moving onto `NoNewPrivileges=yes` systemd runners, and defer deleting GitHub registrations for offline hosts until they reconnect for atomic teardown.
+- **frontend-visual-qa** (`frontend-visual-qa` v1.24.6 → v1.24.7). Add two observation guards to `references/browser-driving-and-observation-traps.md`: assert container-level horizontal overflow (`scrollWidth <= clientWidth`) and sibling box separation on dense flex/grid toolbars at both `1440px` and `1024px` viewports instead of relying on document-level scroll width alone (§13), and avoid sequential `boundingBox()` reflow races and `IntersectionObserver` reconnect races after state/filter resets by polling co-dependent geometry together via `expect.poll` + `Promise.all` and awaiting settled sentinels before scrolling (§14).
 - **macos-permissions** (`daymade-macos` v1.36.18 → v1.36.19). Retest through the original container after granting Local Network access. Consider a restart only when the same request still fails and evidence identifies a stale helper.
 - **github-ops** (`github-ops` v1.20.40 → v1.20.41). Reuse a matching post-recovery job on the recovered runner. Separate host slot wait from GitHub queue wait when measuring time to required checks passing.
 
