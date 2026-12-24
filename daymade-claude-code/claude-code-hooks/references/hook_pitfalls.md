@@ -4693,3 +4693,29 @@ action, and a nonblocking fault must not be reported as a healthy no-match.
   second case to refuse with no config change. Include a stale snapshot and
   a neighboring survivor. Read back the active health inventory and the
   surviving config groups through the consumer after a successful retirement.
+
+## 103. Weakening a write guard to unblock a legitimate task that actually lacks a reviewed write plane
+
+- **Symptom:** a production or remote-host write guard blocks an ad-hoc command
+  (such as `ssh <host> python3 ...`) during a legitimate operational update, and
+  the immediate reaction is to label the block a false positive and add an
+  exemption to the guard.
+- **Cause:** the guard's invariant — "all mutations to this protected host must
+  flow through a reviewed IaC, Make, or CI rollout target" — is sound. The real
+  defect is an asymmetric operational plane: the repo supports initial
+  provisioning and read-only audits, but lacks a narrow reviewed rollout target
+  for recurring incremental updates (such as expanding a policy allowlist or
+  ACL). Adding a broad exemption for ad-hoc remote interpreter commands weakens
+  the guard for every future caller.
+- **Fix:** before editing a write guard that blocked legitimate work, separate
+  two diagnoses:
+  1. **True classifier false positive** (e.g., misparsing a read-only command
+     or conflating an unrelated host; see Pitfall 98): tighten the classifier
+     with bidirectional healthy-read and protected-write fixtures.
+  2. **Missing sanctioned write plane**: keep the guard intact and add a narrow,
+     reviewed rollout target (with plan/diff inspection, fail-closed bounds, and
+     independent readback) in the infrastructure repo instead of punching an
+     ad-hoc SSH/script exemption into the hook.
+- **Verify:** keep the blocked ad-hoc remote-write command as a must-block
+  regression fixture on the guard, and confirm the new reviewed rollout target
+  executes cleanly and converges the intended target state.
