@@ -110,6 +110,7 @@ Determine which scenario applies:
 - **`docker pull` works but `docker build` still dies fetching base-image tokens (TLS/i-o timeout) on a WSL2 + Docker Desktop host, or every runbook proxy port on a Windows+v2rayN host silently died after a v2rayN upgrade** → buildkit direct-dials past the DD proxy override / v2rayN ≥7.17 LAN-port split (references/windows_host_tun_wsl_cascade.md §2026-08-23)
 - **Every Windows proxy port times out at TLS ClientHello while direct WSL IPv4 and Tailscale SSH still work, OR container `HTTPS_PROXY` works while container `--noproxy "*"` / Node direct HTTPS hangs on Docker Desktop** → Windows IPv4 `Duplicate`/APIPA fallback (Event 4199) or stale/multi-IP `host.docker.internal` in Windows `hosts` under `VpnKitTransparentProxy` ([Windows IPv4 Duplicate/APIPA & hosts drift](references/windows_host_tun_wsl_cascade.md#windows-ipv4-duplicateapipa-fallback-and-docker-desktop-transparent-proxy-hosts-drift))
 - **Containers reach public IPs (`1.1.1.1`) while host `curl` reaches LAN/WSL targets (`192.168.0.x`, `172.28.x`), yet containers time out on those LAN/WSL targets and get `Connection refused` from the gateway IP (e.g. `192.168.0.1:80`)** → Docker bridge IPAM subnet collision hijacking LAN/WSL routes inside the Docker VM (Step 2G-5)
+- **A container or CI builder behind a shared egress proxy reaches overseas endpoints (e.g. GitHub, container registries), yet large uploads or API requests to domestic cloud object storage or domestic cloud APIs stall or time out** → Domestic cloud endpoints missing from container `NO_PROXY`/`no_proxy` (both cases) and traversing the overseas proxy (Step 2G-6)
 - **`git clone` fails with `Connection closed by 198.18.x.x`** → two different mechanisms produce this; Step 2H separates them
 - **`gh api` / GitHub Actions reads fail with EOF or reset, or a proxy-generated 403 while ordinary HTTPS works** → first consult `~/.claude/references/site-access-matrix.md`; `gh` does not inherit the system proxy, so use its recorded explicit proxy and bounded retry. Treat remote Actions `pending/queued` as remote queue state, not proof of a local tunnel failure. A GitHub-origin `403`/`429` is separate: inspect rate-limit headers, error text, authentication and permissions before retrying or changing network path.
 - **Every domestic/DIRECT-rule site fails at once (TLS `unexpected EOF` mid-handshake, proxy-port CONNECT returns 503, Node CLIs report `UNKNOWN_CERTIFICATE_VERIFICATION_ERROR`) while proxied overseas sites keep working** → TUN DIRECT split-brain (Step 2J)
@@ -153,6 +154,7 @@ before changing the guest, then retest the original failed step.
 - If `docker pull` works but `docker build` `RUN apk add` fails instantly with `Connection refused` → OrbStack transparent proxy broken by TUN (Step 2G-1).
 - If container healthcheck shows `(unhealthy)` but app works → lowercase `http_proxy` leaked into container (Step 2G-4).
 - If containers reach public IPs while host reaches LAN/WSL targets, yet containers get `Connection refused` on the LAN gateway IP (e.g. `192.168.0.1:80`) and time out on other LAN/WSL hosts → a Docker bridge subnet overlaps the LAN or WSL2 vSwitch (Step 2G-5); restarting Docker Desktop preserves the colliding bridge and does not fix it.
+- If a container or CI builder behind a shared egress proxy recovers overseas endpoints while large uploads or API calls to domestic cloud storage/APIs stall or time out → domestic cloud domains are missing from the container's `NO_PROXY`/`no_proxy` (both cases) and are detouring through the overseas proxy (Step 2G-6).
 - If DNS resolves to `198.18.x.x` virtual IPs → a TUN is active, which is **not** by itself a diagnosis: under TUN every hostname resolves this way, on success as well as failure. Go to Step 2H to find out which mechanism you have.
 - If fake-IP connections fail but a fresh-IP `curl --resolve` succeeds, hostname-dependent resolution/forwarding is a suspect, not a proven cause. Use Step 2J for the multi-domain DIRECT failure pattern; for one recently moved domain, use [single-host DNS migration](references/single-host-dns-migration.md).
 - If `nc -z` succeeds on port 22 but SSH gets no banner (`kex_exchange_identification`) → Tailscale SSH proxy intercept (Step 5A). Confirm with `tcpdump -i any port 22` on the remote — 0 packets means Tailscale intercepts above the kernel.
@@ -623,7 +625,7 @@ EOF
 docker run --rm alpine:latest sh -c "apk update 2>&1 | head -3"
 ```
 
-**Four sub-problems and their fixes**:
+**Container and VM sub-problems and their fixes**:
 
 #### 2G-1: `docker build` fails but host works (most common with OrbStack + Shadowrocket)
 
@@ -831,6 +833,39 @@ docker network inspect <bridge-id> \
 4. **Single-file bind-mount caveat**: if you also update a single-file bind-mounted scrape or proxy config (e.g. host file mounted to `/etc/vmagent/scrape.json`), back up the original first and write **in-place** to preserve the inode; `mv` / `os.replace` swaps the inode and leaves the running container reading the stale config across hot reloads (`/-/reload`).
 
 **Verify**: Probe the original LAN/WSL endpoints from the affected container's network namespace (`HTTP 200`), then read back the consuming service's own target/health endpoint (e.g. `/api/v1/targets`) to confirm every recovered target reports `up`.
+
+#### 2G-6: Container or CI builder proxies domestic cloud uploads/APIs through an overseas egress proxy
+
+**Symptom**: A container or CI builder behind a shared egress proxy (`HTTP_PROXY`/`HTTPS_PROXY`) recovers overseas endpoints (such as GitHub or container registries), yet large uploads or API requests to domestic cloud object storage or domestic cloud APIs silently stall or time out because they also traverse the overseas proxy.
+
+**Check**: Inspect the container's effective `NO_PROXY` and `no_proxy` (both cases — different SDKs and HTTP clients honor only one, and Compose/daemon/CI runner config can set or override only one case) without printing credential-bearing proxy URLs:
+
+```bash
+# Inspect effective NO_PROXY / no_proxy inside the container (never dump proxy URLs containing credentials)
+docker exec "$CONTAINER" sh -c 'printf "NO_PROXY=%s\nno_proxy=%s\n" "${NO_PROXY:-<unset>}" "${no_proxy:-<unset>}"'
+```
+
+Confirm every required domestic cloud object-storage and API domain suffix is exempted in **both** variables using syntax the container's HTTP client/SDK supports (see [NO_PROXY syntax pitfalls](references/proxy_conflict_reference.md#no_proxy-syntax-pitfalls)).
+
+**Fix**: Add the domestic cloud object-storage and API domains to **both** `NO_PROXY` and `no_proxy` in the container or CI builder's effective environment (preserving existing loopback and internal bypass entries), then recreate or reload the container/job so the process picks up both variables.
+
+**Verify (dual-direction probe inside the container)**: Do not treat overseas reachability alone as proof that container egress is healthy. Run both probes inside the affected container's network namespace:
+
+```bash
+# 1. Overseas endpoint succeeds via the configured egress proxy
+docker exec "$CONTAINER" curl -sS -o /dev/null \
+  -w 'overseas(via-proxy): code=%{http_code} connect=%{http_connect} remote=%{remote_ip} appconnect=%{time_appconnect}s\n' \
+  --max-time 15 https://api.github.com/
+
+# 2. Domestic cloud endpoint connects directly without proxy
+docker exec "$CONTAINER" curl -sS -o /dev/null \
+  -w 'domestic(direct): code=%{http_code} connect=%{http_connect} remote=%{remote_ip} appconnect=%{time_appconnect}s\n' \
+  --max-time 15 "https://<domestic-cloud-endpoint>/"
+```
+
+Require **both** directions to pass:
+- The overseas probe returns a non-`000` HTTP status through the proxy (`connect=200` for an HTTP CONNECT proxy, or `remote` matching the configured proxy address for SOCKS).
+- The domestic cloud probe returns a non-`000` HTTP status directly without proxy (`connect=000` and `remote` resolves to the domestic cloud endpoint's IP rather than the proxy host). When the failing workload uses a language SDK rather than `curl`, replay a bounded request through that SDK inside the container to confirm it honors the updated `NO_PROXY`/`no_proxy` syntax.
 
 ### Step 2H: SSH/Git Failing Through a TUN (`Connection closed by 198.18.x.x`)
 
