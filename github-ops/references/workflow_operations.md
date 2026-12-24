@@ -676,19 +676,23 @@ gh workflow view workflow-name --yaml
 
 ### Workflow Performance Monitoring
 
-Before adding runners or blaming queue congestion when CI feels slow, break
-observed runs into three durations and bind each job to its actual execution
-pool:
+For PR throughput, measure from the run-triggering push or PR event to the
+last required check passing for that revision. Bind each job to its actual
+runner and separate the intervals that explain that elapsed time.
 
-1. **Queue wait** (`job.started_at - job.created_at`) — separates runner
-   saturation from slow execution (a negative value indicates a carried-over
-   job from a partial rerun; exclude it from queue-wait averages).
-2. **Setup, checkout, and post-job cleanup** (`Set up job`, `actions/checkout`,
+1. **GitHub queue wait** (`job.started_at - job.created_at`, when available).
+   A negative value indicates a carried-over job from a partial rerun. Exclude
+   it from queue-wait averages.
+2. **Host slot wait after assignment**. Use the runner's slot-acquisition logs
+   or timed job-hook events. A long `Set up runner` step locates the delay but
+   can include other work. Record the slot interval as unknown if the hook
+   evidence cannot isolate it.
+3. **Setup, checkout, and post-job cleanup** (`Set up job`, `actions/checkout`,
    package/system installs, and `Complete job` workspace wipes).
-3. **Workload execution** (serial test loops, single-threaded suites, builds).
+4. **Workload execution** (serial test loops, single-threaded suites, builds).
 
 ```bash
-# Get average run duration
+# Get elapsed times for runs of one workflow
 gh run list --workflow=ci --limit 50 --json createdAt,updatedAt | \
   jq '[.[] | ((.updatedAt | fromdate) - (.createdAt | fromdate))] | add / length'
 
@@ -959,12 +963,25 @@ operator procedure; no bundled tool enforces its deployment or process boundarie
    exact `RUNNER_NAME`). Land the selector/reuse code and test update first — or
    keep the new listener stopped until merged — so it does not reject live PR runs
    on admission.
+
+   **Repository-to-organization pool blue-green cutover checklist:**
+   - **Audit hardcoded runner-label selectors and SLO monitors before switching scope:** grep CI proof-reuse scripts (for example, `TRUSTED_RUNNER_LABEL`), dispatch allowlists, and monitoring scripts for repository-scoped runner endpoints (`repos/OWNER/REPO/actions/runners`) or legacy pool label names. Derive the API scope (`orgs/<org>/actions/runners` vs. `repos/OWNER/REPO/actions/runners`) from the configured pool scope so organization-scoped pools neither trigger false offline alerts nor miss proof reuse.
+   - **Migrate warm heavy caches before retiring the legacy pool:** before stopping legacy repository-scoped runners, pre-warm or copy persistent read-only tool and dependency caches (such as Python virtual environments, bare Git object mirrors, and Playwright browser binaries) into the new organization-scoped runner cache volumes so the first wave of PRs does not hit cold-cache timeouts. Never copy `.runner`/`.credentials` registration state or job `_work` workspaces.
+   - **Audit OS package installs under hardened systemd units (`NoNewPrivileges=yes`):** workflows moving from permissive containers or host users onto systemd-hardened runners cannot run `sudo apt-get` at job time because `NoNewPrivileges=yes` blocks setuid escalation. Pre-install required OS packages (such as document converters or system libraries) in the host baseline before routing workflows to those runners.
+   - **Defer deleting GitHub registrations for offline hosts until they return online:** when retiring legacy registrations across a multi-host fleet, keep an offline host's GitHub registration intact until the host reconnects, then retire its container or systemd unit, unused state volume, and GitHub registration together in one window. Removing the remote registration while an offline host's service remains configured triggers zombie reconnect loops and CPU spin as soon as that host comes back online.
 5. **Accept the actual job on the intended runner.** Read the run's exact SHA and
    specific job's runner ID/name, labels, steps and terminal conclusion. Registration,
    `online`, a network probe or another runner's successful job cannot establish
-   the new runner's capability. Reuse an existing matching run when available;
-   dispatch/rerun only within the task's authorization. For a parallel-capacity
-   claim, also verify overlapping actual job execution and host resource budgets.
+   the target runner's capability. First look for an in-flight or completed
+   ordinary job on that exact runner that covers the requested workload. For
+   recovery, require it to have started after the runner reconnected. Let a
+   matching in-flight job finish. If a suitable ordinary job is unavailable,
+   use an existing targeted workflow or canary that covers the same requirement,
+   within the task's dispatch authorization. A shared-label
+   run may land on any matching runner. Check the actual assignment before
+   accepting its result. Report the runner as connected and job acceptance as
+   pending if no matching job has finished. For a parallel-capacity claim, also
+   verify overlapping actual job execution and host resource budgets.
    On failure, read the failed job/step and that runner's current Worker diagnostics
    before changing configuration. Report pending, offline, busy and failed states
    separately; stop once the requested workload and capacity claim are evidenced.
