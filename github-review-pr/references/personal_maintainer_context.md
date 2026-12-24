@@ -241,6 +241,17 @@ When the prospective merge tree equals the current base tree, choose
 `CLOSE_AS_SUPERSEDED`. Do not manufacture an empty merge or keep asking the contributor
 to repair behavior that no longer exists in the landing result.
 
+For long-open or Draft PRs that have fallen far behind `main` or accumulated severe
+merge conflicts, verify the underlying live runtime, cloud, or security state before
+deferring them indefinitely or closing them as obsolete. If live state confirms the
+underlying issue is gone or superseded, choose `CLOSE_AS_SUPERSEDED` and preserve the
+branch history on authorized close (`--delete-branch` omitted). If the draft itself is
+too stale to repair cleanly while the underlying defect or excessive-privilege risk
+still exists live, apply
+[split lossless closure](remediation_and_landing.md#close-a-stale-or-conflicted-pr-losslessly):
+close the stale draft without deleting its branch and track the live debt in a clean
+issue anchored to current `main`.
+
 ## Present the Maintainer Decision First
 
 After verified findings, state one decision and the owner of the next action:

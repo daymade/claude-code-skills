@@ -267,6 +267,38 @@ Verify the final PR is closed and not merged, and report the policy basis plus e
 head/base SHAs. Never call a declined PR superseded unless current main independently
 contains its complete intended behavior.
 
+## Close a Stale or Conflicted PR Losslessly
+
+Separate **branch staleness or merge conflicts** from **live system state**. Do not
+leave a long-open or Draft PR permanently deferred solely because its branch is old,
+far behind base, or conflicted, and do not close it as obsolete without verifying
+whether the underlying runtime, cloud, or security debt still exists live.
+
+Before proposing or executing closure, inspect the target system's current live state
+(read-only runtime, cloud, or security verification) alongside the immutable Git
+snapshot ledger. Recheck the live PR head and current base immediately before any
+write. Every external write — closing the PR, posting an explanatory comment, and
+opening a follow-up tracking issue — remains separately authorized under
+[Interpret Authorization Narrowly](#interpret-authorization-narrowly).
+
+1. **Live state confirms the issue is resolved or superseded by current base:** attach
+   the live-state verification evidence (when commenting is authorized) and close the
+   PR **without `--delete-branch`** so the full branch ref and commit history remain
+   intact for auditability. Independently read back that the PR is closed, unmerged,
+   and its branch ref still exists.
+2. **Draft is too stale or conflicted to land cleanly, while the underlying defect or
+   excessive-privilege risk remains live (split lossless closure):** close the stale
+   draft **without `--delete-branch`** (recording the live-state verification evidence
+   and exact head/base SHAs when commenting is authorized) and open a clean tracking
+   issue or decision record anchored to current base to carry the verified residual
+   debt, linking back to the closed PR and preserved branch ref. Independently read
+   back the closed PR state, preserved branch ref, and newly created issue URL/state so
+   retiring an unmergeable draft never buries an active runtime or security risk.
+
+GitHub CLI readback verifies PR closure, branch retention, and follow-up issue
+creation; live runtime/cloud/security verification is an operator check against the
+target environment and is not enforced by GitHub or this Skill's scripts.
+
 ## Land the PR
 
 <a id="obtain-the-personal-per-pr-confirmation"></a>

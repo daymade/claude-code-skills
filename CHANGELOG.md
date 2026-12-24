@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **github-review-pr** (`github-review-pr` v1.4.13 → v1.4.14). Add live-state-first stale/conflicted PR governance to `SKILL.md` (§9), `references/remediation_and_landing.md`, and `references/personal_maintainer_context.md`: verify live runtime, cloud, or security state before deferring or closing long-open/Draft PRs, preserve branch history (`--delete-branch` omitted) when live state confirms resolution or supersession, and use split lossless closure (close stale draft without deleting its branch plus open a clean current-base tracking issue) whenever the underlying defect or excessive-privilege risk remains live.
+- **github-ops** (`github-ops` v1.20.41 → v1.20.42). Add multi-host self-hosted runner fleet straggler drift triage to `references/workflow_operations.md` (indexed from `SKILL.md`): query the failed job's exact `runner_name` when a PR fails with an infrastructure-main already-fixed hook/allowlist/config error, diff live host state against infrastructure `main`, verify `busy: false` via GitHub API, sync minimal scope on that single node without disturbing healthy peers, read back on-host hashes/config, and rerun only the failed job.
 - **macos-permissions** (`daymade-macos` v1.36.18 → v1.36.19). Retest through the original container after granting Local Network access. Consider a restart only when the same request still fails and evidence identifies a stale helper.
 - **github-ops** (`github-ops` v1.20.40 → v1.20.41). Reuse a matching post-recovery job on the recovered runner. Separate host slot wait from GitHub queue wait when measuring time to required checks passing.
 
