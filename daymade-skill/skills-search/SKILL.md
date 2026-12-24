@@ -42,6 +42,10 @@ uv run --script <skill-dir>/scripts/local_sources.py list
 uv run --script <skill-dir>/scripts/local_sources.py search '<capability>' --tier owned
 ```
 
+For an inventory of repositories someone maintains, follow
+[verify repository maintenance](references/local-repository-search.md#verify-repository-maintenance)
+before attributing or counting sources.
+
 For a task in a Git project, add `--project '<current-task-repository-root>'` to
 that search. This includes committed `.claude/skills` and `.agents/skills` at
 `HEAD` alongside every owned catalog; use the reference's explicit ref/root

@@ -50,6 +50,18 @@ For a non-marketplace Git repository, explicitly supply one or more exact
 Skills that merely happen to be tracked elsewhere. A source lacking both a
 marketplace declaration and configured roots reports an error, not an empty hit.
 
+## Verify repository maintenance
+
+Use `owned` and `trusted` as configured search tiers. For a maintenance inventory,
+resolve each source's Git remote to the exact repository and check the host's
+fork and parent record when available. Verify its maintenance role separately
+using repository-specific evidence such as a maintainer roster or documented
+release responsibility. Treat namespaces and local patches as clues only.
+
+Count a fork among primary sources only with evidence that it is maintained in
+that role. Mark unsupported maintenance roles as unverified. Keep all configured
+sources eligible for discovery according to their existing tier and priority.
+
 ## Progressive search and readback
 
 ```bash
