@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **macos-permissions** (`daymade-macos` v1.36.18 → v1.36.19). Retest through the original container after granting Local Network access. Consider a restart only when the same request still fails and evidence identifies a stale helper.
+- **github-ops** (`github-ops` v1.20.40 → v1.20.41). Reuse a matching post-recovery job on the recovered runner. Separate host slot wait from GitHub queue wait when measuring time to required checks passing.
+
 - **claude-code-hooks** (`daymade-claude-code` v5.3.80 → v5.3.81). Document how to triage legitimate operational blocks between true classifier false positives and a missing reviewed write plane (Pitfall 103), keeping ad-hoc remote-write guards intact while adding narrow reviewed rollout targets.
 - **frontend-visual-qa** (`frontend-visual-qa` v1.24.5 → v1.24.6). Add the redesign baseline-parity gate to `references/blind-perceptual-critic.md` (linked from `SKILL.md` §4): for visual, layout, or IA overhauls of already-used surfaces, append scale-matched pre-change baseline full-viewport PNG(s), a neutral pre-change capability & spatial-paradigm inventory (with explicit user-approved retirements), and observed Level A/B workflow-parity outcomes to the blind brief (excluding author rationale and diffs), treating unapproved primary canvas paradigm replacement or high-frequency power-workflow removal as a P0 Blocker (`NO_GO`, `"status": "fail"`), clarifying `visual_review_gate.mjs` candidate bindings and missing-baseline partial verdicts alongside `Refactor Preservation` in `references/journey-and-page-contracts.md`.
 - **varun-reset-antigravity** and **ai-quota-calibrator** (`varun-reset-antigravity` v1.1.0 → v1.2.0, `ai-quota-calibrator` v1.2.5 → v1.3.0). Compatibility fixes and calibration guards for `agy 1.6.x`:
