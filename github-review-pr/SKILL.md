@@ -496,6 +496,25 @@ Check at least these dimensions when relevant:
 - Test coverage of the changed behavior, including failure and regression paths.
 - Documentation and operational instructions required by the implementation change.
 
+Apply these targeted review probes whenever the diff touches their failure surface:
+
+- **DB migration environment parity.** For migrations touching privileges,
+  tables/views/sequences, or extension GUCs (for example, `pgvector`
+  `hnsw.*`/`ivfflat.*`), do not treat a local Docker superuser single-connection
+  pass as sufficient. Verify parity against managed non-superuser cloud
+  PostgreSQL (`rolsuper = false`, plus **fresh-connection** extension library
+  loading so custom GUC behavior holds before any prior query loads the
+  extension) and confirm target-schema `ALTER DEFAULT PRIVILEGES` covers
+  `TABLES`, `SEQUENCES`, and `FUNCTIONS` for the actual executing and
+  application roles.
+- **Anti-mock-drift & adjacent adversarial probes.** For heuristic
+  ranking/filtering or API-to-UI adapter PRs, verify that tests validate against
+  real wire shapes and values (shared schemas, typed contracts, or recorded
+  fixtures) rather than hand-written mock literals that can drift silently from
+  the producer. Pair happy-path checks with 2–3 adjacent adversarial cases on
+  realistic data — such as exact-title/ID preservation, compound-word/homonym
+  collision, and tenant/role isolation — to catch collateral regressions.
+
 Do not spend report space on style preferences or speculative edge cases with no
 plausible execution path.
 
