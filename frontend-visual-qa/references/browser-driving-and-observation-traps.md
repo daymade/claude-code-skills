@@ -872,3 +872,42 @@ Check at minimum:
   partial evidence — say which states the report covers;
 - parity with the named reference and the project's tokens/assets before
   applying generic taste rules.
+
+## 13. Container-level horizontal overflow and sibling overlap
+
+Passing a document-level check (`document.documentElement.scrollWidth <= document.documentElement.clientWidth`)
+does not prove that internal flex or grid toolbars are free of clipping or
+sibling overlap. For example, `flex-wrap: nowrap` paired with a mismatched
+`@container` or viewport breakpoint can silently collide controls inside a panel
+without triggering page horizontal scroll.
+
+Explicitly assert container overflow (`container.scrollWidth <= container.clientWidth`)
+and sibling separation (`leftBox.right + gap <= rightBox.left`, where `gap` is
+the minimum intended separation) on dense toolbars across both desktop
+(`1440px`) and tablet/narrow-desktop (`1024px`) viewports. Inspect the opened
+screenshot alongside the DOM geometry rather than trusting the document scroll
+width alone.
+
+## 14. Async layout-settle and observer reconnect races in Playwright assertions
+
+Never compare two sequential `await locator.boundingBox()` calls immediately
+after a state change, filter reset, or viewport resize: transient reflow
+between the two awaits produces false overlap or drift flakes. Sample
+co-dependent geometry together inside a single polling snapshot until settled:
+
+```ts
+await expect
+  .poll(async () => {
+    const [leftBox, rightBox] = await Promise.all([
+      left.boundingBox(),
+      right.boundingBox(),
+    ]);
+    return Boolean(leftBox && rightBox && leftBox.right + gap <= rightBox.left);
+  })
+  .toBe(true);
+```
+
+Likewise, when testing infinite scroll or lazy pagination after a filter or
+query reset, await the re-attached `IntersectionObserver` or settled sentinel
+state before dispatching the next scroll step; scrolling while the previous
+observer is still detaching drops the trigger and looks like broken pagination.

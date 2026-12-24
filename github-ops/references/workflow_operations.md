@@ -1010,6 +1010,12 @@ operator procedure; no bundled tool enforces its deployment or process boundarie
    exact `RUNNER_NAME`). Land the selector/reuse code and test update first — or
    keep the new listener stopped until merged — so it does not reject live PR runs
    on admission.
+
+   **Repository-to-organization pool blue-green cutover checklist:**
+   - **Audit hardcoded runner-label selectors and SLO monitors before switching scope:** grep CI proof-reuse scripts (for example, `TRUSTED_RUNNER_LABEL`), dispatch allowlists, and monitoring scripts for repository-scoped runner endpoints (`repos/OWNER/REPO/actions/runners`) or legacy pool label names. Derive the API scope (`orgs/<org>/actions/runners` vs. `repos/OWNER/REPO/actions/runners`) from the configured pool scope so organization-scoped pools neither trigger false offline alerts nor miss proof reuse.
+   - **Migrate warm heavy caches before retiring the legacy pool:** before stopping legacy repository-scoped runners, pre-warm or copy persistent read-only tool and dependency caches (such as Python virtual environments, bare Git object mirrors, and Playwright browser binaries) into the new organization-scoped runner cache volumes so the first wave of PRs does not hit cold-cache timeouts. Never copy `.runner`/`.credentials` registration state or job `_work` workspaces.
+   - **Audit OS package installs under hardened systemd units (`NoNewPrivileges=yes`):** workflows moving from permissive containers or host users onto systemd-hardened runners cannot run `sudo apt-get` at job time because `NoNewPrivileges=yes` blocks setuid escalation. Pre-install required OS packages (such as document converters or system libraries) in the host baseline before routing workflows to those runners.
+   - **Defer deleting GitHub registrations for offline hosts until they return online:** when retiring legacy registrations across a multi-host fleet, keep an offline host's GitHub registration intact until the host reconnects, then retire its container or systemd unit, unused state volume, and GitHub registration together in one window. Removing the remote registration while an offline host's service remains configured triggers zombie reconnect loops and CPU spin as soon as that host comes back online.
 5. **Accept the actual job on the intended runner.** Read the run's exact SHA and
    specific job's runner ID/name, labels, steps and terminal conclusion. Registration,
    `online`, a network probe or another runner's successful job cannot establish
