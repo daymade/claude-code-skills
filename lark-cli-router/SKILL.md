@@ -276,14 +276,38 @@ check above, and verify its own target result rather than assuming access.
   audience permissions and write a clickable `rich_text` link segment
   (`{"type":"link","text":"<filename>","link":"https://<tenant>/file/<file_token>"}`)
   instead.
-- **Download output paths.** `docs +media-download` and `drive +download`
-  allow `--output` paths under the current working directory, the temp root,
-  or `~/files`. The temp root is `/tmp` on Unix and the account's temp directory
-  on Windows. Paths outside those roots are rejected with `unsafe output path`
-  (exit code 2). Use one of those roots, or change into the destination
-  directory and pass a relative filename to `--output` (the built-in denylist
-  still applies). The raw `lark-cli api GET ... --output ...` form can reach
-  the HTTP request with an output path outside these roots.
+- **Input and output file paths (built-in allowlist).** Output flags
+  (`docs +media-download`, `drive +download`,
+  `base +record-download-attachment` `--output`) and input file flags (such as
+  `drive +upload --file <path>`, `sheets +cells-set --writes @<file>`,
+  `sheets +batch-update --operations @<file>`, and
+  `lark-cli api ... --data @<file>`) enforce the same built-in allowlist: paths
+  must resolve under the current working directory, the temp root (`/tmp` on
+  Unix; the account's temp directory on Windows), or `~/files`. Paths outside
+  those roots (for example an external drive or another workspace directory)
+  fail with exit code `2` (`unsafe output path` / `unsafe file path` /
+  `is outside the built-in allowlist`). Place or stage the file inside an
+  allowed root (CWD, `/tmp`, or `~/files`), `cd` into the file's directory and
+  pass a relative filename (the built-in denylist still applies), or pipe via
+  `-` on flags that support stdin (such as `--writes -` or `--data -`). The raw
+  `lark-cli api GET ... --output ...` form can reach the HTTP request with an
+  output path outside these roots.
+- **No query strings or fragments in `lark-cli api` paths.** Never append
+  `?query` or `#fragment` to the `<path>` argument of `lark-cli api` (it exits
+  `2` with `path must not contain a query string or fragment`). Pass all query
+  parameters via `--params '{"key":"val"}'` instead.
+- **Non-JSON `lark-cli api GET` responses without `--output` pollute CWD.**
+  When an endpoint returns non-JSON content such as `text/plain` or binary data
+  (for example
+  `lark-cli api GET /open-apis/minutes/v1/minutes/<minute_token>/transcript --params '{"need_speaker":true}' --as user`)
+  and `--output` is omitted, `lark-cli` does not print the body to stdout; it
+  silently writes a file such as `download.txt` into the current working
+  directory and prints only metadata JSON
+  (`{"content_type":"text/plain","saved_path":"<cwd>/download.txt",...}`),
+  which can dirty a Git worktree or service runtime directory. Always pass an
+  explicit `--output /tmp/<file>` (or a dedicated scratch/output path) for
+  non-JSON / binary / `text/plain` `lark-cli api GET` calls and clean up
+  temporary files afterward.
 - **Sheet metadata.** `sheets +info` is absent (observed in lark-cli 1.0.96). Use
   `sheets +workbook-info` to list worksheets. To query sheet IDs, titles, and
   grid properties through the Sheets v3 API, run the following command.
