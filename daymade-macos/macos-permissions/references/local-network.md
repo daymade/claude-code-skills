@@ -74,16 +74,19 @@ Container and VM runtimes (such as OrbStack or Docker Desktop) route container
 egress through an app helper whose Local Network grant is evaluated separately
 from host CLI tools.
 
-- **Symptom:** host CLI requests through a LAN proxy succeed while container
-  image pulls or container egress fail (for example, `Bad Gateway`), and
-  kernel/unified logs show `NECP` / `error: 65` drops attributed to the helper
-  app's bundle ID.
-- **Action:** within the task's permission-repair authorization, grant Local
-  Network access through the real user session UI — on an authorized remote Mac,
-  use an existing background ARD/remote-control route rather than redirecting a
-  routine Allow prompt to the user. Because a helper or daemon started before
-  the grant may retain the prior denial, **restart the pre-grant app/daemon
-  process** (within the task's process-restart authorization and after checking
-  in-flight work) so the new grant takes effect, handle any follow-up helper
-  admin prompt (such as relinking the Docker socket), and verify through the
-  original failing container command rather than a host CLI probe.
+- **Diagnose the failed path.** Compare the failing container's request with a
+  host request through the same LAN proxy to the same endpoint. If the host
+  works and the container times out or returns `Bad Gateway`, inspect the
+  responsible app's Local Network setting in the correct user session.
+  Attributed `NECP` / `error: 65` logs can support the diagnosis when present.
+- **Retest after the grant.** Within the task's permission-repair authorization,
+  grant access through the actual user session. On an authorized remote Mac,
+  prefer a verified background control path. Repeat the original request in
+  the existing container with its normal proxy and TLS settings. If it succeeds,
+  let the existing workload reconnect and verify its result with the consumer.
+- **Escalate on continued failure.** If the same request still fails, recheck
+  the effective grant and the responsible helper's launch context. Restart the
+  affected app or daemon only when evidence points to a pre-grant helper
+  retaining the denial, the restart is authorized, and affected workloads have
+  been checked for in-flight work. Handle any follow-up helper prompt, such as
+  relinking the Docker socket, and repeat the same container check.

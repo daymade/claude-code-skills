@@ -676,19 +676,23 @@ gh workflow view workflow-name --yaml
 
 ### Workflow Performance Monitoring
 
-Before adding runners or blaming queue congestion when CI feels slow, break
-observed runs into three durations and bind each job to its actual execution
-pool:
+For PR throughput, measure from the run-triggering push or PR event to the
+last required check passing for that revision. Bind each job to its actual
+runner and separate the intervals that explain that elapsed time.
 
-1. **Queue wait** (`job.started_at - job.created_at`) — separates runner
-   saturation from slow execution (a negative value indicates a carried-over
-   job from a partial rerun; exclude it from queue-wait averages).
-2. **Setup, checkout, and post-job cleanup** (`Set up job`, `actions/checkout`,
+1. **GitHub queue wait** (`job.started_at - job.created_at`, when available).
+   A negative value indicates a carried-over job from a partial rerun. Exclude
+   it from queue-wait averages.
+2. **Host slot wait after assignment**. Use the runner's slot-acquisition logs
+   or timed job-hook events. A long `Set up runner` step locates the delay but
+   can include other work. Record the slot interval as unknown if the hook
+   evidence cannot isolate it.
+3. **Setup, checkout, and post-job cleanup** (`Set up job`, `actions/checkout`,
    package/system installs, and `Complete job` workspace wipes).
-3. **Workload execution** (serial test loops, single-threaded suites, builds).
+4. **Workload execution** (serial test loops, single-threaded suites, builds).
 
 ```bash
-# Get average run duration
+# Get elapsed times for runs of one workflow
 gh run list --workflow=ci --limit 50 --json createdAt,updatedAt | \
   jq '[.[] | ((.updatedAt | fromdate) - (.createdAt | fromdate))] | add / length'
 
@@ -968,9 +972,16 @@ operator procedure; no bundled tool enforces its deployment or process boundarie
 5. **Accept the actual job on the intended runner.** Read the run's exact SHA and
    specific job's runner ID/name, labels, steps and terminal conclusion. Registration,
    `online`, a network probe or another runner's successful job cannot establish
-   the new runner's capability. Reuse an existing matching run when available;
-   dispatch/rerun only within the task's authorization. For a parallel-capacity
-   claim, also verify overlapping actual job execution and host resource budgets.
+   the target runner's capability. First look for an in-flight or completed
+   ordinary job on that exact runner that covers the requested workload. For
+   recovery, require it to have started after the runner reconnected. Let a
+   matching in-flight job finish. If a suitable ordinary job is unavailable,
+   use an existing targeted workflow or canary that covers the same requirement,
+   within the task's dispatch authorization. A shared-label
+   run may land on any matching runner. Check the actual assignment before
+   accepting its result. Report the runner as connected and job acceptance as
+   pending if no matching job has finished. For a parallel-capacity claim, also
+   verify overlapping actual job execution and host resource budgets.
    On failure, read the failed job/step and that runner's current Worker diagnostics
    before changing configuration. Report pending, offline, busy and failed states
    separately; stop once the requested workload and capacity claim are evidenced.
