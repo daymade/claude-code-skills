@@ -206,3 +206,58 @@ Verification outputs:
   - `--overlay`: `R = ref`, `G = B = out` (alignment/fringe check).
   - `--diff`: `R = base`, `G = B = out` (cyan = brightened, red = darkened).
   - `--diffheat`: `|out - base| * gain` in Turbo colormap (dark = zero change).
+
+Ring-band means are necessary but not sufficient: two images can share the
+same mean halo gray while differing in texture morphology (clumps, drags,
+mottle versus uniform fog). When a reviewer reports "smear" despite matching
+band means, inspect the 2x highpass emboss map before declaring equivalence —
+mean statistics hide exactly the clumping that reads as smear.
+
+Always read the final single image at full size before delivery, not only a
+stacked or downscaled comparison sheet. Hard-mask and blend-boundary artifacts
+(halo rings, feather steps) that vanish in a reduced side-by-side are visible
+at 100%.
+
+---
+
+## Single-variable character transplant
+
+Use when a controlled comparison needs two images that differ in exactly one
+character (for example a synthetic "...15" built from an aligned "...14" base,
+with every other pixel byte-identical). This reuses `paste_back.py --blend
+feather`; it adds no new interface.
+
+1. Align base and donor onto the same canvas first (`align_crop.py`), so the
+   donor character region matches the target coordinates.
+2. Locate the target character box: reuse `text_region.py` groups, split the
+   trailing group at its largest intra-group column gap, and take the last
+   segment. Expand the union of the base/donor boxes by ~12 px, but clamp the
+   left edge at the midpoint of the gap before the previous character so no
+   neighboring ink enters the patch.
+3. Tone-shift the donor patch by the per-channel paper difference, measured on
+   the bright 70th-percentile pixels of a 20 px collar around the target box in
+   each image, so the patch paper matches the base locally.
+4. Paste with `paste_back.py --geometry WxH+X+Y --blend feather --feather-px 10`.
+   The exterior assert proves every pixel outside the box is byte-identical.
+5. Accept with the pairwise trio (`check_views.py`): overlay(donor ref vs
+   synthetic) for glyph/geometry fidelity and diff/heat(base vs synthetic) for
+   single-region change. The diff must show color only inside the box.
+
+---
+
+## Human sign-off review page
+
+For multi-candidate sign-off, hand the human a single self-contained HTML
+review page rather than a list of file paths:
+
+- Embed every PNG as base64 so the file works offline and survives being moved.
+- One section for candidates (each with a one-line verification summary) and
+  one for the pairwise overlays/heatmaps; open full-size images on click.
+- Put the pending decision in a top banner; after the human picks a version,
+  update the banner and the index/SSOT in the same pass.
+
+A static page needs no local server. Open it with the platform's ordinary file
+opener and confirm acceptance through the reader's own verdict (e.g. they quote
+the chosen card's title), not through a screenshot alone. For full report
+layouts use `report-with-html`; keep this page a minimal image-verification
+view.

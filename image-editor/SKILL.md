@@ -156,6 +156,7 @@ candidates. Pick the best candidate with `img_ops.py compare`, then feed it into
 | Fix halo ring / ink or UI tone mismatch in a region | `region_edit.py` (`--polarity auto`) |
 | Clean residual smear/compression fog around text | `region_clean.py` + `region_diag.py` |
 | Composite an edited patch seamlessly & verify border | `paste_back.py` (`exact` / `feather` / `poisson`) |
+| Create a single-variable synthetic character swap | `paste_back.py --blend feather` + methods.md "Single-variable character transplant" |
 | Inspect subtle pixel diffs / registration fringes | `check_views.py` |
 
 ## Boundaries & stop conditions
@@ -168,6 +169,10 @@ candidates. Pick the best candidate with `img_ops.py compare`, then feed it into
   output without stacking extra transforms.
 - **Stop on low NCC (< 0.99)** or rejected redaction strength: report the
   measured metric and inspect inputs rather than silently looping.
+- **Read the final image at full size before delivery**: reduced comparison
+  sheets can hide halo rings and feather steps that are obvious at 100%.
+- For multi-candidate sign-off, deliver a self-contained HTML review page
+  (methods.md "Human sign-off review page") instead of bare file paths.
 
 ## Progressive disclosure
 
