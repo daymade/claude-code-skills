@@ -117,6 +117,16 @@ log show --predicate 'process == "launchd"' --last 15m | grep <label>
 | `WorkingDirectory` | Pin cwd if the script uses relative paths |
 | `UserName`/`GroupName` | (LaunchDaemon only) run as a non-root user |
 
+### Fail-closed alert guards and child-CLI starvation under Background QoS
+
+`ProcessType: Background` (`PRI=4`) combined with `Nice` (e.g., `10`) and `LowPriorityIO: true` is inherited by every child subprocess spawned by the LaunchAgent (cloud CLIs, HTTP probes, log parsers). When host load spikes well above core count (`load1 >> cores`), `PRI=4` processes can receive only ~0.01s of CPU time across a 20s wall window — causing sub-second interactive CLI probes to hit `TimeoutExpired` and CPU-bound log parsing (such as `strptime` over thousands of lines) to stall past staleness thresholds, manufacturing false fail-closed outages at the exact moment host pressure peaks.
+
+For fail-closed monitors, runaway/load guards, and SLA alert watchers:
+
+- Set `ProcessType: Standard` and omit `Nice` and `LowPriorityIO`.
+- Optimize hot-path log parsing (use cheap prefix prefiltering plus `datetime.fromisoformat` instead of repeated `strptime` calls).
+- Verify live scheduling priority after reload with `ps -o pid,pri,ni,stat -p <pid>` (expect normal `PRI >= 20` — e.g., `PRI=20`–`31` — and `NI=0`, rather than `PRI=4`) alongside `sysctl -n vm.loadavg`; do not rely on `plutil -p` alone.
+
 ### External-volume preflight under Background QoS
 
 When a LaunchAgent uses `ProcessType: Background`, `LowPriorityIO: true`, and a positive `Nice` value alongside an external-volume metadata check (such as `diskutil info -plist <mount>`), even a mounted warm drive responds several times slower than in an interactive shell, and HDD spin-up or disk contention routinely exceeds short 5–10s timeouts. Keep every fail-closed volume identity check unchanged (UUID, mount point, internal-disk rejection, writability, device ID), raise the metadata probe timeout (for example, 25s) with at most one bounded retry strictly on timeout (non-timeout failures remain fail-fast), and verify timing under equivalent throttling (`nice -n 10 taskpolicy -b`) or a real `launchctl kickstart` rather than interactive shell latency.
