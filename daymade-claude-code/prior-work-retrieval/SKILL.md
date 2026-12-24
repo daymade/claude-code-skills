@@ -409,6 +409,14 @@ without replacing unrelated hooks:
     retrieval. Exclude only a complete list of execution
     objects; keep `沿用` when the same list also names a historical asset.
     Historical reuse requests elsewhere in the prompt still count.
+  - **Fix recurring automation prompts at the source.** When a scheduled
+    prompt you own repeatedly arms retrieval because `沿用` refers to current
+    instructions or Skills and the prompt excludes old chats, inspect the
+    emitted prompt and use `遵循`, `按` or a supported explicit opt-out where
+    intended. In an isolated hook probe, verify that the revised prompt stays
+    unarmed and that a genuine historical reuse request still arms. Keep broad
+    natural-language regex exemptions out of the global classifier for this
+    producer-specific fix.
   - **Current exact-candidate recheck.** When a recheck binds distinct full
     40-hex current and previously reviewed candidates, exclude only the local
     reuse of supplied passed checks, axes or evidence after confirming the
