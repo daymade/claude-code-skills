@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **agent-message** (`agent-message` v2.2.2 → v2.2.3). Document why passing a session-list display label with a trailing ` [<hex>]` disambiguator (as shown by `ListAgents`) to `SendMessage.to` or `coord prepare` fails `resolve_claude` with `no Claude session matches` before claim creation (`_select_claude` matches `name` by exact equality and does not strip the suffix; no `native_sends` claim or reservation is consumed), and specify bare-name / `claude-session:<UUID>` / `claude-session:<≥8-char hex>` target forms plus exact `body` newline preservation without `.strip()`.
+
 - **prior-work-retrieval** (`daymade-claude-code` v5.3.81 → v5.3.82). Document how to repair a recurring automation prompt at its source and verify the change with an isolated retrieval hook probe.
 - **kimi-use** (`kimi-use` v1.8.14 → v1.8.15). Document same-directory uploads through `NSOpenPanel`, AX observation arguments, and host-shell readback of file or configuration changes.
 
