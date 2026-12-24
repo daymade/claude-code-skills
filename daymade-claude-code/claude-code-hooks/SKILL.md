@@ -487,6 +487,10 @@ When the host registers a shared dispatcher, follow
   For health-check regressions, check
   [test imports in the dependency budget](references/hook_pitfalls.md#101-test-imports-can-exhaust-the-production-dependency-budget)
   and [rule retirement and config group indices](references/hook_pitfalls.md#102-a-retired-rule-remains-in-health-checks-or-shifts-another-config-group).
+  When a write guard blocks a legitimate operational task, distinguish a
+  classifier false positive from a missing reviewed write plane before weakening
+  the guard; see
+  [Pitfall 103](references/hook_pitfalls.md#103-weakening-a-write-guard-to-unblock-a-legitimate-task-that-actually-lacks-a-reviewed-write-plane).
 - **If the guard needs a release valve, make it a *human* gate, not an env var.**
   A static `GUARD_OK=1` escape hatch is no gate — the model can set the env var
   itself. Use a native macOS dialog (`osascript` — the model can't click);
