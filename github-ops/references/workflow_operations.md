@@ -167,6 +167,7 @@ When a job fails on a **shared self-hosted runner** (for example, a host that sh
 2. **Contention-induced timeouts in untouched files** — uniform test timeouts cluster in test files untouched by the PR diff while step/job durations spiked on a shared runner (corroborate against runner pool telemetry and recent `main` runs). Check that the PR diff did not change shared helpers, fixtures, dependencies, or workflow config imported by those files, then run the exact failing untouched test file(s) locally in isolation as a baseline check. Compare that isolated solo runtime against the test runner's configured timeout budget: when suite growth has eroded headroom (for example, a healthy solo test takes >25–30% of the timeout budget even uncontended, and multiple recent CI failures hit that same timeout across unrelated PRs), recalibrate the timeout budget (restoring comfortable headroom such as ~8–10× solo runtime while still catching infinite-wait hangs) rather than training a "just rerun" reflex.
 3. **Deterministic PR regression** — assertions, type/build errors, or timeouts inside code, shared fixtures/config, or callers affected by the PR diff.
 4. **Clock-sensitive assertion in an unchanged test** — read the actual assertion and values even if the enclosing step is called Build. Compare the implementation, fixtures, dependencies, and CI inputs on the base and candidate. For a remaining-lifetime value rounded down to whole seconds, advance a controlled clock across the rounding boundary to reproduce the failure. If the implementation matches the intended elapsed-time behavior, use a fixed clock for the exact-value assertion and retain the tests that advance time through expiry. Run the affected test file locally and verify the required hosted checks for the repaired candidate.
+5. **Multi-host fleet straggler configuration drift** — a job fails on a self-hosted runner with a hook, allowlist, or runner-environment error that the infrastructure repository's `main` branch already fixed. Before suspecting PR code or GitHub platform jitter, query the exact failed job's `runner_name` (`gh api -X GET 'repos/OWNER/REPO/actions/runs/RUN_ID/jobs?per_page=100' --paginate --jq '.jobs[] | {id,name,conclusion,runner_name,labels}'`) and follow [Multi-host self-hosted runner fleet straggler drift](#multi-host-self-hosted-runner-fleet-straggler-drift).
 
 When tuning intra-step test parallelism on shared Linux self-hosted runners (Vitest, Playwright, or Python worker pools), derive the worker cap from **both** the runner's Linux cgroup v2 `cpu.max` quota and `memory.max` limit (`min(cpu_quota, floor(memory_max_mb / peak_mb_per_worker))`, capped to a safe shared-host ceiling — for example ~1,500–1,600 MiB/worker for jsdom or media-processing suites) instead of `os.availableParallelism()`, which reports full physical cores and can OOM-kill or GC-thrash workers inside low-memory containers. Account for the **parent cgroup slice quota** shared across concurrent matrix shards (`concurrent_shards × workers_per_job ≤ parent_slice_cpus`), not only the individual runner's `cpu.max`. In custom parallel test runners, poll and reap sibling process groups immediately via `os.killpg` on first failure or `SIGTERM` from a single main-thread event loop so failed shards do not leave orphan workers consuming shared host cores. Measure speedup separately on isolated single-domain PR runs versus full-matrix runs where multiple jobs contend for the same host cores.
 
@@ -635,6 +636,52 @@ When the default branch advances during diagnosis, compare the affected code,
 fixtures and workflow inputs. Check which groups the successor selected and
 which actually ran or reused verified results. Report a passing successor
 against its own SHA and preserve the earlier failure in the record.
+
+#### Multi-host self-hosted runner fleet straggler drift
+
+When a PR job on a self-hosted runner fails with a hook, allowlist, or runner-config
+error that the infrastructure repository's `main` branch already fixed (while other
+hosts in the same pool pass), check for a **single straggler node** that never
+synced the latest configuration before suspecting PR code or blaming GitHub platform
+jitter.
+
+Start with a read-only lookup of the failed job's exact `runner_name`:
+
+```bash
+gh api -X GET 'repos/OWNER/REPO/actions/runs/RUN_ID/jobs?per_page=100' --paginate \
+  --jq '.jobs[] | {id,name,conclusion,runner_id,runner_name,labels}'
+```
+
+Execute remediation only within task authorization, in this order:
+
+1. **Diff the straggler's live config/hooks against infrastructure `main`:** compare
+   the target host's active hook scripts, allowlists, and runner configuration against
+   the committed `main` revision in the infrastructure repository to confirm concrete
+   drift instead of guessing.
+2. **Confirm the runner is idle via GitHub API:** check the runner's live state
+   (`repos/OWNER/REPO/actions/runners` for repo-scoped runners, or
+   `orgs/ORG/actions/runners` for organization-scoped pools) and verify `busy: false`
+   with no in-flight job before touching the host:
+
+   ```bash
+   gh api -X GET 'repos/OWNER/REPO/actions/runners?per_page=100' --paginate \
+     --jq '.runners[] | select(.name == "RUNNER_NAME") | {id,name,status,busy,labels:[.labels[].name]}'
+   ```
+3. **Sync minimal scope on that single host:** apply only the drifted configuration or
+   hook update to that straggler node via the deployment owner's standard sync path,
+   leaving healthy sibling nodes in the same pool untouched.
+4. **Independently read back on-host hashes/config:** verify the target node's file
+   digests (such as SHA-256) and effective configuration match infrastructure `main`
+   after the sync.
+5. **Rerun only the failed job and verify green:** confirm the PR `head_sha` has not
+   moved, invoke a failed-only rerun through the checked `gh` wrapper
+   (`uv run python <github-ops-dir>/scripts/checked_gh.py --expected-login EXPECTED_LOGIN --host HOST -- run rerun RUN_ID -R OWNER/REPO --failed`),
+   confirm `run_attempt` increments, and watch the job to a verified green conclusion
+   bound to that exact `head_sha`.
+
+GitHub API readbacks verify `runner_name`, `busy: false`, and the rerun outcome; host
+config diffing, single-node sync, and on-host hash verification are operator actions
+executed through the infrastructure owner's host tooling outside `github-ops`.
 
 ### Preserve failure evidence across workspace cleanup
 

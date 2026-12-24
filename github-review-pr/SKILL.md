@@ -643,6 +643,25 @@ decision, next owner, and smallest next action. Keep dynamic contributor counts 
 other derived queue totals out of persistent repository docs; compute them live in the
 report when relevant.
 
+For long-open, Draft, heavily drifted, or conflicted PRs during a single review or an
+all-open sweep, apply **live-state-first stale/conflicted PR governance**: do not
+permanently defer a PR merely because its branch is old, far behind base, or
+conflicted, and do not close it as obsolete without verifying whether the underlying
+runtime, cloud, or security condition still exists live.
+
+- **Live state confirms the underlying problem is gone or superseded by current base:**
+  record the live verification evidence alongside the immutable Git snapshot ledger and
+  recommend `CLOSE_AS_SUPERSEDED` (closing without `--delete-branch` when authorized so
+  commit history stays auditable).
+- **The draft is too stale or conflicted to land cleanly, while the underlying defect
+  or excessive-privilege risk still exists live:** recommend **split lossless closure**
+  — `DECLINE` the unmergeable draft (closing without `--delete-branch` and recording
+  the live-state evidence when authorized) paired with a clean tracking issue or
+  decision record anchored to current base, so retiring an expired draft never buries
+  active runtime or security debt. Follow
+  [Close a Stale or Conflicted PR Losslessly](references/remediation_and_landing.md#close-a-stale-or-conflicted-pr-losslessly)
+  when closure or follow-up issue creation is explicitly authorized.
+
 ### 10. Release the Local Review Refs
 
 The `refs/review-pr/...` refs exist to pin a stable snapshot while the review runs.
