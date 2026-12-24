@@ -81,6 +81,8 @@ socket 接受字节不等于 inbound delivered。当前 receiver policy、permis
 
 **Native send guard 被拦时的诊断顺序（2026-12-20 四次拦截实测）**：guard 的 catch-all 文本（"Native send blocked"）会吞掉多种根因——同一文本下实测三种：prepared 信封字节不匹配（Write 吃尾部换行，digest 对不上）、claim 行残留他人 `tool_use_id`（真实事件 id-less 被判 "prepared id already used"）、target 不在 session registry（`resolve_claude` 抛 `PeerError`）。被拦时先查 `~/.local/state/peer-message/coordination.sqlite3` 的 `messages` 与 `native_sends` 两表（列名是 `envelope_digest`，不是 `digest`；`messages` 看 state：reserved/accepted/not_sent，`native_sends` 看 claim 三字段），再归因。结构性根因：`native_guard.check()` 里 `resolve_claude(target)` 在 `claim_native` **之前**执行，target 已退场时 `PeerError: no Claude session matches` 在 claim 之前抛出、无 claim 写入、落入 catch-all——#2108（f47b61b45，plugin 2.1.5）修了 claim 层的 None 拒绝，未动 resolve/claim 顺序。**探针重放 `installed_check` 必须走隔离副本**：真实 DB 会被写入 claim 行（污染后续真实事件）；`default_root` 返回目录、Board 拼 `coordination.sqlite3`，隔离副本指向临时目录即可。
 
+其中 `PeerError: no Claude session matches` 不仅发生在目标退场：**把会话列表工具（如 `ListAgents`）展示的标签串直接当作目标传入也会触发它**。`peer.py` 的 `_select_claude` 对非 typed key 的候选值（`name`、`pid`、`sessionId`、`messagingSocketPath`）只做精确相等匹配，**不会剥离末尾的 ` [<hex>]` 消歧后缀**。由于 `resolve_claude(target)` 在 `claim_native` 之前执行，携带后缀的目标在会话明明存活时也会抛 `PeerError` 落入 catch-all，且不会留下 claim 行（也未占用 prepared reservation）。传给 `peer.py`（含 `coord prepare` 的位置参数）的目标应使用裸会话名（`session-name`）或 `claude-session:<UUID>`；短 hex 寻址用规范键 `claude-session:<≥8位hex前缀>`。传给原生 `SendMessage` 时，`message` 必须与 `prepare` 输出的 `body` 逐字节一致（含末尾换行），除避免 `Write` 吃尾换行外，也不要在字符串传递或包装时对 `body` 做 `.strip()`。
+
 当前 key 文件规则：
 
 ```text
