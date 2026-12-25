@@ -17,6 +17,13 @@ an independent clone because audits can discover it. That exception does not mak
 linked worktrees separate working files, `HEAD`, and index, but share refs, stashes, object storage,
 config, and hooks; ignored dependencies and local-only assets are not copied.
 
+Name one integrator for the target remote/ref and canonical checkout. Check existing worktree
+registrations, branches, PRs and current ownership of overlapping paths. Reuse a viable checkout
+and in-scope topic or PR after the writer transfers the window. Serialize short overlapping changes
+when that meets the delivery need. Where concurrent writes need separation, a build needs
+isolation, or the project requires it, record the reason, immutable base, checkout path, topic ref,
+owner and retirement condition for the authorized exception.
+
 ## Initialize an authorized sparse worktree
 
 Use `scripts/git_prepare_sparse_worktree.py` from the resolved Git Safety Net
@@ -475,6 +482,15 @@ For a hosted PR, use the platform's expected-head-SHA precondition when it exist
 fresh hosted head-SHA readback the immediately preceding step and abort instead of merging if it no
 longer equals `topic_sha`. A moved ref means "handoff expired," not "take whatever is newest."
 
+Before handoff, send the current writer and integrator the exact owned and overlapping paths, the
+base SHA, the existing commit or PR, and the condition and time for releasing the write window.
+For a conflict, compare the index and disk with fresh upstream using the
+[dirty-path classification](../SKILL.md#outcome-contract--keep-the-safety-net-subordinate-to-the-users-job).
+Ask the actual writer to reconcile overlapping WIP or transfer a bounded window. Keep the contested
+checkout read-only while another writer owns it. Advance independent authorized work and resume the
+overlap in the agreed order. Track an externally blocked action with an owner, carrier, resumption
+signal and recheck time.
+
 Completion requires all of these, never an OR between them:
 
 1. every session-owned tracked and untracked byte is present in the handed-off commit;
@@ -488,6 +504,7 @@ writer or another named owner left unrelated paths. That does not make the sessi
 it forbids claiming the **whole repository** is clean or sweeping the residuals into this commit.
 Resolve retirement authority through the [SKILL Outcome contract](../SKILL.md#outcome-contract--keep-the-safety-net-subordinate-to-the-users-job), then apply
 [Mode E's evidence gates](../SKILL.md#mode-e--retire-worktrees-stashes-and-branches-safely).
+For the final combined result, use the [scoped closeout checks](merge_verification.md#verify-a-scoped-delivery).
 
 ## Known automated writers are not session-owned WIP
 

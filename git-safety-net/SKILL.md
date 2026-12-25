@@ -1,11 +1,10 @@
 ---
 name: git-safety-net
 description: >-
-  Audits, preserves and recovers local Git state before cleanup: unpushed or wrong-branch commits,
-  dirty worktrees, duplicate clones, stashes, dangling commits, squash-merge uncertainty. Use when
-  the user fears lost work, wants to recover a commit, asks if a branch is actually merged, asks
-  whether a branch, worktree or clone is safe to delete, or wants one clean main (误删分支 / 还有没有丢的东西).
-  Not for GitHub PR operations.
+  Find and recover lost Git work, including unpushed or wrong-branch commits, dirty worktrees,
+  duplicate clones, stashes and dangling commits. Use to verify merge or safe branch/worktree/clone
+  removal, coordinate parallel work onto main, or leave one clean main (误删分支 / 还有没有丢的东西).
+  For GitHub PR operations, use github-ops.
 ---
 
 # Git Safety Net
@@ -13,6 +12,36 @@ description: >-
 Prevent losing work in a tangle of branches/stashes/rebases, and recover it forensically
 when something already went sideways. The commands here are all **non-destructive or additive**
 until a step is explicitly labeled destructive — recovery must never make the loss worse.
+
+## Start, coordinate, and close out a Git delivery
+
+Use these decisions for Git delivery or convergence. Resolve which targets and actions the
+[Outcome contract](#outcome-contract--keep-the-safety-net-subordinate-to-the-users-job) authorizes.
+
+1. **Before writing, name one integrator and the target mainline.** Record the target remote and
+   ref, canonical checkout, and which local and retirement outcomes the task requires. Check existing
+   worktrees, branch tips, open PRs, and the actual writers of the checkout and overlapping paths.
+   Agree on one writer per physical checkout and reuse a safe existing checkout, topic, or PR.
+   Open a named worktree only when concurrent writes cannot safely share or serialize, a build needs
+   isolation, or the project requires it, and current authority allows it. Record why, the exact
+   base SHA, and when that worktree and its branch can retire. The integrator owns landing and
+   readback. Use [Mode D](#mode-d--prevent-the-disaster) for this choice.
+2. **During the work, exchange the existing snapshot and take the next safe step.** Share the
+   exact checkout, paths, branch/PR, base and head SHAs, and when exclusive write ownership transfers.
+   If edits collide, check the actual writer and fresh upstream. Classify the index and disk
+   separately as already landed, demonstrably superseded, or WIP. Contact the writer and agree a
+   handoff or sequence. Continue authorized independent work, then integrate through the project's
+   normal merge path. Preserve unknown and collaborator WIP pending attribution. Use the
+   [exact-SHA handoff](references/prevention_practices.md#exact-sha-handoff-and-scoped-completion).
+3. **At closeout, the integrator verifies all required results.** Prove the intended content is on
+   current upstream, the canonical checkout is aligned at the layers the task requires, and each
+   task-owned ref, worktree, and remaining staged or unstaged path has its agreed disposition.
+   Use [Mode E](#mode-e--retire-worktrees-stashes-and-branches-safely) and its
+   [scoped closeout checks](references/merge_verification.md#verify-a-scoped-delivery).
+   An unmet in-scope check keeps the task open. For a genuine external dependency, record the
+   responsible owner, where it is tracked, the observable signal, and when you will resume or
+   recheck. Follow through when it arrives. Record disjoint collaborator work with its owner and
+   disposition.
 
 ## Outcome contract — keep the safety net subordinate to the user's job
 
@@ -115,6 +144,7 @@ an assistant-authored restriction is a lookup lead, not a new user decision.
 | Missing LFS media or unexpected LFS cache growth | [Read-only LFS audit](references/recovery_playbook.md#a-missing-working-tree-file-may-be-an-unmaterialized-lfs-object) before general worktree checks |
 | "did I lose anything?", "what worktrees/stashes/branches remain?", after a messy session | **Mode B — Audit & preserve** |
 | "is everything merged?", "what's still not on main?", before deleting old branches | **Mode C — Verify merged** |
+| "do we need another worktree?", "finish this PR and sync main", overlapping writers or post-merge leftovers | [Start, coordinate, and close out a Git delivery](#start-coordinate-and-close-out-a-git-delivery) |
 | "so this never happens again", starting parallel/multi-branch work | **Mode D — Prevent** |
 | "clean up worktrees/stashes/branches", "converge everything onto main", "only keep one main branch" | **Mode E — Retire safely** |
 | "cannot switch to main", "`'main'` is already used by worktree" | **Troubleshooting** § Primary checkout cannot switch to `main` — inspect ownership/lock first, then detach only an authorized clean idle holder |
@@ -400,6 +430,9 @@ before removing any ref or checkout. For a frozen batch, use `scripts/git_classi
 
 ## Mode D — Prevent the disaster
 
+Make the [start and coordination decisions](#start-coordinate-and-close-out-a-git-delivery)
+before selecting a worktree or changing a shared checkout.
+
 The habits that keep a branch tangle from ever stranding work:
 **[references/prevention_practices.md](references/prevention_practices.md)**. Each bullet below carries the `§` name of its full
 treatment there — follow the one that matches your situation rather than reading the whole file.
@@ -596,6 +629,8 @@ give every original inventory item an explicit outcome, and leave unreviewed ref
 keeper changes unfinished even after its worktrees or backup have been handled. Preservation alone
 is not delivery; apply [the terminal-state proof](references/merge_verification.md#5-prove-the-user-visible-terminal-state)
 before claiming either a retained-recovery or no-leftovers outcome.
+For a named delivery, run the [scoped closeout checks](references/merge_verification.md#verify-a-scoped-delivery)
+even if its PR has already merged.
 
 ### Mode E outcomes
 
