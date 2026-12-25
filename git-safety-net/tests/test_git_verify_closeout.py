@@ -334,6 +334,78 @@ class VerifyCloseoutTests(unittest.TestCase):
         self.assertEqual(report["status"], "postconditions_failed")
         self.assert_boundaries(report)
 
+    def test_landed_delivery_stays_open_until_its_own_resources_clear(self) -> None:
+        upstream = self.root / "upstream.git"
+        self.git("init", "--bare", "-q", str(upstream))
+        self.in_primary("remote", "add", "origin", str(upstream))
+        self.in_primary("push", "-q", "origin", "main")
+
+        task_worktree = self.root / "delivery"
+        task_ref = "refs/heads/delivery"
+        self.in_primary("worktree", "add", "-q", "-b", "delivery", str(task_worktree))
+        (task_worktree / "feature.txt").write_text("accepted change\n", encoding="utf-8")
+        self.git("-C", str(task_worktree), "add", "--", "feature.txt")
+        self.git("-C", str(task_worktree), "commit", "-qm", "Deliver feature")
+        accepted = self.rev("HEAD", task_worktree)
+        self.git("-C", str(task_worktree), "push", "-q", "origin", "HEAD:refs/heads/main")
+        hosted_main = self.in_primary("ls-remote", "--exit-code", "origin", "refs/heads/main")
+        self.assertEqual(hosted_main.stdout.split()[0], accepted)
+        self.assertEqual(
+            self.git("--git-dir", str(upstream), "show", f"{accepted}:feature.txt").stdout,
+            "accepted change\n",
+        )
+
+        foreign_worktree = self.root / "collaborator"
+        self.in_primary("worktree", "add", "-q", "-b", "collaborator", str(foreign_worktree))
+        foreign_status_args = (
+            "-C", str(foreign_worktree), "status", "--porcelain=v1", "--untracked-files=all",
+        )
+        foreign_file = foreign_worktree / "tracked.txt"
+        foreign_file.write_text("active collaborator edit\n", encoding="utf-8")
+        collaborator_head = self.rev("HEAD", foreign_worktree)
+        collaborator_status = self.git(*foreign_status_args).stdout
+        self.assertEqual(collaborator_status, " M tracked.txt\n")
+
+        scratch = self.primary / "delivery-notes.txt"
+        scratch.write_text("temporary task notes\n", encoding="utf-8")
+        task_file = self.primary / "tracked.txt"
+        task_file.write_text("unresolved task edit\n", encoding="utf-8")
+        manifest, digest = self.write_manifest([(task_ref, accepted)])
+        scope = (
+            "--expected-main", accepted, "--require-clean",
+            "--absent-worktree", str(task_worktree), "--absent-path", str(scratch),
+        )
+        pending = self.run_verify(manifest, digest, *scope)
+        report = self.payload(pending)
+        self.assertEqual(pending.returncode, 1, pending.stdout + pending.stderr)
+        self.assertEqual(report["primary_main"]["condition"], "head_and_main_mismatch")
+        self.assertEqual(
+            report["cleanliness"]["status_entries"], [" M tracked.txt", "?? delivery-notes.txt"],
+        )
+        self.assertEqual(report["counts"]["refs_still_present"], 1)
+        self.assertEqual(report["counts"]["worktrees_present_and_registered"], 1)
+        self.assertEqual(report["counts"]["paths_present"], 1)
+        self.assert_boundaries(report)
+
+        self.in_primary("merge", "--ff-only", accepted)
+        scratch.unlink()
+        task_file.write_text("synthetic base\n", encoding="utf-8")
+        self.in_primary("worktree", "remove", str(task_worktree))
+        self.in_primary("branch", "-d", "delivery")
+        finished = self.run_verify(manifest, digest, *scope)
+        report = self.payload(finished)
+        self.assertEqual(finished.returncode, 0, finished.stdout + finished.stderr)
+        self.assertTrue(report["all_requested_postconditions_hold"])
+        self.assertEqual(report["primary_main"]["condition"], "match")
+        self.assertEqual(report["cleanliness"]["status_entries"], [])
+        self.assertEqual(report["counts"]["refs_absent"], 1)
+        self.assertEqual(report["counts"]["worktrees_absent_and_unregistered"], 1)
+        self.assertEqual(report["counts"]["paths_absent"], 1)
+        self.assertEqual(self.rev("HEAD", foreign_worktree), collaborator_head)
+        self.assertEqual(self.git(*foreign_status_args).stdout, collaborator_status)
+        self.assertEqual(foreign_file.read_text(encoding="utf-8"), "active collaborator edit\n")
+        self.assert_boundaries(report)
+
     def test_first_two_item_hash_rejects_final_one_item_manifest(self) -> None:
         rows = [
             ("refs/heads/synthetic-first-a", self.main_sha),

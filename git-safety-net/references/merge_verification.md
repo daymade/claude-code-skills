@@ -943,6 +943,46 @@ the maintained main identities agree, and every excluded branch/worktree/PR is l
 Those exclusions are not blockers and must not be deleted to make a count reach one. Counts and
 checksums support these claims; they do not replace them.
 
+### Verify a scoped delivery
+
+Use the original task inventory and reconcile any task-created additions, such as the publication
+branch, before the first retirement. Bind exact refs and tips in the frozen manifest and list the
+worktree paths, task-owned staged or unstaged changes, and scratch paths that require disposition.
+
+1. **Content.** Read the intended upstream's current commit and verify that the accepted change
+   survived there. Use the [current-base containment procedure](#per-branch-verdict-procedure) or
+   the bound `git_classify_refs.sh` run for a frozen set. Confirm the running consumer when the
+   task includes usage or activation.
+2. **Canonical checkout.** Verify the expected branch and commit with `--expected-main <full-sha>`
+   when the requested checkout is the primary on `main`. For another canonical checkout or mainline,
+   independently read its symbolic HEAD, HEAD SHA and exact local ref. Compare its real index and disk
+   with that same commit for the task's materialized paths. Check
+   `git --no-optional-locks status --porcelain=v1 --untracked-files=all -- <task-paths>` for
+   remaining staged, unstaged and untracked entries, then reconcile known ignored paths from the
+   inventory. Use `--require-clean` only for a requested clean primary. When alignment is pending,
+   use the project's fast-forward or [guarded checkout recovery](prevention_practices.md#guarded-checkout-recovery)
+   workflow after writer coordination and repeat these reads.
+3. **Task resources.** Run the verifier above on the frozen task-ref set with each required
+   `--absent-worktree` and `--absent-path`. Inspect the examined counts and each postcondition.
+   For a named hosted branch, query its exact full ref on the verified remote separately.
+   `git ls-remote --exit-code --heads <remote> <full-ref>` exits 2 for no matching ref. Use
+   `--only-main` only for the expressly authorized repository-wide outcome. When no task ref was
+   created or selected, record that from the inventory and check the named paths and checkout
+   directly. The verifier's manifest is intentionally nonempty.
+
+If upstream contains the change but local `main` is behind, a task worktree remains registered, or
+a task file is still unstaged, the result is **in progress**. Reconcile the canonical checkout,
+finish the file disposition, or retire the exact checkout after preservation, according to the
+failing check. Call an in-scope action **waiting** only when progress depends on a specific external
+event. Record its actual owner, tracking carrier, signal and next follow-up time, and resume from
+that signal. A waiting task still has an unmet condition.
+
+Call it **complete** once every requested check holds and every in-scope exception has its agreed
+disposition. For retained or concurrent work outside the task, record its exact path or ref and who
+owns it, using coordination evidence. Leave it in place. For example, a landed fix whose temporary
+branch and worktree are absent can close while a teammate's unrelated worktree remains active, if
+the requested canonical state also passes and that worktree is outside the retirement scope.
+
 ### 6. Retire task-owned temporary recovery artifacts
 
 Treat recovery-artifact retirement as a separate destructive phase after convergence, never as an

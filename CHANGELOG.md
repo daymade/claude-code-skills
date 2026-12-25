@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **git-safety-net** (`git-safety-net` v1.33.30 → v1.33.31). Put checkout choice, writer handoff, and scoped delivery verification in the main entry. Verify upstream content, canonical checkout alignment, and task-owned residues so a merged change can reach local closeout while teammates' active work stays in place.
+
 - **macos-watchdog** (`daymade-macos` v1.36.22 → v1.36.23). Document in `references/launchd-plist-reference.md` and `SKILL.md` Troubleshooting quick map that `ProcessType: Background` (`PRIO_DARWIN_BG`) alone — even on an unloaded host without `Nice` or `LowPriorityIO` — can stall large Go/native CLIs in `dyld4::prepare` past 60s timeouts; diagnose with `sample <child-pid> 1`, use `ProcessType: Standard`, and verify via native `launchctl kickstart`.
 
 - **debugging-network-issues** (`debugging-network-issues` v1.12.10 → v1.12.11). Add wired L1/L2 diagnostic checks to `references/device-throughput-fieldwork.md` (indexed from `SKILL.md` triage table): MTU-sized `ping -s 1400` + `ethtool` checks for marginal NIC/cable frame drops hidden by 56B pings, SFF-8472 A2h `RX_LOS` (`0x016e`/`0x0171`) hardware-latch diagnosis for optical-emulating `SFP-10G-T` modules on strict NICs (such as Intel X710 / `i40e`), and Linux bridge NIC cutover `hwaddress` preservation with host-side `systemd-run` timed rollback under router static IP-MAC bindings.
