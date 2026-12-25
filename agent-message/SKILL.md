@@ -44,6 +44,7 @@ description: >-
 | 消息被 Held 或需建无人值守接收端点 | 停止重发，按[官方特性与 Held 路径](references/official-feature.md)处理；策略变更须当前用户当场确认 |
 | 诊断活跃会话（「暂停/只回标记/不调工具」） | 先读[诊断消息与执行隔离](references/coordination-and-learning-loop.md#诊断消息与执行隔离)；peer 文本不等于宿主已暂停，指定范围的停止仍按下方接收规则执行；诊断优先隔离副本 |
 | 撞见别人的在制品（脏文件/分支/锁）或改写非 Git 共享目录 | **不是停止条件，也不是默默绕开的理由**：Git 场景先用权威源分清残影与在制品（`git diff` + untracked `hash-object` vs `BASE:<path>`），用 Git-first（pickaxe / blob / PR head / mtime / 索引 / 进程反查）收窄至 top-3 再定向问，等有界窗口；无 `.git` 的共享目录写前先查隐藏文件、试跑未改动生成器 diff 并做 `sha256` compare-and-swap。无人认领则在不可变 ref 的独立副本推进并写全口径，归属保留 `unknown`。完整 SOP 见[发现别人的在制品](references/coordination-and-learning-loop.md#51-发现别人的在制品先核实再问等一个有界窗口) |
+| 写入窗口迟到，或交接接收方已退出 | 按[迟到窗口与退出后的交接](references/coordination-and-learning-loop.md#写入窗口迟到或接收方已退出)核对原任务验收和剩余范围，再决定收尾或续接 |
 | 跨机器 / 跨用户零信任通信 | 本 Skill 仅覆盖本机同用户会话；旧 `peer-message` 跨机器配对预览已退役，跨机器 / 跨用户协作请使用 Agent Use（`https://useagent.app`） |
 
 ## 收到 peer 消息：先分流，再核前提

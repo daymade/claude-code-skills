@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **agent-message** (`agent-message` v2.2.4 → v2.2.5). Check task acceptance when a write window arrives late or the recipient has exited. Close verified handoffs, preserve independent work, and route remaining work through the current owner and a freshly confirmed window.
+
 - **git-safety-net** (`git-safety-net` v1.33.30 → v1.33.31). Put checkout choice, writer handoff, and scoped delivery verification in the main entry. Verify upstream content, canonical checkout alignment, and task-owned residues so a merged change can reach local closeout while teammates' active work stays in place.
 
 - **macos-watchdog** (`daymade-macos` v1.36.22 → v1.36.23). Document in `references/launchd-plist-reference.md` and `SKILL.md` Troubleshooting quick map that `ProcessType: Background` (`PRIO_DARWIN_BG`) alone — even on an unloaded host without `Nice` or `LowPriorityIO` — can stall large Go/native CLIs in `dyld4::prepare` past 60s timeouts; diagnose with `sample <child-pid> 1`, use `ProcessType: Standard`, and verify via native `launchctl kickstart`.
