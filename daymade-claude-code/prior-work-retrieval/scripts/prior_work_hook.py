@@ -487,6 +487,27 @@ GENERATED_PREFIX = re.compile(
     r"\A\s*<(hook_prompt|codex_delegation)\b[^>]*>[\s\S]*?</\1>\s*"
     r"|\A\s*hook_prompt\s*[:=][^\n]*(?:\n|$)", re.IGNORECASE,
 )
+CARRYOVER_OPEN = re.compile(r"\A\s*\[Conversation context carried over\b", re.IGNORECASE)
+CARRYOVER_END = re.compile(r"\[End of prior conversation context[^\]]*\]", re.IGNORECASE)
+
+
+def _strip_context_carryover(prompt: str) -> str:
+    """Return only the live turn after a context-carryover end marker.
+
+    Session handoffs prepend quoted [user]/[assistant] turns before an explicit
+    `[End of prior conversation context...]` marker and append the current
+    message after it. Classifying the whole body lets quoted history arm,
+    suppress or opt out for an unrelated live turn. Only an envelope that both
+    opens with the carryover header and has at least one end marker is stripped;
+    anything else is returned unchanged so malformed text cannot bypass checks.
+    Requirement identity (prompt hash/preview) still uses the raw event prompt.
+    """
+    if not CARRYOVER_OPEN.search(prompt):
+        return prompt
+    ends = list(CARRYOVER_END.finditer(prompt))
+    if not ends:
+        return prompt
+    return prompt[ends[-1].end():]
 
 
 def _classify_prompt(
@@ -504,7 +525,7 @@ def _classify_prompt(
     flow-optout is accepted only for a proven active requirement.
     """
     # A closed machine envelope excludes its body, not a trailing user ask.
-    text = GENERATED_PREFIX.sub("", prompt, count=1).strip()
+    text = GENERATED_PREFIX.sub("", _strip_context_carryover(prompt), count=1).strip()
     if not text:
         return "none"
     if HOOK_GUIDANCE_MARKER in text:
@@ -1307,7 +1328,7 @@ def handle_user_prompt(event: dict[str, Any]) -> dict[str, Any] | None:
     # Avoid receipt/source validation work until the prompt actually needs it;
     # an existing explicit-history requirement remains intact.
     if isinstance(session_id, str) and session_id:
-        update_status_stop_scope(prompt, session_id, _prompt_identity(event))
+        update_status_stop_scope(_strip_context_carryover(prompt), session_id, _prompt_identity(event))
     # A generic 「跳过流程」 may release an existing requirement, so let that
     # candidate through the early return and resolve current state below. The
     # final classification still requires an active requirement and clean
