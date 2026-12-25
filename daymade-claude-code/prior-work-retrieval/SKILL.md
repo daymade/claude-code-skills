@@ -94,8 +94,12 @@ request. It recognizes specific phrasing for current-code follow-ups and
 reuse of verified digests or cached results for the current task. Recognized
 current-task follow-ups leave the existing requirement untouched.
 An explicit historical request still re-arms retrieval, including a human
-request after a supported envelope has been stripped. Weak recall can reuse
-a valid receipt.
+request after a supported envelope has been stripped. A session context-carryover
+envelope that opens with `[Conversation context carried over` and ends its
+quoted background with an explicit single-line, non-nested `[End of prior conversation context...]`
+marker is classified only on the text after the **last** marker (also before
+guidance/opt-out/incapability checks); blocks missing either boundary stay
+intact. Weak recall can reuse a valid receipt.
 
 A native `user` role can carry an automatic reminder. A host adapter that owns
 the trusted producer can exclude known standalone reminders before
