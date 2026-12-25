@@ -30,6 +30,7 @@ hand the verified evidence to `daymade-claude-code:continue-claude-code-work`.
 | When hook runs happened across sessions — outcome, duration, exit code per run (e.g. "why was session startup slow", "did this guard fire today") | `scripts/analyze_sessions.py hook-events --from <ISO> --to <ISO> [--pattern <REGEX>] [--event NAME]`; same candidate-first narrowing as tool-calls; forked-session copies of a run collapse to one; Codex rollouts are out of scope and the gap is stated in the output |
 | The user's recent words, including human queued prompts | `scripts/extract_user_messages.py` |
 | A conversation or quote by keyword | `scripts/history_index.py recall --mode bm25`, then the exact-session reader |
+| A known ASCII identifier containing an underscore | `scripts/history_index.py recall '<identifier>' --mode bm25 --exact-identifier`. See [query options](references/hybrid_history_recall.md#query) for which matches count |
 | Prior work whose wording may have changed | `scripts/history_index.py recall` after checking index status |
 | A topic with no known Session ID | `scripts/history_index.py status`, then `recall`; state index coverage and freshness |
 | The latest conversation about a topic, including a newer continuation | Use recall to locate relevant project(s); for Codex, continue with `read-codex-history`'s **Latest topic across continuations** route instead of treating relevance top-K as latest. Claude/Kimi have no indexed recent-session inventory here, so keep unverified continuation coverage unknown |

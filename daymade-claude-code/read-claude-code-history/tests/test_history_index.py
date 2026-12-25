@@ -129,6 +129,92 @@ class HistoryIndexTests(unittest.TestCase):
             all_projects=True,
         )
 
+    def recall_json(self, query, *options):
+        stdout = io.StringIO()
+        with redirect_stdout(stdout):
+            self.assertEqual(history_index.main([
+                "--db", str(self.db), "recall", query, "--mode", "bm25", "--json", *options,
+            ]), 0)
+        return json.loads(stdout.getvalue())
+
+    def test_exact_identifier_checks_stored_boundaries_before_limit(self):
+        sid = "72000000-0000-4000-8000-000000000001"
+        exact = ["found (sample_widget)", "used 'SAMPLE_WIDGET' successfully"]
+        decoys = [
+            "sample widget " * 8, "sample-widget", "sample and widget", "sample_widge",
+            "sample_widget_extra", "prefix_sample_widget", "sample_widget2", "_sample_widget",
+        ]
+        write_jsonl(project_dir(self.active, self.workspace) / f"{sid}.jsonl", [
+            user_record(sid, self.workspace, text, f"2026-08-01T00:00:{i:02d}Z")
+            for i, text in enumerate([*decoys, *exact])
+        ])
+        with portable_backend():
+            history_index.update_index(self.db, self.scope(self.active_source), rebuild=True)
+            ordinary = self.recall_json("sample_widget")
+            matched = self.recall_json("sample_widget", "--exact-identifier")
+            limited = self.recall_json("sample_widget", "--exact-identifier", "--limit", "1")
+            narrowed = self.recall_json("sample_widget", "--exact-identifier", "--terms", "successfully",
+                                        "--phrase", "used")
+            empty = self.recall_json("sample_wid", "--exact-identifier")
+        self.assertEqual(matched.keys(), ordinary.keys())
+        self.assertIn("sample-widget", {row["snippet"] for row in ordinary["results"]})
+        self.assertEqual({row["snippet"] for row in matched["results"]}, set(exact))
+        self.assertEqual(limited["results"], matched["results"][:1])
+        self.assertEqual([row["snippet"] for row in narrowed["results"]], [exact[1]])
+        self.assertEqual(empty["results"], [])
+
+    def test_exact_identifier_preview_shows_verified_occurrence(self):
+        sid = "72000000-0000-4000-8000-000000000002"
+        content = "sample_widget_old " * 10 + "more detail " * 90 + "use (sample_widget) instead"
+        write_jsonl(project_dir(self.active, self.workspace) / f"{sid}.jsonl", [
+            user_record(sid, self.workspace, content, "2026-08-01T00:00:00Z")
+        ])
+        with portable_backend():
+            history_index.update_index(self.db, self.scope(self.active_source), rebuild=True)
+            result = self.recall_json("sample_widget", "--exact-identifier")
+        self.assertEqual(len(result["results"]), 1)
+        self.assertIn("use (sample_widget) instead", result["results"][0]["snippet"])
+
+    def test_exact_identifier_keeps_recall_filters(self):
+        sessions = {
+            label: f"72000000-0000-4000-8000-{index:012d}"
+            for index, label in enumerate(("target", "agent", "noise", "provider", "project", "excluded", "role"))
+        }
+        for label, sid in sessions.items():
+            workspace = self.root / "other" if label == "project" else self.workspace
+            record = user_record(sid, workspace, f"sample_widget {label}", "2026-08-01T00:00:00Z")
+            if label == "role":
+                record["type"] = record["message"]["role"] = "assistant"
+            write_jsonl(project_dir(self.active, workspace) / f"{sid}.jsonl", [record])
+        codex = history_index.HistorySource(
+            provider="codex", kind="active", label="synthetic", home=self.root / "codex",
+        )
+        with portable_backend():
+            history_index.update_index(self.db, self.scope(self.active_source, codex), rebuild=True)
+            with closing(plain_connect(self.db)) as connection, connection:
+                connection.execute("UPDATE records SET agent_prompt=1 WHERE session_id=?", (sessions["agent"],))
+                connection.execute("UPDATE records SET noise=1 WHERE session_id=?", (sessions["noise"],))
+                connection.execute("UPDATE sessions SET provider='codex' WHERE session_id=?", (sessions["provider"],))
+            controls = ("--exact-identifier", "--project", str(self.workspace), "--provider", "claude",
+                        "--exclude-session", sessions["excluded"], "--role", "user")
+            filtered = self.recall_json("sample_widget", *controls)
+            included = self.recall_json("sample_widget", *controls, "--include-agent-prompts")
+        self.assertEqual([row["session_id"] for row in filtered["results"]], [sessions["target"]])
+        self.assertEqual({row["session_id"] for row in included["results"]}, {sessions["target"], sessions["agent"]})
+
+    def test_exact_identifier_rejects_invalid_input_before_opening_database(self):
+        cases = [("bm25", query) for query in ("widget", "___", "sample widget", "a_b*", '"a_b"', "a_b OR c_d",
+                                              " a_b", "非_a", "9_a")]
+        cases += [("auto", "a_b"), ("hybrid", "a_b")]
+        for mode, query in cases:
+            with self.subTest(mode=mode, query=query), redirect_stderr(io.StringIO()) as stderr:
+                with mock.patch.object(history_index, "_connect") as connect:
+                    code = history_index.main(["--db", str(self.db), "recall", query,
+                                               "--mode", mode, "--exact-identifier"])
+                self.assertEqual(code, 2)
+                self.assertIn("--exact-identifier requires", stderr.getvalue())
+                connect.assert_not_called()
+
     def test_literal_phrase_role_and_provenance_do_not_conflate_nearby_facts(self):
         sid = "12121212-1212-4212-8212-121212121212"
         records = [
