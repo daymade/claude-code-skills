@@ -70,6 +70,12 @@ Proxy/VPN tools on macOS create conflicts at several independent layers. Layers 
 
 ### Step 1: Identify the Symptom
 
+On macOS, start with [engine and path discovery](references/proxy_conflict_reference.md#identify-the-active-macos-engine-and-path)
+for “one app still goes through the proxy”, “the VPN is connected but nothing opens”,
+“the proxy died, why is DNS still broken?”, or private overlay failures. Match the
+consumer to the active route, resolver and interception layer before selecting
+Shadowrocket, selective native TUN or strict-route troubleshooting.
+
 Name the actual consuming command or service and its required protocols before
 choosing a repair. When an authorized directly reachable peer can reach the slow
 target, and authenticated SSH plus a representative transfer through that peer
@@ -199,7 +205,7 @@ When a proxy tool runs in **TUN / global mode** (Shadowrocket, Clash, Surge), it
 | `curl … -w '%{remote_ip}'` | "connected to peer X" | Always the local TUN endpoint (`127.0.0.1` / loopback), never the real remote peer. | ❌ |
 | IP-geo lookup via a **foreign** service (an `ip-api`-style endpoint) | "my egress / home IP is …" | A foreign-domain request gets routed **through the proxy**, so it reports the **exit IP**, not your real local/home IP. | ❌ for "what is my real local IP" |
 | IPv4-vs-IPv6 path choice, HTTP/3 / QUIC speedup | varies | TUN typically does not forward UDP/443, so QUIC never leaves. The comparison is meaningless. | ❌ |
-| A DIRECT-rule / domestic domain succeeding through your proxy config, cited as evidence the tunnel/exit node is alive | "the proxy has at least one working path, so the tunnel is probably fine" | DIRECT-matched traffic never enters the tunnel — it exits locally via your real last mile, identically to the proxy not running at all. Its success says nothing about the *proxied* plane. (Observed 2026-09-22: an overseas API endpoint that "worked through the proxy" during a collection-health check turned out to hit a DIRECT bypass rule; a no-proxy-at-all retest succeeded identically, proving the tunnel itself had never been exercised.) | ❌ for "is the tunnel/exit node healthy" |
+| A DIRECT-rule / domestic domain succeeding through your proxy config, cited as evidence the tunnel/exit node is alive | "the proxy has at least one working path, so the tunnel is probably fine" | DIRECT describes the outbound policy. The app may still have entered the TUN before the engine forwarded it locally. Use the app socket, destination route and engine inbound record to prove that distinction. A DIRECT success exercises no proxied exit. | ❌ for "is the tunnel/exit node healthy" |
 | `networkQuality` with no `-I` flag | "my real down/uplink capacity" | The default run rides whatever owns the default route — under TUN that is the **tunnel**, not the wire (verified 2026-10-23: the identical run moved 64.7 → 472.6 Mbps after a node switch). Good for "is my tunnel slow", wrong as a wire baseline. Whether it exercises the node at all depends on the tool's rules for the test endpoints; a number that moves when the node changes is proof it rode the tunnel. | ✅ for tunneled capacity / ❌ for physical baseline |
 | `curl ifconfig.me` / ipify exit IP used to name *which node* is active | "exit IP 1.2.3.4 means we're on node X" | The exit IP belongs to the *exit*, not the entry node: residential-IP products exit from ISP addresses that share nothing with the node address (measured 2026-10-23: a Comcast residential exit belonged to a "static residential" product, not to the datacenter node it entered through; full address withheld). Naming the active node from an exit IP misattributes success and failure to the wrong subscription. | ❌ for node attribution |
 

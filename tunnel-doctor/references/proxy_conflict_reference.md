@@ -10,6 +10,68 @@ Detailed instructions for making each proxy tool coexist with Tailscale on macOS
 - NO_PROXY Environment Variable
 - General Principles
 
+## Identify the active macOS engine and path
+
+1. Record the target Mac, user operation, process and the destination used by
+   that operation. Check the actual LaunchDaemon or Network Extension, its
+   running process and, when applicable, the exact listener and its owner.
+   An installed app, a retained job definition and a compatibility listener
+   can all survive a migration. If an HTTP(S) listener is involved, test a
+   request through that endpoint with the explicit proxy and a cleared bypass
+   list. Verify the original application's effective proxy independently.
+2. Read `route -n get default` and the route to each socket's destination.
+   Read `scutil --proxy` and `scutil --dns`; include resolver scope and the
+   currently active physical service. Use the OS resolver (for example,
+   `dscacheutil -q host -a name <host>` or `getaddrinfo`) for one destination
+   in each policy class and any affected private suffix. A `dig @server`
+   control answers only for the queried server.
+3. Compare the app's existing and new connections. Read its actual socket
+   peer, address family and interface, then correlate the same time window
+   with engine inbound and outbound evidence. An old connection can outlive
+   the policy change. Capture a new connection using the normal app operation
+   or wait for normal reconnect. Avoid closing unrelated sessions. A rule
+   match of `DIRECT` only identifies the engine's outbound decision.
+4. For Tailscale or another installed private overlay such as LazyCat,
+   check the peer/session, private name and route, then verify the original
+   TCP or HTTPS service. An online state, ping or route by itself leaves
+   application connectivity unverified.
+
+For Shadowrocket Catalyst with a full TUN, use the [Shadowrocket procedure](#shadowrocket-macos-arm).
+For a native selective TUN with a physical default route, use the section below.
+For a root TUN whose intended policy is strict routing and fail-closed egress,
+use its [separate procedure](#mihomo-root-tun-on-macos-lan-router-dns-bypass-geodns-steering--pf-coexistence-with-tailscale).
+If evidence disagrees, keep the engine and failure layer unresolved until the
+app or service path settles it.
+
+### Selective TUN and session-scoped DNS
+
+In this design the physical uplink owns the default route. The engine installs
+only the configured fake-IP and explicit literal-IP routes. The system resolver
+should return real addresses for bypass destinations, fake addresses for
+proxied hostname controls, and preserve scoped overlay answers. Verify IPv4
+and IPv6 where the app uses both. Use the deployment's policy and actual sockets
+to decide whether a destination bypasses TUN.
+
+For deployments designed to fall back to DHCP or the prior service resolver,
+check that a supervisor publishes session-scoped DNS only after the engine's
+controller and split-DNS readiness pass. Check that engine failure makes the
+supervisor withdraw DNS, and that loss of the supervisor's session removes its
+publication. Check that the physical resolver actually answers during fallback.
+For recovery, verify DNS is republished after readiness and then repeat new
+connections through the real app. Keep persistent service DNS and the
+established overlay resolvers in their existing roles.
+
+Run engine and supervisor fault cases only under the
+[disruptive-change contract](network_change_recovery.md), preferably in a
+non-TUN canary or on an isolated host. A non-TUN canary exercises proxy,
+controller and DNS listeners. Claims about OS resolver adoption or TUN need a
+separate witness in the corresponding environment. Use a common fault start
+timestamp and record time to resolver fallback, time to DNS republication
+and time to business recovery separately. For an automatic rollback, prove
+both the timeout action without acknowledgment and the healthy acknowledgment
+path. Use the same measurement, time window and a non-empty denominator for
+before/after comparisons. Distinguish connection counts from transferred bytes.
+
 ## Shadowrocket (macOS ARM)
 
 ### The Problem
@@ -377,7 +439,11 @@ Test with `route -n get 100.x.x.x` after applying to confirm no `en0` hijack.
 
 ### Mihomo Root TUN on macOS: LAN-Router DNS Bypass, GeoDNS Steering & `pf` Coexistence with Tailscale
 
-When running root `mihomo` in macOS TUN mode (`auto-route: true`, `strict-route: true`) alongside Tailscale or selective `DIRECT` allowlists, watch for these recurring root causes:
+Apply this branch only when the owning deployment intentionally uses root
+`mihomo` with `auto-route: true`, `strict-route: true` and its existing
+static-DNS or fail-closed policy. For a physical default route with
+session-scoped, fail-open DNS, see [Selective TUN and session-scoped DNS](#selective-tun-and-session-scoped-dns).
+Watch for these recurring root causes in the strict-route design:
 
 1. **LAN-router DHCP DNS bypasses macOS TUN `dns-hijack`**:
    - Even with `tun.dns-hijack: [any:53, tcp://any:53]`, macOS TUN cannot intercept DNS packets addressed to a local LAN router IP (e.g. `192.168.0.1` via DHCP), because LAN subnets are routed directly on `en0`.

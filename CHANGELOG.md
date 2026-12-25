@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **tunnel-doctor** (`tunnel-doctor` v1.18.36 → v1.19.0). Bind macOS network diagnosis to the active engine, OS resolver, app sockets and overlay service. Add selective TUN and session-scoped DNS validation while preserving the strict-route branch.
+
 - **image-editor** (`image-editor` v2.0.0 → v2.1.0). Add two field-tested recipes to `references/methods.md`: single-variable character transplant (reuse `paste_back.py --blend feather` for controlled one-character synthetic swaps, with donor paper-tone shift, gap-clamped patch bounds, and pairwise overlay/diff-heat acceptance) and the human sign-off review page (self-contained base64 HTML with candidate and comparison sections plus a decision banner); document that ring-band means cannot clear texture-morphology differences (inspect the highpass emboss map) and require reading the final image at full size before delivery. Add matching routing and stop-condition entries in `SKILL.md`.
 
 - **agent-message** (`agent-message` v2.2.3 → v2.2.4). Add §5.4 (`references/coordination-and-learning-loop.md`) for shared-host heavy-test load and shared runtime-directory coordination: serialize heavy browser E2E windows across peer sessions on the same machine, run base-vs-candidate comparisons interleaved under the same load state before attributing timeouts to code regressions, and apply the five-step borrow → `cp -a` backup → targeted reload → restore + `diff -r` verify → notice handback protocol for temporarily overriding shared loaded runtime directories.
