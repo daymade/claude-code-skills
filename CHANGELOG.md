@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **read-claude-code-history** (`daymade-claude-code` v5.3.82 → v5.3.83). Add opt-in BM25 recall for one complete ASCII identifier containing an underscore, with previews anchored on the verified match.
+
 - **tunnel-doctor** (`tunnel-doctor` v1.18.36 → v1.19.0). Bind macOS network diagnosis to the active engine, OS resolver, app sockets and overlay service. Add selective TUN and session-scoped DNS validation while preserving the strict-route branch.
 
 - **image-editor** (`image-editor` v2.0.0 → v2.1.0). Add two field-tested recipes to `references/methods.md`: single-variable character transplant (reuse `paste_back.py --blend feather` for controlled one-character synthetic swaps, with donor paper-tone shift, gap-clamped patch bounds, and pairwise overlay/diff-heat acceptance) and the human sign-off review page (self-contained base64 HTML with candidate and comparison sections plus a decision banner); document that ring-band means cannot clear texture-morphology differences (inspect the highpass emboss map) and require reading the final image at full size before delivery. Add matching routing and stop-condition entries in `SKILL.md`.

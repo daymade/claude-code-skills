@@ -18,6 +18,7 @@ import hashlib
 import json
 import os
 import platform
+import re
 import shutil
 import sqlite3
 import stat
@@ -88,6 +89,7 @@ SIMPLE_VERSION = "v0.7.1"
 EMBEDDING_MODEL_ID = "Qwen/Qwen3-Embedding-0.6B"
 EMBEDDING_DIM = 1024
 RRF_K = 60
+RECALL_SNIPPET_CHAR_LIMIT = 500
 CHUNK_SIZE = 512
 OVERLAP = 0.15
 MAX_LENGTH = 1024
@@ -2883,17 +2885,38 @@ def recall(
     terms: str | None = None,
     role: str | None = None,
     phrases: Sequence[str] = (),
+    exact_identifier: bool = False,
 ) -> dict[str, Any]:
     if role not in {None, "user", "assistant"}:
         raise IndexError("role must be user or assistant")
     if any(not phrase for phrase in phrases):
         raise IndexError("literal phrases cannot be empty")
+    identifier_pattern = None
+    if exact_identifier:
+        if mode != "bm25":
+            raise IndexError("--exact-identifier requires --mode bm25")
+        if len(query) > RECALL_SNIPPET_CHAR_LIMIT:
+            raise IndexError(f"--exact-identifier accepts at most {RECALL_SNIPPET_CHAR_LIMIT} characters")
+        if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", query) or "_" not in query or not query.strip("_"):
+            raise IndexError("--exact-identifier requires one ASCII identifier with an underscore")
+        identifier_pattern = re.compile(
+            rf"(?<![A-Za-z0-9_]){re.escape(query)}(?![A-Za-z0-9_])",
+            re.ASCII | re.IGNORECASE,
+        )
     connection = _connect(
         db_path,
         readonly=True,
         simple_root=simple_root,
         load_vectors=False,
     )
+    if identifier_pattern is not None:
+        # Keep the verified indexed text and the result details in one read snapshot.
+        connection.execute("BEGIN")
+        connection.create_function(
+            "has_exact_identifier", 1,
+            lambda text: identifier_pattern.search(text) is not None,
+            deterministic=True,
+        )
     _validate_schema(connection)
     build_complete = _meta_get(connection, "build_complete")
     if build_complete != "true":
@@ -2953,6 +2976,9 @@ def recall(
 
     filters = ["records.noise=0"]
     params: list[Any] = []
+    if identifier_pattern is not None:
+        # FTS phrase matching tokenizes separators. Check the stored text before LIMIT.
+        filters.append("has_exact_identifier(records.fts_text)")
     if not include_agent_prompts:
         filters.append("records.agent_prompt=0")
     if role is not None:
@@ -3001,6 +3027,8 @@ def recall(
     # ANDed). Without --terms the query text and params are unchanged.
     terms_match = " AND records_fts MATCH simple_query(?)" if terms else ""
     terms_params: list[Any] = [terms] if terms else []
+    main_match = "?" if exact_identifier else "simple_query(?)"
+    match_query = f'"{query}"' if exact_identifier else query
     # Keep FTS ranking out of a window function. On a real 32k-message project,
     # ``row_number() over (order by rank)`` forced SQLite to rank every broad
     # CJK match before applying LIMIT and consumed a full CPU core for >80s.
@@ -3013,11 +3041,11 @@ def recall(
         FROM records_fts
         JOIN records ON records.id=records_fts.rowid
         JOIN sessions ON sessions.session_id=records.session_id
-        WHERE records_fts MATCH simple_query(?){terms_match} AND {where}
+        WHERE records_fts MATCH {main_match}{terms_match} AND {where}
         ORDER BY records_fts.rank
         LIMIT ?
         """,
-        [query, *terms_params, *params, fts_limit],
+        [match_query, *terms_params, *params, fts_limit],
     ).fetchall()
     fts_ranks = {row[0]: rank for rank, row in enumerate(fts_rows, start=1)}
     fts_snippets = {row[0]: row[1] for row in fts_rows}
@@ -3065,7 +3093,17 @@ def recall(
         record_id = row["id"]
         lexical_snippet = fts_snippets.get(record_id)
         semantic_snippet = vector_snippets.get(record_id)
-        selected_snippet = lexical_snippet or semantic_snippet or row["fts_text"][:300]
+        selected_snippet = (lexical_snippet or semantic_snippet or row["fts_text"][:300])[
+            :RECALL_SNIPPET_CHAR_LIMIT
+        ]
+        if identifier_pattern is not None:
+            # FTS may select an earlier token phrase inside a longer identifier.
+            text = row["fts_text"]
+            match = identifier_pattern.search(text)
+            assert match is not None  # Already checked in the same read snapshot.
+            context_before = min(120, (RECALL_SNIPPET_CHAR_LIMIT - len(query)) // 2)
+            start = max(0, match.start() - context_before)
+            selected_snippet = text[start:start + RECALL_SNIPPET_CHAR_LIMIT]
         copy_paths = json.loads(row["copy_paths_json"])
         result_path = (
             row["primary_path"]
@@ -3094,7 +3132,7 @@ def recall(
                 "sources": json.loads(row["source_labels_json"]),
                 "session_sources": json.loads(row["sources_json"]),
                 "match_fields": json.loads(row["segment_sources_json"]),
-                "snippet": selected_snippet[:500].replace("\n", " "),
+                "snippet": selected_snippet.replace("\n", " "),
                 "vector_snippet": (
                     semantic_snippet[:500].replace("\n", " ")
                     if semantic_snippet
@@ -3332,6 +3370,11 @@ def build_parser() -> argparse.ArgumentParser:
     recall_parser = subparsers.add_parser("recall", help="Ranked BM25/vector recall")
     recall_parser.add_argument("query")
     recall_parser.add_argument("--mode", choices=("auto", "bm25", "hybrid"), default="auto")
+    recall_parser.add_argument(
+        "--exact-identifier", action="store_true",
+        help=f"Require one complete ASCII identifier with an underscore, at most "
+             f"{RECALL_SNIPPET_CHAR_LIMIT} characters (--mode bm25 only)",
+    )
     recall_parser.add_argument("--limit", type=int, default=10)
     recall_parser.add_argument("--project")
     recall_parser.add_argument("--exclude-session", action="append", default=[])
@@ -3499,6 +3542,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 terms=args.terms,
                 role=args.role,
                 phrases=args.phrase,
+                exact_identifier=args.exact_identifier,
             )
             _print_payload(payload, json_output=args.json)
             return 0

@@ -305,6 +305,7 @@ Useful controls:
 
 ```bash
 python3 scripts/history_index.py recall 'query' --mode bm25
+python3 scripts/history_index.py recall 'sample_widget' --mode bm25 --exact-identifier --json
 python3 scripts/history_index.py recall 'query' --project /absolute/project/path
 python3 scripts/history_index.py recall 'query' --exclude-session <current-session-id>
 python3 scripts/history_index.py recall 'query' --include-agent-prompts
@@ -314,6 +315,18 @@ python3 scripts/history_index.py recall 'query' --role user --phrase 'literal te
 
 The current session can match text just typed. Exclude its session ID before
 accepting a result as historical evidence.
+
+`--exact-identifier` requires `--mode bm25` and one ASCII identifier containing
+an underscore and at least one letter or digit. Start with a letter or
+underscore, use only letters, digits, and underscores, and keep the identifier
+at most 500 characters so it fits in the preview. Recall searches the existing
+FTS index with a literal phrase and checks the stored text before applying the
+limit. Matching ignores ASCII letter case and requires that
+neither adjacent character is an ASCII letter, digit, or underscore.
+`sample_widget_extra` and `sample widget` therefore do not match `sample_widget`.
+The preview shows a verified occurrence. The regular recall filters and result
+shape apply. An empty result means no matching indexed text within those
+filters and the stated coverage.
 
 `--role` filters storage labels, not human authorship. Each result includes a
 `record_key`, a conservative `source_kind`, and `human_authorship` stating that
