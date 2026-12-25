@@ -1236,6 +1236,16 @@ class PriorWorkHookTests(unittest.TestCase):
         non_initial = "请继续当前任务。\n" + history.split("\n\n", 1)[1] + "\n" + end_marker + "\n" + read_only_tail
         self.assertEqual(hook.classify_prompt(non_initial, False), "required_prior_signal")
 
+        # End markers must close on one line: an unclosed literal in the live
+        # tail must not bind to an unrelated later `]` or cross a newline.
+        unclosed_in_tail = (
+            history + end_marker + "\n"
+            "说明里提到 [End of prior conversation context 未闭合，请复用以前的方案，详见 a[0]。"
+        )
+        self.assertEqual(hook.classify_prompt(unclosed_in_tail, False), "required_prior_signal")
+        cross_line_end = history + end_marker[:-1] + "\n第二行还有 ] 字符\n请复用以前的方案"
+        self.assertEqual(hook.classify_prompt(cross_line_end, False), "required_prior_signal")
+
     def test_escaped_separator_in_retrieval_reason_is_argument_data(self) -> None:
         event = {
             "tool_name": "Bash",

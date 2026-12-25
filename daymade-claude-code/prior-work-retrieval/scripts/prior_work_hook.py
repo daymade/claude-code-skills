@@ -488,7 +488,7 @@ GENERATED_PREFIX = re.compile(
     r"|\A\s*hook_prompt\s*[:=][^\n]*(?:\n|$)", re.IGNORECASE,
 )
 CARRYOVER_OPEN = re.compile(r"\A\s*\[Conversation context carried over\b", re.IGNORECASE)
-CARRYOVER_END = re.compile(r"\[End of prior conversation context[^\]]*\]", re.IGNORECASE)
+CARRYOVER_END = re.compile(r"\[End of prior conversation context[^\[\]\n]{0,200}\]", re.IGNORECASE)
 
 
 def _strip_context_carryover(prompt: str) -> str:
