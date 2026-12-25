@@ -89,6 +89,7 @@ SIMPLE_VERSION = "v0.7.1"
 EMBEDDING_MODEL_ID = "Qwen/Qwen3-Embedding-0.6B"
 EMBEDDING_DIM = 1024
 RRF_K = 60
+RECALL_SNIPPET_CHAR_LIMIT = 500
 CHUNK_SIZE = 512
 OVERLAP = 0.15
 MAX_LENGTH = 1024
@@ -2894,6 +2895,8 @@ def recall(
     if exact_identifier:
         if mode != "bm25":
             raise IndexError("--exact-identifier requires --mode bm25")
+        if len(query) > RECALL_SNIPPET_CHAR_LIMIT:
+            raise IndexError(f"--exact-identifier accepts at most {RECALL_SNIPPET_CHAR_LIMIT} characters")
         if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", query) or "_" not in query or not query.strip("_"):
             raise IndexError("--exact-identifier requires one ASCII identifier with an underscore")
         identifier_pattern = re.compile(
@@ -3090,15 +3093,17 @@ def recall(
         record_id = row["id"]
         lexical_snippet = fts_snippets.get(record_id)
         semantic_snippet = vector_snippets.get(record_id)
-        selected_snippet = (lexical_snippet or semantic_snippet or row["fts_text"][:300])[:500]
+        selected_snippet = (lexical_snippet or semantic_snippet or row["fts_text"][:300])[
+            :RECALL_SNIPPET_CHAR_LIMIT
+        ]
         if identifier_pattern is not None:
             # FTS may select an earlier token phrase inside a longer identifier.
             text = row["fts_text"]
             match = identifier_pattern.search(text)
             assert match is not None  # Already checked in the same read snapshot.
-            context_before = min(120, max(0, (500 - len(query)) // 2))
+            context_before = min(120, (RECALL_SNIPPET_CHAR_LIMIT - len(query)) // 2)
             start = max(0, match.start() - context_before)
-            selected_snippet = text[start:max(start + 500, match.end())]
+            selected_snippet = text[start:start + RECALL_SNIPPET_CHAR_LIMIT]
         copy_paths = json.loads(row["copy_paths_json"])
         result_path = (
             row["primary_path"]
@@ -3367,7 +3372,8 @@ def build_parser() -> argparse.ArgumentParser:
     recall_parser.add_argument("--mode", choices=("auto", "bm25", "hybrid"), default="auto")
     recall_parser.add_argument(
         "--exact-identifier", action="store_true",
-        help="Require one complete ASCII identifier with an underscore (--mode bm25 only)",
+        help=f"Require one complete ASCII identifier with an underscore, at most "
+             f"{RECALL_SNIPPET_CHAR_LIMIT} characters (--mode bm25 only)",
     )
     recall_parser.add_argument("--limit", type=int, default=10)
     recall_parser.add_argument("--project")

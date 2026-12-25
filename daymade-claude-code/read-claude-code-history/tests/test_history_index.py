@@ -175,6 +175,29 @@ class HistoryIndexTests(unittest.TestCase):
         self.assertEqual(len(result["results"]), 1)
         self.assertIn("use (sample_widget) instead", result["results"][0]["snippet"])
 
+    def test_exact_identifier_preview_limit_accepts_500_and_rejects_501(self):
+        identifier = "sample_" + "x" * 493
+        too_long = "sample_" + "y" * 494
+        sid = "72000000-0000-4000-8000-000000000003"
+        write_jsonl(project_dir(self.active, self.workspace) / f"{sid}.jsonl", [
+            user_record(sid, self.workspace, f"before ({identifier}) after", "2026-08-01T00:00:00Z"),
+            user_record(sid, self.workspace, f"before ({too_long}) after", "2026-08-01T00:00:01Z"),
+        ])
+        with portable_backend():
+            history_index.update_index(self.db, self.scope(self.active_source), rebuild=True)
+            exact = self.recall_json(identifier, "--exact-identifier")
+            ordinary = self.recall_json(too_long)
+        self.assertEqual([row["snippet"] for row in exact["results"]], [identifier])
+        self.assertEqual(len(ordinary["results"]), 1)
+        self.assertEqual(len(ordinary["results"][0]["snippet"]), 500)
+
+        with redirect_stderr(io.StringIO()) as stderr, mock.patch.object(history_index, "_connect") as connect:
+            code = history_index.main(["--db", str(self.db), "recall", too_long,
+                                       "--mode", "bm25", "--exact-identifier"])
+        connect.assert_not_called()
+        self.assertEqual(code, 2)
+        self.assertIn("at most 500 characters", stderr.getvalue())
+
     def test_exact_identifier_keeps_recall_filters(self):
         sessions = {
             label: f"72000000-0000-4000-8000-{index:012d}"

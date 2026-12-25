@@ -318,9 +318,10 @@ accepting a result as historical evidence.
 
 `--exact-identifier` requires `--mode bm25` and one ASCII identifier containing
 an underscore and at least one letter or digit. Start with a letter or
-underscore and use only letters, digits, and underscores. Recall searches the
-existing FTS index with a literal phrase and checks the stored text before
-applying the limit. Matching ignores ASCII letter case and requires that
+underscore, use only letters, digits, and underscores, and keep the identifier
+at most 500 characters so it fits in the preview. Recall searches the existing
+FTS index with a literal phrase and checks the stored text before applying the
+limit. Matching ignores ASCII letter case and requires that
 neither adjacent character is an ASCII letter, digit, or underscore.
 `sample_widget_extra` and `sample widget` therefore do not match `sample_widget`.
 The preview shows a verified occurrence. The regular recall filters and result
