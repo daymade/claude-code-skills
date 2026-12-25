@@ -147,6 +147,14 @@ Stop when the requested diagnosis and recovery have their necessary evidence.
 If the original downloader or real-file completeness check was not rerun, state
 that specific unverified result; a synthetic throughput success cannot close it.
 
+## Wired NIC packet loss, SFP+ transceiver locks, and Linux bridge cutovers
+
+Apply these wired L1/L2 checks when a Linux host passes small pings or SSH yet stalls on bulk TCP uploads, an SFP+ port stays `NO-CARRIER` despite a green switch link LED, or gateway connectivity fails immediately after switching a bridge uplink NIC.
+
+- **MTU-sized payload loss hidden by 56B ping**: a degraded copper NIC, EEE negotiation bug, or bad cable can pass SSH and default 56B `ping` cleanly while dropping 25–45% of 1400B frames and stalling bulk TCP/object-store uploads. Pair small pings with `ping -c 50 -i 0.05 -s 1400 <peer>` and inspect `ethtool -S <if>`, `ethtool --show-eee <if>`, and `/sys/class/net/<if>/carrier_changes` before blaming upstream endpoints.
+- **Vendor-strict SFP+ copper (`SFP-10G-T`) `RX_LOS` hardware latch**: white-label optical-emulating `SFP-10G-T` modules can forward clean LAN RX frames (`rx_bytes` rising, `0` CRC errors, activity LED blinking, peer switch LED solid green) while locking SFF-8472 A2h byte `110` bit 1 (`0x016e` = `0x02`, `RX_LOS = 1`) and byte `113` bit 6 (`0x0171` = `0x40`, `Laser rx power low alarm`). Strict NIC firmware (such as Intel X710 / `i40e`) enforces `RX_LOS` in hardware and leaves Linux in `<NO-CARRIER>` (`tx_bytes = 0`) with no software override. Diagnose with `ethtool -m <if> hex on` and `ethtool -S <if>`; resolve by swapping to a vendor-compatible transceiver or SFP+ DAC.
+- **Linux L2 bridge NIC cutover MAC drift vs. router static IP-MAC binding**: moving a bridge's uplink to a different physical NIC changes the bridge MAC unless `hwaddress` is explicitly pinned. When the LAN gateway enforces a static IP-MAC binding for the original MAC, **same-LAN peers still ping cleanly while gateway traffic suffers 100% loss even though `ip neigh` shows the gateway `REACHABLE`**. Guard any remote bridge cutover by arming a host-side timed rollback (`systemd-run --on-active=60s` restoring `/etc/network/interfaces` and running `ifreload -a`) first, bringing the retiring physical NIC `DOWN` to avoid switch MAC flapping, pinning `hwaddress <original-mac>` on the bridge (or updating the router binding in lockstep), and disarming rollback only after verifying 0% loss on 1400B pings to gateway and peers plus the real consumer transfer.
+
 ## Source semantics
 
 - [HTTP safe-method semantics](https://www.rfc-editor.org/rfc/rfc9110.html#section-9.2.1)

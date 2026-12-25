@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **macos-watchdog** (`daymade-macos` v1.36.22 → v1.36.23). Document in `references/launchd-plist-reference.md` and `SKILL.md` Troubleshooting quick map that `ProcessType: Background` (`PRIO_DARWIN_BG`) alone — even on an unloaded host without `Nice` or `LowPriorityIO` — can stall large Go/native CLIs in `dyld4::prepare` past 60s timeouts; diagnose with `sample <child-pid> 1`, use `ProcessType: Standard`, and verify via native `launchctl kickstart`.
+
+- **debugging-network-issues** (`debugging-network-issues` v1.12.10 → v1.12.11). Add wired L1/L2 diagnostic checks to `references/device-throughput-fieldwork.md` (indexed from `SKILL.md` triage table): MTU-sized `ping -s 1400` + `ethtool` checks for marginal NIC/cable frame drops hidden by 56B pings, SFF-8472 A2h `RX_LOS` (`0x016e`/`0x0171`) hardware-latch diagnosis for optical-emulating `SFP-10G-T` modules on strict NICs (such as Intel X710 / `i40e`), and Linux bridge NIC cutover `hwaddress` preservation with host-side `systemd-run` timed rollback under router static IP-MAC bindings.
+
+- **lark-cli-router** (`lark-cli-router` v1.0.23 → v1.0.24). Document unattended scheduled-job self-DM alert conventions in `SKILL.md` §1: pass `--as bot` explicitly with a configured `--user-id <open_id>`, or resolve the current user's self open ID from `lark-cli auth status --json` at `identities.user.openId`.
+
 - **read-claude-code-history** (`daymade-claude-code` v5.3.82 → v5.3.83). Add opt-in BM25 recall for one complete ASCII identifier containing an underscore, with previews anchored on the verified match.
 
 - **tunnel-doctor** (`tunnel-doctor` v1.18.36 → v1.19.0). Bind macOS network diagnosis to the active engine, OS resolver, app sockets and overlay service. Add selective TUN and session-scoped DNS validation while preserving the strict-route branch.

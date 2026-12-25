@@ -121,11 +121,12 @@ log show --predicate 'process == "launchd"' --last 15m | grep <label>
 
 `ProcessType: Background` (`PRI=4`) combined with `Nice` (e.g., `10`) and `LowPriorityIO: true` is inherited by every child subprocess spawned by the LaunchAgent (cloud CLIs, HTTP probes, log parsers). When host load spikes well above core count (`load1 >> cores`), `PRI=4` processes can receive only ~0.01s of CPU time across a 20s wall window — causing sub-second interactive CLI probes to hit `TimeoutExpired` and CPU-bound log parsing (such as `strptime` over thousands of lines) to stall past staleness thresholds, manufacturing false fail-closed outages at the exact moment host pressure peaks.
 
-For fail-closed monitors, runaway/load guards, and SLA alert watchers:
+For fail-closed monitors, runaway/load guards, SLA alert watchers, and scheduled jobs invoking large Go or native CLIs (tens of megabytes):
 
-- Set `ProcessType: Standard` and omit `Nice` and `LowPriorityIO`.
+- Set `ProcessType: Standard` and omit `Nice` and `LowPriorityIO`. Even on an unloaded host without `Nice` or `LowPriorityIO`, `ProcessType: Background` (`PRIO_DARWIN_BG` I/O and dyld throttling) can stall large native/Go binaries inside `dyld4::prepare` image loading past 60s child timeouts while the exact same command finishes in under 2s interactively.
+- When a child CLI hangs only under `launchd`, take `sample <child-pid> 1` before raising timeouts to check whether the main thread is parked in `dyld4::prepare` under Background QoS.
 - Optimize hot-path log parsing (use cheap prefix prefiltering plus `datetime.fromisoformat` instead of repeated `strptime` calls).
-- Verify live scheduling priority after reload with `ps -o pid,pri,ni,stat -p <pid>` (expect normal `PRI >= 20` — e.g., `PRI=20`–`31` — and `NI=0`, rather than `PRI=4`) alongside `sysctl -n vm.loadavg`; do not rely on `plutil -p` alone.
+- Verify live scheduling priority and real execution after reload with `ps -o pid,pri,ni,stat -p <pid>` (expect normal `PRI >= 20` — e.g., `PRI=20`–`31` — and `NI=0`, rather than `PRI=4`), `sysctl -n vm.loadavg`, and a native `launchctl kickstart` run; do not rely on `plutil -p` or an interactive shell run alone.
 
 ### External-volume preflight under Background QoS
 

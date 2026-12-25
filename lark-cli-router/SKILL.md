@@ -100,6 +100,12 @@ an explicit `PATH` containing the resolved `node` bin directory and verify the
 exact wrapper under `env -i HOME="$HOME" ...` before registering a scheduled
 job.
 
+For unattended bot failure alerts or self-DMs from scheduled jobs, pass
+`--as bot` explicitly (`lark-cli im +messages-send --as bot --user-id <open_id>`)
+and supply the target `open_id` via explicit config/env (or, when resolving the
+current user's self open ID from `lark-cli auth status --json`, read
+`identities.user.openId` rather than top-level `open_id` or `user.open_id`).
+
 If a managed `lark-cli` wrapper fails before reaching the API due to a local
 sandbox or runtime timeout (for example a local `git` or source-probe timeout
 inside a restricted sandbox), treat it as a runtime/sandbox boundary error rather
