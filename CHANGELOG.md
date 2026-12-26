@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **api-provider-topup** (`api-provider-topup` v1.0.0, marketplace v3.37.0 → v3.38.0). Add standalone, dependency-inverted Skill for third-party API/data-provider credit top-ups: non-secret local registry and fail-closed preferences outside the Skill bundle (`scripts/provider_registry.py` with `Resolve → Diff → Ask Once → Persist`, recursive Anti-Secret Gate, live local-pointer liveness across `resolve`/`show-provider`/`list-providers`, and fail-closed private-host `run-hook` execution), mobile payment QR cropping with duplicate-hash rejection and Orca inline HTML card rendering (`scripts/render_qr_card.py`), and browser QR checkout/recovery SOP (`references/provider-schema-and-hooks.md`, `references/browser-qr-checkout-sop.md`).
+
 - **agent-message** (`agent-message` v2.2.4 → v2.2.5). Check task acceptance when a write window arrives late or the recipient has exited. Close verified handoffs, preserve independent work, and route remaining work through the current owner and a freshly confirmed window.
 
 - **git-safety-net** (`git-safety-net` v1.33.30 → v1.33.31). Put checkout choice, writer handoff, and scoped delivery verification in the main entry. Verify upstream content, canonical checkout alignment, and task-owned residues so a merged change can reach local closeout while teammates' active work stays in place.

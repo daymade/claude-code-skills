@@ -3852,6 +3852,24 @@ Daymade Skill Evolver 组装已有 Skills，为指定现有 Skill 完成一轮�
 
 ---
 
+### **api-provider-topup** - 第三方 API 供应商查余额、扫码充值与下游恢复
+
+> **安装**：`claude plugin install api-provider-topup@daymade-skills`
+
+以依赖倒置与零密钥落盘方式完成第三方 API/数据供应商余额查询、渠道手续费对比、移动端扫码支付二维码生成（微信支付 / 支付宝 / Stripe 嵌入式结账）、过期二维码重签（SHA-256 去重闸门）、到账核验与充值后本地 API 路由/网关重置。所有账号指针与偏好保存在 Skill 包外目录，默认 fail-closed（禁止自动扣绑卡，自动验证探针额度默认 `0.0`）。
+
+**适用场景**：第三方 API 供应商充值、查余额、生成或重签充值二维码、充值到账后重置本地网关/路由，或管理非密钥供应商档案与个人偏好。
+
+```text
+用 api-provider-topup 查一下当前余额，并生成 10 美元的微信扫码充值二维码。
+```
+
+**要求**：Python 3.9+ 标准库（零第三方 pip 依赖）；非 PNG 截图裁剪可选 `ffmpeg` 或 macOS `sips`；控制台登录与结账需配合已安装的交互式浏览器 Skill（如 `ego-browser`）。
+
+📚 **文档**：[api-provider-topup](./api-provider-topup/SKILL.md)。
+
+---
+
 ### **floorplan-finder** - 查找并核对住宅户型原图
 
 > **安装**：`claude plugin install floorplan-finder@daymade-skills`
@@ -4081,6 +4099,7 @@ rollout 身份、fork／compaction lineage 与 Codex-only 搜索使用
 
 ### 快速链接
 
+- **api-provider-topup**：[第三方 API 充值流程、Schema/Hook 与二维码卡片工具](./api-provider-topup/SKILL.md)
 - **floorplan-finder**：[户型原图查找与核对](./floorplan-finder/SKILL.md)
 
 - **github-ops**：参见 `github-ops/references/api_reference.md` 了解 API 文档
@@ -4141,6 +4160,8 @@ rollout 身份、fork／compaction lineage 与 Codex-only 搜索使用
 - **image-editor**：参见 `image-editor/SKILL.md` 了解日常可验证编辑（`img_ops.py`）与局部无痕合成流程，及 `image-editor/references/methods.md` 了解 ECC 配准、调色/去涂抹模型、融合模式与验证配方
 
 ## 🛠 系统要求
+
+- **api-provider-topup**：Python 3.9+ 标准库（零第三方 pip 依赖）；控制台结账需交互式浏览器 Skill；非 PNG 裁剪可选 `ffmpeg` / macOS `sips`。
 
 - **floorplan-finder**：获授权的网页读取和看图工具；来源需要交互时另需浏览器，无随包运行时依赖。
 
