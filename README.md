@@ -3905,13 +3905,13 @@ persist non-secret provider registries and fail-closed spend caps.
 Use api-provider-topup to check my balance and generate a WeChat Pay QR code to top up $10.
 ```
 
-**Requirements**: Python 3.9+ standard library (zero pip dependencies) handles
-full 1/2/4/8-bit PNG decoding (Grayscale, RGB, Indexed `PLTE`/`tRNS`, Gray+Alpha,
-RGBA), pixel-exact cropping, nearest-neighbor scaling, and clean metadata-free
-PNG output; `ffmpeg` (or macOS `sips` decoded into the pure-stdlib PNG cropper)
-is needed only for JPEG/WebP or interlaced/16-bit PNG inputs; an interactive
-browser Skill (such as `ego-browser`) or manual browser handoff is used for
-console checkout.
+**Requirements**: Python 3.9+ standard library (zero pip dependencies) runs a
+single canonical PNG decode/crop/scale pipeline (1/2/4/8-bit Grayscale, RGB,
+Indexed `PLTE`/`tRNS`, Gray+Alpha, RGBA) with pre-decode resource caps and
+metadata-free PNG output; `ffmpeg` (or macOS `sips`) is used only to convert
+JPEG/WebP or interlaced/16-bit PNGs into a temporary PNG before entering the
+same stdlib pipeline; an interactive browser Skill (such as `ego-browser`) or
+manual browser handoff is used for console checkout.
 
 📚 **Documentation**: [api-provider-topup](./api-provider-topup/SKILL.md).
 

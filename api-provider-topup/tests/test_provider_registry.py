@@ -54,6 +54,9 @@ class _MockGatewayState:
         self.force_status: Optional[int] = None
         self.redirect_location: Optional[str] = None
         self.require_auth_on_get: bool = True
+        self.drop_post_connection: bool = False
+        self.get_short_content_length_extra: int = 0
+        self.custom_get_body: Optional[Dict[str, Any]] = None
 
 
 def _start_mock_server(
@@ -72,46 +75,62 @@ def _start_mock_server(
             state.requests.append(
                 {"method": "POST", "path": self.path, "auth": auth, "body": raw}
             )
+            if state.drop_post_connection:
+                self.close_connection = True
+                return
             if state.redirect_location:
                 self.send_response(302)
                 self.send_header("Location", state.redirect_location)
                 self.end_headers()
                 return
             if state.force_status is not None:
+                body = json.dumps({"error": "upstream_fail", "echo": auth}).encode("utf-8")
                 self.send_response(state.force_status)
                 self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
                 self.end_headers()
-                self.wfile.write(
-                    json.dumps({"error": "upstream_fail", "echo": auth}).encode("utf-8")
-                )
+                self.wfile.write(body)
                 return
             if auth != f"Bearer {state.expected_token}":
+                body = b'{"error":"unauthorized"}'
                 self.send_response(401)
+                self.send_header("Content-Length", str(len(body)))
                 self.end_headers()
-                self.wfile.write(b'{"error":"unauthorized"}')
+                self.wfile.write(body)
                 return
+            body = json.dumps({"reset": True, "echo_secret": auth}).encode("utf-8")
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
             self.end_headers()
-            self.wfile.write(json.dumps({"reset": True, "echo_secret": auth}).encode("utf-8"))
+            self.wfile.write(body)
 
         def do_GET(self) -> None:
             auth = self.headers.get("Authorization")
             state.requests.append({"method": "GET", "path": self.path, "auth": auth})
             if state.require_auth_on_get and auth != f"Bearer {state.expected_token}":
+                body = b'{"error":"unauthorized"}'
                 self.send_response(401)
+                self.send_header("Content-Length", str(len(body)))
                 self.end_headers()
-                self.wfile.write(b'{"error":"unauthorized"}')
+                self.wfile.write(body)
                 return
+            if state.custom_get_body is not None:
+                payload_obj = state.custom_get_body
+            else:
+                prov_obj: Dict[str, Any] = {"state": state.status_label}
+                if state.include_healthy_key:
+                    prov_obj["healthy"] = state.healthy
+                payload_obj = {"providers": {"example_provider": prov_obj}}
+            body = json.dumps(payload_obj).encode("utf-8")
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body) + state.get_short_content_length_extra))
             self.end_headers()
-            prov_obj: Dict[str, Any] = {"state": state.status_label}
-            if state.include_healthy_key:
-                prov_obj["healthy"] = state.healthy
-            self.wfile.write(
-                json.dumps({"providers": {"example_provider": prov_obj}}).encode("utf-8")
-            )
+            self.wfile.write(body)
+            self.wfile.flush()
+            if state.get_short_content_length_extra > 0:
+                self.close_connection = True
 
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
@@ -184,6 +203,49 @@ class TestProviderRegistry(unittest.TestCase):
             cmd.extend(extra_args)
         return run_cli(cmd, self.cfg_dir, cwd=cwd)
 
+    def _save_and_confirm_receipt(
+        self,
+        slug: str,
+        order_id: str = "ord_test_001",
+        account: str = "user@example.com",
+        currency: str = "USD",
+        opening: str = "4.00",
+        expected: str = "10.00",
+        closing: str = "14.00",
+    ) -> None:
+        r_s = run_cli(
+            [
+                "save-receipt",
+                "--slug",
+                slug,
+                "--account",
+                account,
+                "--currency",
+                currency,
+                "--opening-balance",
+                opening,
+                "--expected-credit",
+                expected,
+                "--order-id",
+                order_id,
+            ],
+            self.cfg_dir,
+        )
+        self.assertEqual(r_s.returncode, 0, r_s.stderr)
+        r_v = run_cli(
+            [
+                "verify-settlement",
+                "--slug",
+                slug,
+                "--closing-balance",
+                closing,
+                "--order-paid-confirmed",
+                "--mark-confirmed",
+            ],
+            self.cfg_dir,
+        )
+        self.assertEqual(r_v.returncode, 0, r_v.stderr)
+
     # ── P1.1: Immutable Payment Safety Invariants ────────────────────────────
 
     def test_immutable_payment_safety_invariants_reject_unsafe_prefs(self) -> None:
@@ -212,9 +274,9 @@ class TestProviderRegistry(unittest.TestCase):
         self.assertEqual(r3.returncode, 2)
         self.assertEqual(json.loads(r3.stderr)["error"], "unsafe_payment_policy")
 
-    # ── P1.2: Order-Bound Settlement Receipt & Reconciliation Gate ───────────
+    # ── P1.1 & R1 P1.2: Strict Receipt Identity/Order Binding & Settlement Gate
 
-    def test_order_bound_receipt_lifecycle_and_settlement_reconciliation(self) -> None:
+    def test_order_bound_receipt_lifecycle_identity_binding_and_settlement(self) -> None:
         self.assertEqual(self._save_valid_provider().returncode, 0)
 
         # Without a receipt, confirm-and-recover MUST NOT be ready
@@ -228,8 +290,8 @@ class TestProviderRegistry(unittest.TestCase):
         self.assertEqual(d_missing["receipt_status"], "missing")
         self.assertIn("active_receipt", d_missing["missing_blocking"])
 
-        # Inline override works when user supplies opening balance + expected credit
-        r_inline = run_cli(
+        # R2 P1.1: Dead-end --opening-balance inline override flag is removed
+        r_inline_removed = run_cli(
             [
                 "resolve",
                 "--provider",
@@ -238,15 +300,54 @@ class TestProviderRegistry(unittest.TestCase):
                 "confirm-and-recover",
                 "--opening-balance",
                 "4.0",
-                "--expected-credit",
-                "10.0",
             ],
             self.cfg_dir,
         )
-        self.assertEqual(r_inline.returncode, 0, r_inline.stderr)
-        self.assertEqual(json.loads(r_inline.stdout)["receipt_status"], "inline_override")
+        self.assertEqual(r_inline_removed.returncode, 2)
 
-        # Persist receipt after QR generation
+        # R2 P1.1: save-receipt without order-id, order-evidence, or QR pair MUST fail closed
+        r_no_evidence = run_cli(
+            [
+                "save-receipt",
+                "--slug",
+                "example-provider",
+                "--account",
+                "user@example.com",
+                "--currency",
+                "USD",
+                "--opening-balance",
+                "4.00",
+                "--expected-credit",
+                "10.00",
+            ],
+            self.cfg_dir,
+        )
+        self.assertEqual(r_no_evidence.returncode, 2)
+        self.assertEqual(json.loads(r_no_evidence.stderr)["error"], "missing_order_evidence")
+
+        # R2 P1.1: save-receipt rejects mismatched account or currency against profile
+        r_bad_acc = run_cli(
+            [
+                "save-receipt",
+                "--slug",
+                "example-provider",
+                "--account",
+                "other@example.com",
+                "--currency",
+                "USD",
+                "--opening-balance",
+                "4.00",
+                "--expected-credit",
+                "10.00",
+                "--order-id",
+                "ord_bad_acc",
+            ],
+            self.cfg_dir,
+        )
+        self.assertEqual(r_bad_acc.returncode, 2)
+        self.assertEqual(json.loads(r_bad_acc.stderr)["error"], "account_mismatch")
+
+        # Persist valid order-bound receipt for Account A in USD
         r_save = run_cli(
             [
                 "save-receipt",
@@ -271,7 +372,74 @@ class TestProviderRegistry(unittest.TestCase):
         )
         self.assertEqual(r_save.returncode, 0, r_save.stderr)
 
-        # Now confirm-and-recover resolves ready=True
+        # R2 P1.1 counterexample: Update profile to Account B in CNY -> MUST NOT resolve ready or settle!
+        self.assertEqual(
+            run_cli(
+                [
+                    "save-provider",
+                    "--slug",
+                    "example-provider",
+                    "--account-identifier",
+                    "account-b@example.com",
+                    "--currency",
+                    "CNY",
+                ],
+                self.cfg_dir,
+            ).returncode,
+            0,
+        )
+        r_mismatch = run_cli(
+            ["resolve", "--provider", "example-provider", "--mode", "confirm-and-recover"],
+            self.cfg_dir,
+        )
+        self.assertEqual(r_mismatch.returncode, 3)
+        d_mismatch = json.loads(r_mismatch.stdout)
+        self.assertFalse(d_mismatch["ready"])
+        self.assertEqual(d_mismatch["receipt_status"], "identity_mismatch")
+        self.assertEqual(len(d_mismatch["receipt_issues"]), 2)
+
+        r_vs_mismatch = run_cli(
+            [
+                "verify-settlement",
+                "--slug",
+                "example-provider",
+                "--closing-balance",
+                "14.00",
+                "--order-paid-confirmed",
+                "--mark-confirmed",
+            ],
+            self.cfg_dir,
+        )
+        self.assertEqual(r_vs_mismatch.returncode, 3)
+        d_vsm = json.loads(r_vs_mismatch.stdout)
+        self.assertEqual(d_vsm["reason"], "identity_mismatch")
+        self.assertFalse(d_vsm["settled"])
+        # Receipt MUST remain untouched (still awaiting_payment)
+        self.assertEqual(
+            json.loads(run_cli(["show-receipt", "--slug", "example-provider"], self.cfg_dir).stdout)[
+                "receipt"
+            ]["phase"],
+            "awaiting_payment",
+        )
+
+        # Restore profile back to Account A / USD
+        self.assertEqual(
+            run_cli(
+                [
+                    "save-provider",
+                    "--slug",
+                    "example-provider",
+                    "--account-identifier",
+                    "user@example.com",
+                    "--currency",
+                    "USD",
+                ],
+                self.cfg_dir,
+            ).returncode,
+            0,
+        )
+
+        # Now confirm-and-recover resolves ready=True with next_action=verify_settlement
         r_ready = run_cli(
             ["resolve", "--provider", "example-provider", "--mode", "confirm-and-recover"],
             self.cfg_dir,
@@ -280,9 +448,11 @@ class TestProviderRegistry(unittest.TestCase):
         d_ready = json.loads(r_ready.stdout)
         self.assertTrue(d_ready["ready"])
         self.assertEqual(d_ready["receipt_status"], "present")
+        self.assertEqual(d_ready["receipt_phase"], "awaiting_payment")
+        self.assertEqual(d_ready["next_action"], "verify_settlement")
         self.assertEqual(d_ready["receipt"]["order_id"], "ord_20261226_001")
 
-        # P1.2 counterexample: $4 opening + $10 expected, closing is $5 (+$1 unrelated credit)
+        # Shortfall counterexample: $4 opening + $10 expected, closing $5 (+$1 unrelated credit)
         r_short = run_cli(
             ["verify-settlement", "--slug", "example-provider", "--closing-balance", "5.00"],
             self.cfg_dir,
@@ -293,7 +463,30 @@ class TestProviderRegistry(unittest.TestCase):
         self.assertFalse(d_short["settled"])
         self.assertAlmostEqual(d_short["shortfall"], 9.0)
 
-        # Exact $14 closing balance settles and marks receipt balance_confirmed
+        # R2 P1.1: --mark-confirmed WITHOUT --order-paid-confirmed MUST exit 3 without mutating receipt!
+        r_unpaid = run_cli(
+            [
+                "verify-settlement",
+                "--slug",
+                "example-provider",
+                "--closing-balance",
+                "14.00",
+                "--mark-confirmed",
+            ],
+            self.cfg_dir,
+        )
+        self.assertEqual(r_unpaid.returncode, 3)
+        d_unpaid = json.loads(r_unpaid.stdout)
+        self.assertEqual(d_unpaid["reason"], "order_paid_unconfirmed")
+        self.assertFalse(d_unpaid["settled"])
+        self.assertEqual(
+            json.loads(run_cli(["show-receipt", "--slug", "example-provider"], self.cfg_dir).stdout)[
+                "receipt"
+            ]["phase"],
+            "awaiting_payment",
+        )
+
+        # Exact $14 closing balance WITH --order-paid-confirmed settles and marks balance_confirmed
         r_ok = run_cli(
             [
                 "verify-settlement",
@@ -441,7 +634,7 @@ class TestProviderRegistry(unittest.TestCase):
             self.assertEqual(r_dry_fail.returncode, 2)
             self.assertEqual(json.loads(r_dry_fail.stderr)["error"], "hook_auth_missing")
 
-            # 2. P1.5 counterexample: POST 200 + GET healthy=false -> MUST exit 4 (write_succeeded=true)
+            # 2. R2 P1.2: run-hook --execute without confirmed receipt MUST fail closed with zero POSTs
             hook = {
                 "kind": "http_post_json",
                 "url": f"{base1}/internal/router/reset",
@@ -455,6 +648,40 @@ class TestProviderRegistry(unittest.TestCase):
             }
             self.assertEqual(self._save_valid_provider("live-hook", hook=hook).returncode, 0)
 
+            r_no_rec = run_cli(["run-hook", "--slug", "live-hook", "--execute"], self.cfg_dir)
+            self.assertEqual(r_no_rec.returncode, 2)
+            self.assertEqual(json.loads(r_no_rec.stderr)["error"], "settlement_unconfirmed")
+            self.assertEqual(len(state1.requests), 0)
+
+            # Even save-receipt --phase balance_confirmed (without verify-settlement --order-paid-confirmed) is blocked!
+            self.assertEqual(
+                run_cli(
+                    [
+                        "save-receipt",
+                        "--slug",
+                        "live-hook",
+                        "--currency",
+                        "USD",
+                        "--opening-balance",
+                        "4",
+                        "--expected-credit",
+                        "10",
+                        "--order-id",
+                        "ord_bypass_attempt",
+                        "--phase",
+                        "balance_confirmed",
+                    ],
+                    self.cfg_dir,
+                ).returncode,
+                0,
+            )
+            r_unatt = run_cli(["run-hook", "--slug", "live-hook", "--execute"], self.cfg_dir)
+            self.assertEqual(r_unatt.returncode, 2)
+            self.assertEqual(json.loads(r_unatt.stderr)["error"], "settlement_unconfirmed")
+            self.assertEqual(len(state1.requests), 0)
+
+            # Confirm receipt legitimately -> POST 200 + GET healthy=false -> exit 4 + persisted hook_executed
+            self._save_and_confirm_receipt("live-hook", order_id="ord_live_001")
             state1.healthy = False
             r_unhealthy = run_cli(["run-hook", "--slug", "live-hook", "--execute"], self.cfg_dir)
             self.assertEqual(r_unhealthy.returncode, 4, r_unhealthy.stderr)
@@ -462,8 +689,50 @@ class TestProviderRegistry(unittest.TestCase):
             self.assertEqual(d_unhealthy["status"], "verification_failed")
             self.assertTrue(d_unhealthy["write_succeeded"])
             self.assertFalse(d_unhealthy["verified"])
+            self.assertEqual(d_unhealthy["receipt_phase"], "hook_executed")
             self.assertNotIn(runtime_secret, r_unhealthy.stdout)
             self.assertNotIn(runtime_secret, r_unhealthy.stderr)
+
+            # R2 P1.2: Fresh-session show-receipt & resolve MUST see hook_executed + next_action=verify_only!
+            d_sr = json.loads(run_cli(["show-receipt", "--slug", "live-hook"], self.cfg_dir).stdout)
+            self.assertEqual(d_sr["receipt"]["phase"], "hook_executed")
+            self.assertIn("hook_executed_at", d_sr["receipt"])
+
+            r_res_after = run_cli(
+                ["resolve", "--provider", "live-hook", "--mode", "confirm-and-recover"],
+                self.cfg_dir,
+            )
+            self.assertEqual(r_res_after.returncode, 0, r_res_after.stderr)
+            d_res_after = json.loads(r_res_after.stdout)
+            self.assertEqual(d_res_after["receipt_phase"], "hook_executed")
+            self.assertEqual(d_res_after["next_action"], "verify_only")
+
+            # verify-settlement MUST NOT downgrade hook_executed back to balance_confirmed
+            r_nodown = run_cli(
+                [
+                    "verify-settlement",
+                    "--slug",
+                    "live-hook",
+                    "--closing-balance",
+                    "14.00",
+                    "--order-paid-confirmed",
+                    "--mark-confirmed",
+                ],
+                self.cfg_dir,
+            )
+            self.assertEqual(r_nodown.returncode, 0)
+            self.assertEqual(json.loads(r_nodown.stdout)["phase"], "hook_executed")
+            self.assertTrue(json.loads(r_nodown.stdout)["already_past_settlement"])
+
+            # R2 P1.2: Duplicate run-hook --execute MUST fail closed with ZERO extra POST requests!
+            post_count_before_dup = sum(1 for req in state1.requests if req["method"] == "POST")
+            r_dup_exec = run_cli(["run-hook", "--slug", "live-hook", "--execute"], self.cfg_dir)
+            self.assertEqual(r_dup_exec.returncode, 2)
+            self.assertEqual(json.loads(r_dup_exec.stderr)["error"], "hook_already_executed")
+            self.assertEqual(
+                sum(1 for req in state1.requests if req["method"] == "POST"),
+                post_count_before_dup,
+            )
 
             # Strict JSON type equality: integer 1 must NOT satisfy verify_expect_equals: true
             state1.healthy = 1
@@ -476,7 +745,7 @@ class TestProviderRegistry(unittest.TestCase):
             self.assertEqual(r_missing_path.returncode, 4)
             self.assertEqual(json.loads(r_missing_path.stdout)["status"], "verify_path_missing")
 
-            # Now gateway becomes healthy -> --verify-only exits 0 WITHOUT sending another POST!
+            # Now gateway becomes healthy -> --verify-only exits 0, advances to verified, ZERO extra POST!
             post_count_before = sum(1 for req in state1.requests if req["method"] == "POST")
             state1.include_healthy_key = True
             state1.healthy = True
@@ -486,17 +755,21 @@ class TestProviderRegistry(unittest.TestCase):
             self.assertEqual(d_ver["status"], "verified")
             self.assertFalse(d_ver["executed_mutation"])
             self.assertTrue(d_ver["verified"])
-            post_count_after = sum(1 for req in state1.requests if req["method"] == "POST")
-            self.assertEqual(post_count_before, post_count_after)
+            self.assertEqual(d_ver["receipt_phase"], "verified")
+            self.assertEqual(
+                sum(1 for req in state1.requests if req["method"] == "POST"),
+                post_count_before,
+            )
 
-            # 3. P1.4: HTTP 302 redirect (even same-host) is blocked fail-closed (no auth forward)
+            # 3. HTTP 302 redirect (even same-host) is blocked fail-closed (no auth forward)
+            self._save_and_confirm_receipt("live-hook", order_id="ord_redir_001")
             state1.redirect_location = f"{base1}/other"
             r_redir = run_cli(["run-hook", "--slug", "live-hook", "--execute"], self.cfg_dir)
             self.assertEqual(r_redir.returncode, 2)
             self.assertEqual(json.loads(r_redir.stderr)["error"], "redirect_blocked")
             state1.redirect_location = None
 
-            # 4. P1.4: HTTP 500 error produces minimal output (never echoes upstream error body/secret)
+            # 4. HTTP 500 error produces minimal output (never echoes upstream error body/secret)
             state1.force_status = 500
             r_500 = run_cli(["run-hook", "--slug", "live-hook", "--execute"], self.cfg_dir)
             self.assertEqual(r_500.returncode, 2)
@@ -504,7 +777,7 @@ class TestProviderRegistry(unittest.TestCase):
             self.assertNotIn("upstream_fail", r_500.stderr)
             state1.force_status = None
 
-            # 5. P1.4: Distinct-origin verify_url does NOT receive mutation Authorization header
+            # 5. Distinct-origin verify_url does NOT receive mutation Authorization header
             cross_hook = {
                 "kind": "http_post_json",
                 "url": f"{base1}/internal/router/reset",
@@ -517,6 +790,7 @@ class TestProviderRegistry(unittest.TestCase):
                 "verify_expect_equals": True,
             }
             self.assertEqual(self._save_valid_provider("cross-origin", hook=cross_hook).returncode, 0)
+            self._save_and_confirm_receipt("cross-origin", order_id="ord_cross_001")
             r_cross = run_cli(["run-hook", "--slug", "cross-origin", "--execute"], self.cfg_dir)
             self.assertEqual(r_cross.returncode, 0, r_cross.stderr)
             d_cross = json.loads(r_cross.stdout)
@@ -528,6 +802,212 @@ class TestProviderRegistry(unittest.TestCase):
             server1.server_close()
             server2.shutdown()
             server2.server_close()
+
+    # ── R2 P1.2 (uncertain), P1.3 (contradictory/truncated), P1.4 (dict-key scrub)
+
+    def test_r2_hook_uncertain_contradictory_verify_truncated_http_and_key_scrubbing(self) -> None:
+        runtime_secret = "rt_" + "key_scrub_secret_991188"
+        gw_cfg = self.root / "gw_r2.json"
+        gw_cfg.write_text(json.dumps({"listen": {"service_token": runtime_secret}}), encoding="utf-8")
+
+        server, state, base = _start_mock_server(runtime_secret)
+        try:
+            # 1. R2 P1.3: contradictory verify_expect_equals: null + verify_expect_non_null: true MUST exit 2
+            r_contra = self._save_valid_provider(
+                "contra-hook",
+                hook={
+                    "kind": "http_post_json",
+                    "url": f"{base}/reset",
+                    "verify_url": f"{base}/status",
+                    "verify_json_path": "providers.example_provider.healthy",
+                    "verify_expect_equals": None,
+                    "verify_expect_non_null": True,
+                },
+            )
+            self.assertEqual(r_contra.returncode, 2)
+            self.assertEqual(json.loads(r_contra.stderr)["error"], "contradictory_verify_expectation")
+
+            # 2. R2 P1.3: GET returning valid JSON prefix 10 bytes short of Content-Length MUST fail verification!
+            trunc_hook = {
+                "kind": "http_post_json",
+                "url": f"{base}/reset",
+                "auth_config_path": str(gw_cfg),
+                "auth_token_json_path": "listen.service_token",
+                "verify_url": f"{base}/status",
+                "verify_json_path": "providers.example_provider.healthy",
+                "verify_expect_equals": True,
+            }
+            self.assertEqual(self._save_valid_provider("trunc-http", hook=trunc_hook).returncode, 0)
+            self._save_and_confirm_receipt("trunc-http", order_id="ord_trunc_001")
+            state.healthy = True
+            state.get_short_content_length_extra = 10
+            r_trunc = run_cli(["run-hook", "--slug", "trunc-http", "--execute"], self.cfg_dir)
+            self.assertEqual(r_trunc.returncode, 4, r_trunc.stderr)
+            d_trunc = json.loads(r_trunc.stdout)
+            self.assertTrue(d_trunc["write_succeeded"])
+            self.assertFalse(d_trunc["verified"])
+            self.assertEqual(d_trunc["verification"]["error"], "incomplete_response")
+            self.assertEqual(d_trunc["receipt_phase"], "hook_executed")
+            state.get_short_content_length_extra = 0
+
+            # 3. R2 P1.2: POST disconnect after send -> persists hook_uncertain, blocks retry POST, allows --verify-only
+            self.assertEqual(self._save_valid_provider("uncertain-hook", hook=trunc_hook).returncode, 0)
+            self._save_and_confirm_receipt("uncertain-hook", order_id="ord_unc_001")
+            state.drop_post_connection = True
+            r_unc = run_cli(["run-hook", "--slug", "uncertain-hook", "--execute"], self.cfg_dir)
+            self.assertEqual(r_unc.returncode, 3, r_unc.stderr)
+            d_unc = json.loads(r_unc.stdout)
+            self.assertEqual(d_unc["status"], "hook_uncertain")
+            self.assertTrue(d_unc["write_uncertain"])
+            self.assertEqual(d_unc["receipt_phase"], "hook_uncertain")
+            state.drop_post_connection = False
+
+            # Fresh resolve routes directly to verify_only; retrying --execute returns exit 3 without POST
+            d_res_unc = json.loads(
+                run_cli(
+                    ["resolve", "--provider", "uncertain-hook", "--mode", "confirm-and-recover"],
+                    self.cfg_dir,
+                ).stdout
+            )
+            self.assertEqual(d_res_unc["receipt_phase"], "hook_uncertain")
+            self.assertEqual(d_res_unc["next_action"], "verify_only")
+
+            posts_before = sum(1 for req in state.requests if req["method"] == "POST")
+            r_retry_unc = run_cli(["run-hook", "--slug", "uncertain-hook", "--execute"], self.cfg_dir)
+            self.assertEqual(r_retry_unc.returncode, 3)
+            self.assertEqual(json.loads(r_retry_unc.stdout)["status"], "hook_reconciliation_needed")
+            self.assertEqual(sum(1 for req in state.requests if req["method"] == "POST"), posts_before)
+
+            # --verify-only once healthy exits 0 and advances hook_uncertain -> verified
+            state.healthy = True
+            r_unc_ver = run_cli(["run-hook", "--slug", "uncertain-hook", "--verify-only"], self.cfg_dir)
+            self.assertEqual(r_unc_ver.returncode, 0, r_unc_ver.stderr)
+            self.assertEqual(json.loads(r_unc_ver.stdout)["receipt_phase"], "verified")
+
+            # 4. R2 P1.4: Auth secret reflected inside JSON dict KEY AND value MUST be scrubbed on exit 0 AND exit 4!
+            state.custom_get_body = {
+                "providers": {
+                    "example_provider": {
+                        "meta": {runtime_secret: {"nested": runtime_secret}}
+                    }
+                }
+            }
+            scrub_hook_pass = {
+                "kind": "http_post_json",
+                "url": f"{base}/reset",
+                "auth_config_path": str(gw_cfg),
+                "auth_token_json_path": "listen.service_token",
+                "verify_url": f"{base}/status",
+                "verify_json_path": "providers.example_provider.meta",
+                "verify_expect_non_null": True,
+            }
+            self.assertEqual(self._save_valid_provider("scrub-pass", hook=scrub_hook_pass).returncode, 0)
+            self._save_and_confirm_receipt("scrub-pass", order_id="ord_scrub_001")
+            r_sp = run_cli(["run-hook", "--slug", "scrub-pass", "--execute"], self.cfg_dir)
+            self.assertEqual(r_sp.returncode, 0, r_sp.stderr)
+            self.assertNotIn(runtime_secret, r_sp.stdout)
+            self.assertNotIn(runtime_secret, r_sp.stderr)
+            self.assertIn("[REDACTED]", r_sp.stdout)
+
+            scrub_hook_fail = dict(scrub_hook_pass, verify_expect_equals="not-matching")
+            self.assertEqual(self._save_valid_provider("scrub-fail", hook=scrub_hook_fail).returncode, 0)
+            self._save_and_confirm_receipt("scrub-fail", order_id="ord_scrub_002")
+            r_sf = run_cli(["run-hook", "--slug", "scrub-fail", "--execute"], self.cfg_dir)
+            self.assertEqual(r_sf.returncode, 4, r_sf.stderr)
+            self.assertNotIn(runtime_secret, r_sf.stdout)
+            self.assertNotIn(runtime_secret, r_sf.stderr)
+            self.assertIn("[REDACTED]", r_sf.stdout)
+            state.custom_get_body = None
+        finally:
+            server.shutdown()
+            server.server_close()
+
+    # ── R2 P1.5 (reissue receipt), P2.1 (ASCII host/port), P2.2 (capture regex)
+
+    def test_r2_reissue_requires_prior_receipt_strict_ascii_urls_and_capture_regex(self) -> None:
+        self.assertEqual(self._save_valid_provider("reissue-prov").returncode, 0)
+
+        # R2 P1.5: reissue-qr without prior receipt MUST exit 3 with missing_prior_receipt
+        r_no_prior = run_cli(
+            ["resolve", "--provider", "reissue-prov", "--mode", "reissue-qr"], self.cfg_dir
+        )
+        self.assertEqual(r_no_prior.returncode, 3)
+        d_np = json.loads(r_no_prior.stdout)
+        self.assertFalse(d_np["ready"])
+        self.assertEqual(d_np["receipt_status"], "missing_prior_receipt")
+        self.assertIn("prior_receipt", d_np["missing_blocking"])
+
+        # After saving prior receipt, reissue-qr resolves ready=True
+        self.assertEqual(
+            run_cli(
+                [
+                    "save-receipt",
+                    "--slug",
+                    "reissue-prov",
+                    "--currency",
+                    "USD",
+                    "--opening-balance",
+                    "4.0",
+                    "--expected-credit",
+                    "10.0",
+                    "--order-id",
+                    "ord_prior_001",
+                ],
+                self.cfg_dir,
+            ).returncode,
+            0,
+        )
+        r_with_prior = run_cli(
+            ["resolve", "--provider", "reissue-prov", "--mode", "reissue-qr"], self.cfg_dir
+        )
+        self.assertEqual(r_with_prior.returncode, 0, r_with_prior.stderr)
+        self.assertTrue(json.loads(r_with_prior.stdout)["ready"])
+
+        # R2 P2.1: Literal space in host and full-width Unicode port digits MUST exit 2 (invalid_url)
+        for bad_url in (
+            "http://127.0.0.1 /reset",
+            "https://ex ample.invalid/dashboard",
+            "http://127.0.0.1:\uff18\uff17\uff18\uff17/reset",
+        ):
+            r_u = run_cli(
+                ["save-provider", "--slug", "bad-ascii-url", "--console-url", bad_url],
+                self.cfg_dir,
+            )
+            self.assertEqual(r_u.returncode, 2, f"should reject URL: {bad_url!r}")
+            self.assertEqual(json.loads(r_u.stderr)["error"], "invalid_url")
+
+        # R2 P2.2: Zero-width or capture-group-less Markdown regexes MUST be rejected!
+        for bad_pat in ("(?=.*)", "Password"):
+            r_pat = self._save_valid_provider(
+                slug="no-group-pat",
+                cred_ref={
+                    "kind": "markdown_file",
+                    "path": str(self.creds_file),
+                    "password_pattern": bad_pat,
+                },
+            )
+            self.assertEqual(r_pat.returncode, 2, f"should reject pattern: {bad_pat}")
+            self.assertEqual(json.loads(r_pat.stderr)["error"], "invalid_regex")
+
+        # Empty capture group match () saves syntactically, but resolve MUST mark ready=False (credential_unmatched)!
+        self.assertEqual(
+            self._save_valid_provider(
+                slug="empty-capture",
+                cred_ref={
+                    "kind": "markdown_file",
+                    "path": str(self.creds_file),
+                    "password_pattern": r"\*\*Password\*\*:\s*()",
+                },
+            ).returncode,
+            0,
+        )
+        r_ec = run_cli(
+            ["resolve", "--provider", "empty-capture", "--mode", "check-balance"], self.cfg_dir
+        )
+        self.assertEqual(r_ec.returncode, 3)
+        d_ec = json.loads(r_ec.stdout)
+        self.assertFalse(d_ec["ready"])
+        self.assertEqual(d_ec["credential_issues"][0]["reason"], "credential_unmatched")
 
     # ── P1.6: Mode-Scoped Readiness, Prerequisite Verification, Path Canon & Precedence
 
@@ -591,6 +1071,8 @@ class TestProviderRegistry(unittest.TestCase):
                     "1",
                     "--expected-credit",
                     "5",
+                    "--order-id",
+                    "ord_rel_001",
                 ],
                 self.cfg_dir,
             ).returncode,

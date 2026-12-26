@@ -2,38 +2,45 @@
 """Deterministic local registry, preferences, receipts, and post-top-up hook runner.
 
 Implements Dependency Inversion for api-provider-topup:
-- Stores non-secret provider metadata, preferences, and settlement receipts outside
-  the Skill bundle at
+- Stores non-secret provider metadata, preferences, and order-bound receipts
+  outside the Skill bundle at
   `${API_PROVIDER_TOPUP_CONFIG_DIR:-${XDG_CONFIG_HOME:-~/.config}/api-provider-topup}`.
 - Enforces strict slug allowlists, symlink rejection, atomic 0600/0700 writes,
-  immutable fail-closed payment invariants, structured URL/port/userinfo checks,
-  defense-in-depth Anti-Secret scanning, mode-scoped live prerequisite checks,
-  order-bound settlement verification, and origin-scoped private-host HTTP hooks.
+  immutable fail-closed payment invariants, strict ASCII URL/port/userinfo
+  checks, secondary defense-in-depth Anti-Secret scanning, mode-scoped live
+  prerequisite checks, order-bound settlement verification, persistent hook
+  mutation state (preventing duplicate POST on resume), and origin-scoped
+  no-redirect private-CIDR HTTP hooks with full key+value secret scrubbing.
 
 Exit codes:
   0: Ready / operation succeeded (note: show-provider and list-providers also
      return 0 on successful readback even when JSON `ready` is false).
-  2: Invalid args, unsafe slug/path, symlink violation, malformed JSON,
-     unsafe payment policy, secret-in-state violation, unconfirmed delete,
-     dry-run auth failure, or failed mutation/invalid hook config.
-     Structured JSON error on stderr; zero unhandled tracebacks.
+  2: Invalid args, unsafe slug/URL/path, symlink violation, malformed JSON,
+     unsafe payment policy, secret-in-state violation, contradictory hook
+     expectations, unconfirmed delete, missing order evidence, dry-run auth
+     failure, settlement_unconfirmed, hook_already_executed, or definite
+     mutation failure. Structured JSON error on stderr; zero tracebacks.
   3: Valid execution needing context (`needs_context`), disambiguation
-     (`ambiguous`), or settlement reconciliation (`reconciliation_needed`).
+     (`ambiguous`), settlement reconciliation (`reconciliation_needed`), or
+     uncertain hook reconciliation (`hook_uncertain` / `hook_reconciliation_needed`).
      Structured JSON payload on stdout.
-  4: Hook mutation (`--execute`) succeeded or `--verify-only` ran, but post-hook
-     verification readback failed or missed its expected value (retry safely
-     with `--verify-only` instead of repeating the write). Structured JSON on stdout.
+  4: Hook mutation (`--execute`) succeeded (persisted as `hook_executed`) or
+     `--verify-only` ran, but post-hook verification readback failed, missed
+     its expected value, or returned an incomplete response. Retry safely with
+     `--verify-only` instead of repeating POST. Structured JSON on stdout.
 """
 
 from __future__ import annotations
 
 import argparse
 import datetime
+import http.client
 import ipaddress
 import json
 import math
 import os
 import re
+import socket
 import sys
 import tempfile
 import urllib.error
@@ -49,6 +56,11 @@ ENV_VAR_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 JSON_PATH_RE = re.compile(r"^[A-Za-z0-9_.-]+$")
 HEADER_NAME_RE = re.compile(r"^[A-Za-z0-9-]+$")
 HEX64_RE = re.compile(r"^[0-9a-f]{64}$")
+ASCII_PORT_RE = re.compile(r"^[0-9]{1,5}$")
+ASCII_HOSTNAME_RE = re.compile(
+    r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?"
+    r"(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*\.?$"
+)
 EMBEDDED_URL_RE = re.compile(r"https?://[^\s<>\"']+", re.IGNORECASE)
 
 VALID_MODES = (
@@ -63,6 +75,7 @@ VALID_RECEIPT_PHASES = (
     "awaiting_payment",
     "balance_confirmed",
     "hook_executed",
+    "hook_uncertain",
     "verified",
 )
 
@@ -284,6 +297,8 @@ ALLOWED_PRIVATE_V6_NETS = (
 )
 
 SETTLEMENT_EPSILON = 1e-6
+MAX_VERIFY_PROJECTION_BYTES = 2048
+MAX_HTTP_READ_BYTES = 262144
 
 
 class RegistryError(Exception):
@@ -294,6 +309,15 @@ class RegistryError(Exception):
         self.code = code
         self.message = message
         self.details = details or {}
+
+
+class UncertainWriteError(Exception):
+    """Raised when a POST mutation fails after send/timeout with uncertain server state."""
+
+    def __init__(self, code: str, reason: str) -> None:
+        super().__init__(reason)
+        self.code = code
+        self.reason = reason
 
 
 def _is_int_not_bool(value: Any) -> bool:
@@ -471,7 +495,6 @@ def _check_secret_string(value: str, field_path: str) -> None:
                 f"Secret-like value ({pattern_name}) is forbidden in persisted state at '{field_path}'.",
                 {"field": field_path, "rule": pattern_name},
             )
-    # Uniform embedded URL userinfo check across all string values
     for url_match in EMBEDDED_URL_RE.finditer(value):
         raw_url = url_match.group(0).rstrip(".,;)")
         parsed = urllib.parse.urlsplit(raw_url)
@@ -532,8 +555,40 @@ def scan_for_secrets(obj: Any, path: str = "$") -> None:
         _check_secret_string(obj, path)
 
 
+def _validate_ascii_hostname(hostname: str, field: str) -> None:
+    if not hostname or not hostname.isascii() or len(hostname) > 253:
+        raise RegistryError(
+            "invalid_url",
+            f"'{field}' must contain a valid ASCII hostname or IP literal.",
+            {"field": field},
+        )
+    if any(ch.isspace() or ord(ch) < 32 or ord(ch) == 127 for ch in hostname):
+        raise RegistryError(
+            "invalid_url",
+            f"'{field}' hostname must not contain whitespace or control characters.",
+            {"field": field},
+        )
+    try:
+        ipaddress.ip_address(hostname)
+        return
+    except ValueError:
+        pass
+    if not ASCII_HOSTNAME_RE.fullmatch(hostname):
+        raise RegistryError(
+            "invalid_url",
+            f"'{field}' has an invalid hostname syntax.",
+            {"field": field},
+        )
+
+
 def _validate_port(parsed: urllib.parse.SplitResult, field: str) -> Optional[int]:
     netloc = parsed.netloc
+    if not netloc.isascii():
+        raise RegistryError(
+            "invalid_url",
+            f"'{field}' authority (host/port) must be pure ASCII.",
+            {"field": field},
+        )
     hostport = netloc.rsplit("@", 1)[-1]
     if hostport.startswith("["):
         closing = hostport.find("]")
@@ -541,15 +596,20 @@ def _validate_port(parsed: urllib.parse.SplitResult, field: str) -> Optional[int
             raise RegistryError("invalid_url", f"'{field}' has malformed IPv6 host syntax.", {"field": field})
         rest = hostport[closing + 1 :]
     else:
+        if hostport.count(":") > 1:
+            raise RegistryError("invalid_url", f"'{field}' has malformed host:port syntax.", {"field": field})
         rest = hostport.partition(":")[1] + hostport.partition(":")[2] if ":" in hostport else ""
     if rest:
-        if not rest.startswith(":") or not rest[1:].isdigit():
+        if not rest.startswith(":"):
+            raise RegistryError("invalid_url", f"'{field}' has malformed port delimiter.", {"field": field})
+        raw_port = rest[1:]
+        if not ASCII_PORT_RE.fullmatch(raw_port):
             raise RegistryError(
                 "invalid_url",
-                f"'{field}' must specify a numeric TCP port in 1..65535.",
+                f"'{field}' must specify an ASCII numeric TCP port in 1..65535.",
                 {"field": field},
             )
-        port_num = int(rest[1:])
+        port_num = int(raw_port)
         if port_num < 1 or port_num > 65535:
             raise RegistryError(
                 "invalid_url",
@@ -578,6 +638,12 @@ def _validate_http_url(url: Any, field: str) -> str:
     if not isinstance(url, str) or not url.strip():
         raise RegistryError("invalid_schema", f"'{field}' must be a non-empty HTTP(S) URL.")
     cleaned = url.strip()
+    if any(ch.isspace() or ord(ch) < 32 or ord(ch) == 127 for ch in cleaned):
+        raise RegistryError(
+            "invalid_url",
+            f"'{field}' must not contain whitespace or control characters.",
+            {"field": field},
+        )
     parsed = urllib.parse.urlsplit(cleaned)
     if parsed.scheme.lower() not in ("http", "https") or not parsed.hostname:
         raise RegistryError(
@@ -592,6 +658,7 @@ def _validate_http_url(url: Any, field: str) -> str:
             {"field": field, "rule": "url_userinfo"},
         )
     _validate_port(parsed, field)
+    _validate_ascii_hostname(parsed.hostname, field)
     _check_secret_string(cleaned, field)
     return cleaned
 
@@ -677,13 +744,19 @@ def validate_credential_ref(ref: Any, normalize_paths: bool = False) -> Dict[str
                     raise RegistryError("invalid_schema", f"'credential_ref.{opt}' must be a string.")
                 if opt.endswith("_pattern") and cleaned[opt]:
                     try:
-                        re.compile(cleaned[opt])
+                        compiled = re.compile(cleaned[opt])
                     except re.error as exc:
                         raise RegistryError(
                             "invalid_regex",
                             f"'credential_ref.{opt}' is not a valid regex: {exc}",
                             {"field": f"credential_ref.{opt}"},
                         ) from exc
+                    if compiled.groups < 1:
+                        raise RegistryError(
+                            "invalid_regex",
+                            f"'credential_ref.{opt}' must contain at least one capture group (...) for extraction.",
+                            {"field": f"credential_ref.{opt}"},
+                        )
     elif kind == "browser_autofill":
         cleaned["origin_hint"] = _validate_http_url(
             cleaned.get("origin_hint"), "credential_ref.origin_hint"
@@ -828,6 +901,11 @@ def validate_post_topup_hook(hook: Any, normalize_paths: bool = False) -> Dict[s
                 "invalid_schema",
                 "'verify_expect_equals' requires both 'verify_url' and 'verify_json_path'.",
             )
+        if cleaned["verify_expect_equals"] is None and cleaned.get("verify_expect_non_null") is True:
+            raise RegistryError(
+                "contradictory_verify_expectation",
+                "'verify_expect_equals: null' contradicts 'verify_expect_non_null: true'.",
+            )
 
     if cleaned.get("timeout_seconds") is not None:
         timeout = cleaned["timeout_seconds"]
@@ -948,6 +1026,8 @@ def validate_provider_profile(
                 if not isinstance(data[str_field], str):
                     raise RegistryError("invalid_schema", "'notes' must be a string.")
                 cleaned[str_field] = data[str_field]
+            elif str_field == "currency":
+                cleaned[str_field] = _validate_non_empty_str(data[str_field], str_field).upper()
             else:
                 cleaned[str_field] = _validate_non_empty_str(data[str_field], str_field)
 
@@ -1000,7 +1080,7 @@ def validate_receipt(
             f"Receipt slug '{slug}' does not match filename '{expected_slug}'.",
         )
     account = _validate_non_empty_str(data.get("account_identifier"), "receipt.account_identifier")
-    currency = _validate_non_empty_str(data.get("currency"), "receipt.currency")
+    currency = _validate_non_empty_str(data.get("currency"), "receipt.currency").upper()
 
     opening = data.get("opening_balance")
     if not _is_num_not_bool(opening) or not math.isfinite(float(opening)):
@@ -1027,7 +1107,7 @@ def validate_receipt(
         "order_paid_confirmed": bool(data.get("order_paid_confirmed", False)),
     }
 
-    for opt in ("order_id", "order_evidence", "created_at", "updated_at"):
+    for opt in ("order_id", "order_evidence", "created_at", "updated_at", "hook_executed_at", "verified_at"):
         if data.get(opt) is not None:
             cleaned[opt] = _validate_non_empty_str(data[opt], f"receipt.{opt}")
 
@@ -1041,6 +1121,18 @@ def validate_receipt(
             raise RegistryError("invalid_schema", "'receipt.qr_pixel_sha256' must be 64 hex characters.")
         cleaned["qr_pixel_sha256"] = px
 
+    # P1.1: Require explicit order-binding evidence (order_id, order_evidence, or qr_path + qr_pixel_sha256)
+    has_order_binding = (
+        bool(cleaned.get("order_id"))
+        or bool(cleaned.get("order_evidence"))
+        or (bool(cleaned.get("qr_path")) and bool(cleaned.get("qr_pixel_sha256")))
+    )
+    if not has_order_binding:
+        raise RegistryError(
+            "missing_order_evidence",
+            "Receipt must include --order-id, --order-evidence, or both --qr-path and --qr-pixel-sha256.",
+        )
+
     for num_opt in ("closing_balance", "observed_delta"):
         if data.get(num_opt) is not None:
             val = data[num_opt]
@@ -1049,6 +1141,31 @@ def validate_receipt(
             cleaned[num_opt] = float(val)
 
     return cleaned
+
+
+def _check_receipt_matches_profile(
+    receipt: Dict[str, Any], profile: Dict[str, Any]
+) -> List[Dict[str, Any]]:
+    mismatches: List[Dict[str, Any]] = []
+    prof_acc = profile.get("account_identifier")
+    if prof_acc and receipt["account_identifier"] != prof_acc:
+        mismatches.append(
+            {
+                "field": "account_identifier",
+                "receipt": receipt["account_identifier"],
+                "profile": prof_acc,
+            }
+        )
+    prof_cur = profile.get("currency")
+    if prof_cur and receipt["currency"].upper() != prof_cur.strip().upper():
+        mismatches.append(
+            {
+                "field": "currency",
+                "receipt": receipt["currency"].upper(),
+                "profile": prof_cur.strip().upper(),
+            }
+        )
+    return mismatches
 
 
 def load_preferences(config_dir: Path) -> Tuple[Dict[str, Any], bool]:
@@ -1171,12 +1288,27 @@ def _extract_dotted_path(data: Any, dotted_path: str) -> Tuple[bool, Any]:
     return True, current
 
 
+def _next_action_for_recovery(receipt: Dict[str, Any], profile: Dict[str, Any]) -> str:
+    phase = receipt["phase"]
+    hook = profile.get("post_topup_hook")
+    has_http_hook = isinstance(hook, dict) and hook.get("kind") == "http_post_json"
+    has_verify_url = has_http_hook and bool(hook.get("verify_url"))
+    if phase == "awaiting_payment":
+        return "verify_settlement"
+    if phase == "balance_confirmed":
+        return "run_hook_execute" if has_http_hook else "complete"
+    if phase == "hook_executed":
+        return "verify_only" if has_verify_url else "complete"
+    if phase == "hook_uncertain":
+        return "verify_only" if has_verify_url else "manual_reconciliation"
+    return "complete"
+
+
 def evaluate_provider(
     profile: Dict[str, Any],
     mode: str,
     prefs: Dict[str, Any],
     receipt: Optional[Dict[str, Any]] = None,
-    inline_receipt_override: bool = False,
 ) -> Dict[str, Any]:
     """Single source of truth for mode-scoped readiness across resolve, show-provider, and list-providers."""
     blocking = MODE_BLOCKING_SLOTS[mode]
@@ -1206,6 +1338,7 @@ def evaluate_provider(
     missing_env_vars: List[Dict[str, str]] = []
     credential_issues: List[Dict[str, Any]] = []
     hook_issues: List[Dict[str, str]] = []
+    receipt_issues: List[Dict[str, Any]] = []
 
     # 1. Supplemental extra_doc_paths NEVER block ready
     for idx, doc_path in enumerate(profile.get("extra_doc_paths") or []):
@@ -1264,12 +1397,32 @@ def evaluate_provider(
                                             "matched": False,
                                         }
                                     )
+                                    continue
+                                if compiled.groups < 1:
+                                    credential_issues.append(
+                                        {
+                                            "field": f"credential_ref.{pat_field}",
+                                            "reason": "missing_capture_group",
+                                            "matched": False,
+                                        }
+                                    )
+                                    continue
+                                match = compiled.search(scope_text)
+                                if match is None:
+                                    credential_issues.append(
+                                        {
+                                            "field": f"credential_ref.{pat_field}",
+                                            "reason": "pattern_no_match",
+                                            "matched": False,
+                                        }
+                                    )
                                 else:
-                                    if compiled.search(scope_text) is None:
+                                    captured = match.group(1)
+                                    if not isinstance(captured, str) or not captured.strip():
                                         credential_issues.append(
                                             {
                                                 "field": f"credential_ref.{pat_field}",
-                                                "reason": "pattern_no_match",
+                                                "reason": "credential_unmatched",
                                                 "matched": False,
                                             }
                                         )
@@ -1329,20 +1482,37 @@ def evaluate_provider(
             if not os.environ.get(env_name, "").strip():
                 missing_env_vars.append({"field": "post_topup_hook.auth_env_var", "env_var": env_name})
 
-    # 4. Active recovery receipt check for confirm-and-recover
+    # 4. Mode-bound receipt verification (P1.1, P1.2, P1.5)
     receipt_status: Optional[str] = None
-    if mode == "confirm-and-recover":
-        if receipt is not None:
-            receipt_status = "present"
-            present.append("active_receipt")
-        elif inline_receipt_override:
-            receipt_status = "inline_override"
-            present.append("active_receipt")
+    receipt_phase: Optional[str] = None
+    next_action: Optional[str] = None
+
+    if mode in ("confirm-and-recover", "reissue-qr"):
+        if receipt is None:
+            receipt_status = "missing_prior_receipt" if mode == "reissue-qr" else "missing"
+            missing_blocking.append("prior_receipt" if mode == "reissue-qr" else "active_receipt")
         else:
-            receipt_status = "missing"
-            missing_blocking.append("active_receipt")
+            mismatches = _check_receipt_matches_profile(receipt, profile)
+            if mismatches:
+                receipt_status = "identity_mismatch"
+                receipt_issues.extend(mismatches)
+            else:
+                receipt_status = "present"
+                receipt_phase = receipt["phase"]
+                present.append("prior_receipt" if mode == "reissue-qr" else "active_receipt")
+                if mode == "confirm-and-recover":
+                    next_action = _next_action_for_recovery(receipt, profile)
+                    if next_action == "manual_reconciliation":
+                        receipt_issues.append(
+                            {
+                                "field": "phase",
+                                "reason": "hook_uncertain_without_verify_url",
+                                "phase": receipt["phase"],
+                            }
+                        )
     elif receipt is not None:
         receipt_status = "present"
+        receipt_phase = receipt["phase"]
 
     ready = (
         len(missing_blocking) == 0
@@ -1350,6 +1520,7 @@ def evaluate_provider(
         and len(missing_env_vars) == 0
         and len(credential_issues) == 0
         and len(hook_issues) == 0
+        and len(receipt_issues) == 0
     )
 
     result: Dict[str, Any] = {
@@ -1368,6 +1539,9 @@ def evaluate_provider(
         "credential_issues": credential_issues,
         "hook_issues": hook_issues,
         "receipt_status": receipt_status,
+        "receipt_phase": receipt_phase,
+        "receipt_issues": receipt_issues,
+        "next_action": next_action,
         "profile": profile,
     }
     if receipt is not None:
@@ -1418,15 +1592,34 @@ def _resolve_hook_auth(hook: Dict[str, Any]) -> Tuple[Optional[str], Optional[st
     return header_name, header_value, raw_token
 
 
-def _scrub_and_bound_value(value: Any, secret: Optional[str]) -> Any:
+def _scrub_str(text: str, secret: Optional[str], max_len: int = 200) -> str:
+    out = text.replace(secret, "[REDACTED]") if secret else text
+    return out[:max_len]
+
+
+def _scrub_and_bound_obj(value: Any, secret: Optional[str], depth: int = 0) -> Any:
+    """Recursively scrub BOTH dictionary keys AND values, bounding depth and size."""
+    if depth > 4:
+        return "[TRUNCATED]"
     if isinstance(value, str):
-        scrubbed = value.replace(secret, "[REDACTED]") if secret else value
-        return scrubbed[:200]
+        return _scrub_str(value, secret)
     if isinstance(value, list):
-        return [_scrub_and_bound_value(item, secret) for item in value[:20]]
+        return [_scrub_and_bound_obj(item, secret, depth + 1) for item in value[:20]]
     if isinstance(value, dict):
-        return {str(k): _scrub_and_bound_value(v, secret) for k, v in list(value.items())[:20]}
+        scrubbed_dict: Dict[str, Any] = {}
+        for k, v in list(value.items())[:20]:
+            safe_k = _scrub_str(str(k), secret, max_len=120)
+            scrubbed_dict[safe_k] = _scrub_and_bound_obj(v, secret, depth + 1)
+        return scrubbed_dict
     return value
+
+
+def _project_safe_extracted_value(value: Any, secret: Optional[str]) -> Any:
+    projected = _scrub_and_bound_obj(value, secret)
+    serialized = json.dumps(projected, ensure_ascii=False)
+    if len(serialized.encode("utf-8")) > MAX_VERIFY_PROJECTION_BYTES:
+        return {"truncated": True, "type": type(value).__name__}
+    return projected
 
 
 class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
@@ -1448,6 +1641,15 @@ def _build_opener(url: str) -> urllib.request.OpenerDirector:
     return urllib.request.build_opener(*handlers)
 
 
+def _is_definite_pre_send_error(exc: Exception) -> bool:
+    """Return True only when connection was refused before any request could be sent."""
+    if isinstance(exc, urllib.error.URLError):
+        reason = exc.reason
+        if isinstance(reason, ConnectionRefusedError):
+            return True
+    return isinstance(exc, ConnectionRefusedError)
+
+
 def _http_request_minimal(
     url: str,
     method: str,
@@ -1455,8 +1657,9 @@ def _http_request_minimal(
     headers: Dict[str, str],
     timeout: float,
     parse_json_body: bool = False,
+    is_mutation: bool = False,
 ) -> Tuple[int, Any]:
-    """Execute HTTP request without redirects and without leaking raw error bodies."""
+    """Execute HTTP request without redirects, rejecting incomplete Content-Length reads."""
     payload_bytes: Optional[bytes] = None
     req_headers = dict(headers)
     if body is not None:
@@ -1467,8 +1670,20 @@ def _http_request_minimal(
     try:
         with opener.open(req, timeout=timeout) as resp:
             status = int(getattr(resp, "status", resp.getcode()))
-            raw_body = resp.read(65536) if parse_json_body else b""
-    except RegistryError:
+            cl_header = resp.headers.get("Content-Length")
+            raw_body = resp.read(MAX_HTTP_READ_BYTES)
+            if cl_header is not None and re.fullmatch(r"[0-9]+", cl_header.strip()):
+                expected_len = int(cl_header.strip())
+                required_len = expected_len if parse_json_body else min(expected_len, MAX_HTTP_READ_BYTES)
+                if len(raw_body) < required_len:
+                    if is_mutation:
+                        raise UncertainWriteError("incomplete_response", "POST response ended short of Content-Length.")
+                    raise RegistryError(
+                        "incomplete_response",
+                        "HTTP response ended short of advertised Content-Length.",
+                        {"http_status": status, "expected_bytes": expected_len, "received_bytes": len(raw_body)},
+                    )
+    except (RegistryError, UncertainWriteError):
         raise
     except urllib.error.HTTPError as exc:
         raise RegistryError(
@@ -1476,7 +1691,16 @@ def _http_request_minimal(
             f"Hook HTTP {method} returned status {exc.code}.",
             {"http_status": int(exc.code)},
         ) from exc
-    except (urllib.error.URLError, OSError, TimeoutError) as exc:
+    except (http.client.IncompleteRead, http.client.RemoteDisconnected, socket.timeout, TimeoutError) as exc:
+        if is_mutation:
+            raise UncertainWriteError("hook_uncertain", f"Uncertain mutation transport error ({type(exc).__name__}).") from exc
+        raise RegistryError(
+            "incomplete_response",
+            f"Hook HTTP {method} did not complete cleanly ({type(exc).__name__}).",
+        ) from exc
+    except (urllib.error.URLError, OSError) as exc:
+        if is_mutation and not _is_definite_pre_send_error(exc):
+            raise UncertainWriteError("hook_uncertain", f"Uncertain mutation network error ({type(exc).__name__}).") from exc
         raise RegistryError(
             "hook_network_error",
             f"Hook HTTP {method} network error ({type(exc).__name__}).",
@@ -1513,6 +1737,7 @@ def _evaluate_verification_readback(
             headers=verify_headers,
             timeout=timeout,
             parse_json_body=True,
+            is_mutation=False,
         )
     except RegistryError as exc:
         return (
@@ -1535,23 +1760,22 @@ def _evaluate_verification_readback(
 
     if verify_json_path:
         extracted_found, extracted_value = _extract_dotted_path(v_body, verify_json_path)
-        safe_extracted = _scrub_and_bound_value(extracted_value, raw_token) if extracted_found else None
+        safe_extracted = _project_safe_extracted_value(extracted_value, raw_token) if extracted_found else None
         if not extracted_found:
             passed = False
             failure_status = "verify_path_missing"
-        elif has_expect_eq:
-            if not _json_equal(extracted_value, expect_eq):
-                passed = False
-                failure_status = "verification_failed"
-        elif expect_non_null:
-            if extracted_value is None:
-                passed = False
-                failure_status = "verification_failed"
         else:
-            # Fail-closed default when verify_json_path is set without an explicit expectation
-            if extracted_value is False or extracted_value is None:
+            # P1.3: Evaluate BOTH verify_expect_non_null and verify_expect_equals independently
+            if expect_non_null and extracted_value is None:
                 passed = False
                 failure_status = "verification_failed"
+            if has_expect_eq and not _json_equal(extracted_value, expect_eq):
+                passed = False
+                failure_status = "verification_failed"
+            if not has_expect_eq and not expect_non_null:
+                if extracted_value is False or extracted_value is None:
+                    passed = False
+                    failure_status = "verification_failed"
 
     info: Dict[str, Any] = {
         "verify_url": verify_url,
@@ -1564,10 +1788,17 @@ def _evaluate_verification_readback(
         "expectation_passed": passed,
     }
     if has_expect_eq:
-        info["verify_expect_equals"] = expect_eq
+        info["verify_expect_equals"] = _project_safe_extracted_value(expect_eq, raw_token)
     if expect_non_null:
         info["verify_expect_non_null"] = True
     return passed, failure_status, info
+
+
+def _safe_print_json(payload: Dict[str, Any], secret_to_scrub: Optional[str] = None, stream: Any = None) -> None:
+    text = json.dumps(payload, indent=2, ensure_ascii=False)
+    if secret_to_scrub and secret_to_scrub in text:
+        text = text.replace(secret_to_scrub, "[REDACTED]")
+    print(text, file=stream or sys.stdout)
 
 
 # ── Command Handlers ──────────────────────────────────────────────────────────
@@ -1579,19 +1810,10 @@ def cmd_resolve(args: argparse.Namespace) -> int:
     profiles = load_all_providers(config_dir)
     mode = args.mode
     query = args.provider.strip() if args.provider else None
-    inline_override = (
-        args.opening_balance is not None and args.expected_credit is not None
-    )
 
     def _emit_profile(profile: Dict[str, Any], matched_by: str) -> int:
         receipt = load_receipt(config_dir, profile["slug"])
-        eval_res = evaluate_provider(
-            profile,
-            mode,
-            prefs,
-            receipt=receipt,
-            inline_receipt_override=inline_override,
-        )
+        eval_res = evaluate_provider(profile, mode, prefs, receipt=receipt)
         status = "ready" if eval_res["ready"] else "needs_context"
         payload = {
             "status": status,
@@ -1601,7 +1823,7 @@ def cmd_resolve(args: argparse.Namespace) -> int:
             "preferences": prefs,
             **eval_res,
         }
-        print(json.dumps(payload, indent=2, ensure_ascii=False))
+        _safe_print_json(payload)
         return 0 if eval_res["ready"] else 3
 
     if query:
@@ -1619,85 +1841,93 @@ def cmd_resolve(args: argparse.Namespace) -> int:
         if len(alias_matches) == 1:
             return _emit_profile(alias_matches[0], "alias")
         if len(alias_matches) > 1:
-            payload = {
-                "status": "ambiguous",
-                "ready": False,
-                "mode": mode,
-                "query": query,
-                "config_dir": str(config_dir),
-                "candidates": [
-                    {
-                        "slug": p["slug"],
-                        "display_name": p.get("display_name") or p["slug"],
-                        "aliases": p.get("aliases") or [],
-                    }
-                    for p in alias_matches
-                ],
-                "preferences_persisted": prefs_exists,
-                "preferences": prefs,
-            }
-            print(json.dumps(payload, indent=2, ensure_ascii=False))
+            _safe_print_json(
+                {
+                    "status": "ambiguous",
+                    "ready": False,
+                    "mode": mode,
+                    "query": query,
+                    "config_dir": str(config_dir),
+                    "candidates": [
+                        {
+                            "slug": p["slug"],
+                            "display_name": p.get("display_name") or p["slug"],
+                            "aliases": p.get("aliases") or [],
+                        }
+                        for p in alias_matches
+                    ],
+                    "preferences_persisted": prefs_exists,
+                    "preferences": prefs,
+                }
+            )
             return 3
 
         missing = list(MODE_BLOCKING_SLOTS[mode])
-        if mode == "confirm-and-recover" and not inline_override:
+        if mode == "confirm-and-recover":
             missing.append("active_receipt")
-        payload = {
-            "status": "needs_context",
-            "ready": False,
-            "reason": "provider_not_found",
-            "mode": mode,
-            "query": query,
-            "config_dir": str(config_dir),
-            "available_providers": [p["slug"] for p in profiles],
-            "missing_blocking": missing,
-            "missing_local_paths": [],
-            "preferences_persisted": prefs_exists,
-            "preferences": prefs,
-        }
-        print(json.dumps(payload, indent=2, ensure_ascii=False))
+        elif mode == "reissue-qr":
+            missing.append("prior_receipt")
+        _safe_print_json(
+            {
+                "status": "needs_context",
+                "ready": False,
+                "reason": "provider_not_found",
+                "mode": mode,
+                "query": query,
+                "config_dir": str(config_dir),
+                "available_providers": [p["slug"] for p in profiles],
+                "missing_blocking": missing,
+                "missing_local_paths": [],
+                "preferences_persisted": prefs_exists,
+                "preferences": prefs,
+            }
+        )
         return 3
 
     if not profiles:
         missing = list(MODE_BLOCKING_SLOTS[mode])
-        if mode == "confirm-and-recover" and not inline_override:
+        if mode == "confirm-and-recover":
             missing.append("active_receipt")
-        payload = {
-            "status": "needs_context",
-            "ready": False,
-            "reason": "no_providers_registered",
-            "mode": mode,
-            "config_dir": str(config_dir),
-            "available_providers": [],
-            "missing_blocking": missing,
-            "missing_local_paths": [],
-            "preferences_persisted": prefs_exists,
-            "preferences": prefs,
-        }
-        print(json.dumps(payload, indent=2, ensure_ascii=False))
+        elif mode == "reissue-qr":
+            missing.append("prior_receipt")
+        _safe_print_json(
+            {
+                "status": "needs_context",
+                "ready": False,
+                "reason": "no_providers_registered",
+                "mode": mode,
+                "config_dir": str(config_dir),
+                "available_providers": [],
+                "missing_blocking": missing,
+                "missing_local_paths": [],
+                "preferences_persisted": prefs_exists,
+                "preferences": prefs,
+            }
+        )
         return 3
 
     if len(profiles) == 1:
         return _emit_profile(profiles[0], "sole_provider")
 
-    payload = {
-        "status": "ambiguous",
-        "ready": False,
-        "mode": mode,
-        "query": None,
-        "config_dir": str(config_dir),
-        "candidates": [
-            {
-                "slug": p["slug"],
-                "display_name": p.get("display_name") or p["slug"],
-                "aliases": p.get("aliases") or [],
-            }
-            for p in profiles
-        ],
-        "preferences_persisted": prefs_exists,
-        "preferences": prefs,
-    }
-    print(json.dumps(payload, indent=2, ensure_ascii=False))
+    _safe_print_json(
+        {
+            "status": "ambiguous",
+            "ready": False,
+            "mode": mode,
+            "query": None,
+            "config_dir": str(config_dir),
+            "candidates": [
+                {
+                    "slug": p["slug"],
+                    "display_name": p.get("display_name") or p["slug"],
+                    "aliases": p.get("aliases") or [],
+                }
+                for p in profiles
+            ],
+            "preferences_persisted": prefs_exists,
+            "preferences": prefs,
+        }
+    )
     return 3
 
 
@@ -1710,12 +1940,13 @@ def cmd_show_provider(args: argparse.Namespace) -> int:
         raise RegistryError("provider_not_found", f"Provider '{slug}' is not registered.", {"slug": slug})
     receipt = load_receipt(config_dir, slug)
     eval_res = evaluate_provider(profile, args.mode, prefs, receipt=receipt)
-    payload = {
-        "status": "ready" if eval_res["ready"] else "needs_context",
-        "config_dir": str(config_dir),
-        **eval_res,
-    }
-    print(json.dumps(payload, indent=2, ensure_ascii=False))
+    _safe_print_json(
+        {
+            "status": "ready" if eval_res["ready"] else "needs_context",
+            "config_dir": str(config_dir),
+            **eval_res,
+        }
+    )
     return 0
 
 
@@ -1743,20 +1974,19 @@ def cmd_list_providers(args: argparse.Namespace) -> int:
                 "credential_issues": eval_res["credential_issues"],
                 "hook_issues": eval_res["hook_issues"],
                 "receipt_status": eval_res["receipt_status"],
+                "receipt_phase": eval_res["receipt_phase"],
+                "receipt_issues": eval_res["receipt_issues"],
+                "next_action": eval_res["next_action"],
             }
         )
-    print(
-        json.dumps(
-            {
-                "status": "ok",
-                "config_dir": str(config_dir),
-                "mode": args.mode,
-                "count": len(items),
-                "providers": items,
-            },
-            indent=2,
-            ensure_ascii=False,
-        )
+    _safe_print_json(
+        {
+            "status": "ok",
+            "config_dir": str(config_dir),
+            "mode": args.mode,
+            "count": len(items),
+            "providers": items,
+        }
     )
     return 0
 
@@ -1844,16 +2074,12 @@ def cmd_save_provider(args: argparse.Namespace) -> int:
 
     receipt = load_receipt(config_dir, slug)
     eval_res = evaluate_provider(validated, args.mode, prefs, receipt=receipt)
-    print(
-        json.dumps(
-            {
-                "status": "saved",
-                "path": str(target),
-                **eval_res,
-            },
-            indent=2,
-            ensure_ascii=False,
-        )
+    _safe_print_json(
+        {
+            "status": "saved",
+            "path": str(target),
+            **eval_res,
+        }
     )
     return 0
 
@@ -1879,7 +2105,7 @@ def cmd_delete_provider(args: argparse.Namespace) -> int:
     if not resolved_target.is_relative_to(resolved_providers):
         raise RegistryError("path_traversal", "Resolved provider path escapes providers directory.")
     target.unlink()
-    print(json.dumps({"status": "deleted", "slug": slug}, indent=2, ensure_ascii=False))
+    _safe_print_json({"status": "deleted", "slug": slug})
     return 0
 
 
@@ -1905,17 +2131,13 @@ def _parse_finite_float(raw: str, flag: str) -> float:
 def cmd_show_preferences(args: argparse.Namespace) -> int:
     config_dir = resolve_config_dir()
     prefs, exists = load_preferences(config_dir)
-    print(
-        json.dumps(
-            {
-                "status": "ok",
-                "config_dir": str(config_dir),
-                "persisted": exists,
-                "preferences": prefs,
-            },
-            indent=2,
-            ensure_ascii=False,
-        )
+    _safe_print_json(
+        {
+            "status": "ok",
+            "config_dir": str(config_dir),
+            "persisted": exists,
+            "preferences": prefs,
+        }
     )
     return 0
 
@@ -1961,16 +2183,12 @@ def cmd_save_preferences(args: argparse.Namespace) -> int:
     _ensure_dir_safe(config_dir, "config directory", create=True, enforce_mode=True)
     prefs_path = config_dir / "preferences.json"
     _atomic_write_json(prefs_path, validated, "preferences.json")
-    print(
-        json.dumps(
-            {
-                "status": "saved",
-                "path": str(prefs_path),
-                "preferences": validated,
-            },
-            indent=2,
-            ensure_ascii=False,
-        )
+    _safe_print_json(
+        {
+            "status": "saved",
+            "path": str(prefs_path),
+            "preferences": validated,
+        }
     )
     return 0
 
@@ -1978,17 +2196,44 @@ def cmd_save_preferences(args: argparse.Namespace) -> int:
 def cmd_save_receipt(args: argparse.Namespace) -> int:
     config_dir = resolve_config_dir()
     slug = validate_slug(args.slug)
+    profile = load_provider(config_dir, slug)
+
+    account = args.account
+    if not account:
+        if profile and profile.get("account_identifier"):
+            account = profile["account_identifier"]
+        else:
+            raise RegistryError(
+                "invalid_argument",
+                "Specify --account or register the provider's account_identifier first.",
+            )
+    elif profile and profile.get("account_identifier") and account.strip() != profile["account_identifier"]:
+        raise RegistryError(
+            "account_mismatch",
+            "Receipt --account does not match registered provider account_identifier.",
+            {"receipt_account": account.strip(), "profile_account": profile["account_identifier"]},
+        )
+
+    currency = _validate_non_empty_str(args.currency, "--currency").upper()
+    if profile and profile.get("currency") and currency != profile["currency"].strip().upper():
+        raise RegistryError(
+            "currency_mismatch",
+            "Receipt --currency does not match registered provider currency.",
+            {"receipt_currency": currency, "profile_currency": profile["currency"].strip().upper()},
+        )
+
     existing = load_receipt(config_dir, slug)
     now = _utc_now_iso()
     payload: Dict[str, Any] = {
         "schema_version": SCHEMA_VERSION,
         "slug": slug,
-        "account_identifier": args.account,
-        "currency": args.currency,
+        "account_identifier": account.strip(),
+        "currency": currency,
         "opening_balance": _parse_finite_float(args.opening_balance, "--opening-balance"),
         "expected_credit": _parse_finite_float(args.expected_credit, "--expected-credit"),
         "phase": args.phase,
-        "created_at": existing.get("created_at", now) if existing else now,
+        "order_paid_confirmed": False,
+        "created_at": existing.get("created_at", now) if (existing and args.phase != "awaiting_payment") else now,
         "updated_at": now,
     }
     if args.order_id is not None:
@@ -2004,16 +2249,12 @@ def cmd_save_receipt(args: argparse.Namespace) -> int:
     _ensure_dir_safe(config_dir, "config directory", create=True, enforce_mode=True)
     target = receipt_file_path(config_dir, slug)
     _atomic_write_json(target, validated, f"receipt '{slug}'")
-    print(
-        json.dumps(
-            {
-                "status": "saved",
-                "path": str(target),
-                "receipt": validated,
-            },
-            indent=2,
-            ensure_ascii=False,
-        )
+    _safe_print_json(
+        {
+            "status": "saved",
+            "path": str(target),
+            "receipt": validated,
+        }
     )
     return 0
 
@@ -2024,7 +2265,7 @@ def cmd_show_receipt(args: argparse.Namespace) -> int:
     receipt = load_receipt(config_dir, slug)
     if receipt is None:
         raise RegistryError("receipt_not_found", f"No active receipt for '{slug}'.", {"slug": slug})
-    print(json.dumps({"status": "ok", "receipt": receipt}, indent=2, ensure_ascii=False))
+    _safe_print_json({"status": "ok", "receipt": receipt})
     return 0
 
 
@@ -2049,86 +2290,156 @@ def cmd_clear_receipt(args: argparse.Namespace) -> int:
     if not resolved_target.is_relative_to(resolved_receipts):
         raise RegistryError("path_traversal", "Resolved receipt path escapes receipts directory.")
     target.unlink()
-    print(json.dumps({"status": "cleared", "slug": slug}, indent=2, ensure_ascii=False))
+    _safe_print_json({"status": "cleared", "slug": slug})
     return 0
 
 
 def cmd_verify_settlement(args: argparse.Namespace) -> int:
     config_dir = resolve_config_dir()
     slug = validate_slug(args.slug)
+    profile = load_provider(config_dir, slug)
+    if profile is None:
+        raise RegistryError("provider_not_found", f"Provider '{slug}' is not registered.", {"slug": slug})
     receipt = load_receipt(config_dir, slug)
     if receipt is None:
         raise RegistryError("receipt_not_found", f"No active receipt for '{slug}'.", {"slug": slug})
+
+    # P1.1: Strict account and currency identity binding before balance evaluation
+    mismatches = _check_receipt_matches_profile(receipt, profile)
+    if args.currency is not None:
+        observed_cur = _validate_non_empty_str(args.currency, "--currency").upper()
+        if observed_cur != receipt["currency"].upper():
+            mismatches.append(
+                {"field": "currency", "receipt": receipt["currency"].upper(), "observed": observed_cur}
+            )
+    if mismatches:
+        _safe_print_json(
+            {
+                "status": "reconciliation_needed",
+                "reason": "identity_mismatch",
+                "settled": False,
+                "slug": slug,
+                "mismatches": mismatches,
+                "phase": receipt["phase"],
+                "message": (
+                    "Receipt account/currency does not match current provider profile or observed currency; "
+                    "stop for reconciliation without mutating the receipt."
+                ),
+            }
+        )
+        return 3
 
     closing = _parse_finite_float(args.closing_balance, "--closing-balance")
     opening = float(receipt["opening_balance"])
     expected = float(receipt["expected_credit"])
     delta = closing - opening
     shortfall = max(0.0, expected - delta)
-    settled = (delta + SETTLEMENT_EPSILON) >= expected
+    delta_met = (delta + SETTLEMENT_EPSILON) >= expected
 
-    if not settled:
-        print(
-            json.dumps(
-                {
-                    "status": "reconciliation_needed",
-                    "settled": False,
-                    "slug": slug,
-                    "account_identifier": receipt["account_identifier"],
-                    "currency": receipt["currency"],
-                    "order_id": receipt.get("order_id"),
-                    "opening_balance": opening,
-                    "closing_balance": closing,
-                    "observed_delta": round(delta, 6),
-                    "expected_credit": expected,
-                    "shortfall": round(shortfall, 6),
-                    "order_paid_confirmed": bool(args.order_paid_confirmed),
-                    "phase": receipt["phase"],
-                    "message": (
-                        "Observed balance delta is below expected_credit; stop for reconciliation "
-                        "and do not trigger post-top-up recovery hooks."
-                    ),
-                },
-                indent=2,
-                ensure_ascii=False,
-            )
+    if not delta_met:
+        _safe_print_json(
+            {
+                "status": "reconciliation_needed",
+                "reason": "balance_shortfall",
+                "settled": False,
+                "slug": slug,
+                "account_identifier": receipt["account_identifier"],
+                "currency": receipt["currency"],
+                "order_id": receipt.get("order_id"),
+                "opening_balance": opening,
+                "closing_balance": closing,
+                "observed_delta": round(delta, 6),
+                "expected_credit": expected,
+                "shortfall": round(shortfall, 6),
+                "order_paid_confirmed": bool(args.order_paid_confirmed),
+                "phase": receipt["phase"],
+                "message": (
+                    "Observed balance delta is below expected_credit; stop for reconciliation "
+                    "and do not trigger post-top-up recovery hooks."
+                ),
+            }
         )
         return 3
 
-    updated_receipt = dict(receipt)
-    if args.mark_confirmed:
-        updated_receipt["phase"] = "balance_confirmed"
-        updated_receipt["closing_balance"] = closing
-        updated_receipt["observed_delta"] = round(delta, 6)
-        updated_receipt["order_paid_confirmed"] = bool(args.order_paid_confirmed)
-        updated_receipt["updated_at"] = _utc_now_iso()
-        validated = validate_receipt(updated_receipt, expected_slug=slug)
-        _atomic_write_json(receipt_file_path(config_dir, slug), validated, f"receipt '{slug}'")
-        updated_receipt = validated
-
-    print(
-        json.dumps(
+    # P1.1: Marking balance_confirmed requires explicit --order-paid-confirmed attestation
+    if args.mark_confirmed and not args.order_paid_confirmed:
+        _safe_print_json(
             {
-                "status": "settled",
-                "settled": True,
+                "status": "reconciliation_needed",
+                "reason": "order_paid_unconfirmed",
+                "settled": False,
+                "balance_delta_met": True,
                 "slug": slug,
-                "account_identifier": updated_receipt["account_identifier"],
-                "currency": updated_receipt["currency"],
-                "order_id": updated_receipt.get("order_id"),
+                "account_identifier": receipt["account_identifier"],
+                "currency": receipt["currency"],
+                "order_id": receipt.get("order_id"),
                 "opening_balance": opening,
                 "closing_balance": closing,
                 "observed_delta": round(delta, 6),
                 "expected_credit": expected,
                 "shortfall": 0.0,
-                "order_paid_confirmed": bool(args.order_paid_confirmed),
-                "phase": updated_receipt["phase"],
-                "receipt_updated": bool(args.mark_confirmed),
-            },
-            indent=2,
-            ensure_ascii=False,
+                "order_paid_confirmed": False,
+                "phase": receipt["phase"],
+                "message": (
+                    "Marking settlement balance_confirmed requires --order-paid-confirmed in addition to "
+                    "matching balance delta; verify billing/order status before confirming."
+                ),
+            }
         )
+        return 3
+
+    updated_receipt = dict(receipt)
+    receipt_updated = False
+    already_past_settlement = receipt["phase"] in ("hook_executed", "hook_uncertain", "verified")
+    if args.mark_confirmed and not already_past_settlement:
+        updated_receipt["phase"] = "balance_confirmed"
+        updated_receipt["closing_balance"] = closing
+        updated_receipt["observed_delta"] = round(delta, 6)
+        updated_receipt["order_paid_confirmed"] = True
+        updated_receipt["updated_at"] = _utc_now_iso()
+        validated = validate_receipt(updated_receipt, expected_slug=slug)
+        _atomic_write_json(receipt_file_path(config_dir, slug), validated, f"receipt '{slug}'")
+        updated_receipt = validated
+        receipt_updated = True
+
+    _safe_print_json(
+        {
+            "status": "settled",
+            "settled": True,
+            "slug": slug,
+            "account_identifier": updated_receipt["account_identifier"],
+            "currency": updated_receipt["currency"],
+            "order_id": updated_receipt.get("order_id"),
+            "opening_balance": opening,
+            "closing_balance": closing,
+            "observed_delta": round(delta, 6),
+            "expected_credit": expected,
+            "shortfall": 0.0,
+            "order_paid_confirmed": bool(args.order_paid_confirmed),
+            "phase": updated_receipt["phase"],
+            "receipt_updated": receipt_updated,
+            "already_past_settlement": already_past_settlement,
+        }
     )
     return 0
+
+
+def _persist_receipt_phase(
+    config_dir: Path,
+    slug: str,
+    receipt: Dict[str, Any],
+    new_phase: str,
+    timestamp_field: Optional[str] = None,
+) -> Dict[str, Any]:
+    now = _utc_now_iso()
+    updated = dict(receipt)
+    updated["phase"] = new_phase
+    updated["updated_at"] = now
+    if timestamp_field:
+        updated[timestamp_field] = now
+    validated = validate_receipt(updated, expected_slug=slug)
+    _atomic_write_json(receipt_file_path(config_dir, slug), validated, f"receipt '{slug}'")
+    return validated
 
 
 def cmd_run_hook(args: argparse.Namespace) -> int:
@@ -2146,17 +2457,7 @@ def cmd_run_hook(args: argparse.Namespace) -> int:
                 "Cannot run --verify-only when provider has no http_post_json hook.",
                 {"slug": slug},
             )
-        print(
-            json.dumps(
-                {
-                    "status": "no_hook",
-                    "slug": slug,
-                    "executed": False,
-                },
-                indent=2,
-                ensure_ascii=False,
-            )
-        )
+        _safe_print_json({"status": "no_hook", "slug": slug, "executed": False})
         return 0
 
     validated_hook = validate_post_topup_hook(hook)
@@ -2182,28 +2483,29 @@ def cmd_run_hook(args: argparse.Namespace) -> int:
     if not args.execute and not args.verify_only:
         if auth_source is not None:
             _resolve_hook_auth(validated_hook)
-        plan = {
-            "status": "dry_run",
-            "slug": slug,
-            "executed": False,
-            "method": method,
-            "url": url,
-            "body": body,
-            "allow_non_private_host": allow_non_private,
-            "auth_configured": auth_source is not None,
-            "auth_source": auth_source,
-            "auth_resolved": True if auth_source is not None else None,
-            "verify_url": verify_url,
-            "verify_same_origin": same_origin,
-            "verify_will_send_auth": bool(same_origin and auth_source is not None) if verify_url else None,
-            "verify_json_path": verify_json_path,
-            "verify_expect_equals": validated_hook.get("verify_expect_equals")
-            if "verify_expect_equals" in validated_hook
-            else None,
-            "verify_expect_non_null": validated_hook.get("verify_expect_non_null"),
-            "timeout_seconds": timeout,
-        }
-        print(json.dumps(plan, indent=2, ensure_ascii=False))
+        _safe_print_json(
+            {
+                "status": "dry_run",
+                "slug": slug,
+                "executed": False,
+                "method": method,
+                "url": url,
+                "body": body,
+                "allow_non_private_host": allow_non_private,
+                "auth_configured": auth_source is not None,
+                "auth_source": auth_source,
+                "auth_resolved": True if auth_source is not None else None,
+                "verify_url": verify_url,
+                "verify_same_origin": same_origin,
+                "verify_will_send_auth": bool(same_origin and auth_source is not None) if verify_url else None,
+                "verify_json_path": verify_json_path,
+                "verify_expect_equals": validated_hook.get("verify_expect_equals")
+                if "verify_expect_equals" in validated_hook
+                else None,
+                "verify_expect_non_null": validated_hook.get("verify_expect_non_null"),
+                "timeout_seconds": timeout,
+            }
+        )
         return 0
 
     if args.verify_only and not verify_url:
@@ -2224,6 +2526,8 @@ def cmd_run_hook(args: argparse.Namespace) -> int:
         verify_headers[header_name] = header_value
         verify_auth_sent = True
 
+    receipt = load_receipt(config_dir, slug)
+
     if args.verify_only:
         passed, v_status_label, v_info = _evaluate_verification_readback(
             validated_hook=validated_hook,
@@ -2233,50 +2537,120 @@ def cmd_run_hook(args: argparse.Namespace) -> int:
             timeout=timeout,
             raw_token=raw_token,
         )
-        print(
-            json.dumps(
-                {
-                    "status": "verified" if passed else v_status_label,
-                    "slug": slug,
-                    "executed_mutation": False,
-                    "write_succeeded": None,
-                    "verified": passed,
-                    "verification": v_info,
-                },
-                indent=2,
-                ensure_ascii=False,
-            )
+        receipt_phase = receipt["phase"] if receipt else None
+        if passed and receipt is not None and not _check_receipt_matches_profile(receipt, profile):
+            if receipt["phase"] in ("hook_executed", "hook_uncertain"):
+                updated = _persist_receipt_phase(config_dir, slug, receipt, "verified", "verified_at")
+                receipt_phase = updated["phase"]
+        _safe_print_json(
+            {
+                "status": "verified" if passed else v_status_label,
+                "slug": slug,
+                "executed_mutation": False,
+                "write_succeeded": None,
+                "verified": passed,
+                "receipt_phase": receipt_phase,
+                "verification": v_info,
+            },
+            secret_to_scrub=raw_token,
         )
         return 0 if passed else 4
 
-    # --execute: send mutation, then optional readback
-    http_status, _ = _http_request_minimal(
-        url=url,
-        method=method,
-        body=body,
-        headers=mut_headers,
-        timeout=timeout,
-        parse_json_body=False,
-    )
+    # P1.2: --execute requires a bound, confirmed receipt and blocks duplicate POST
+    if receipt is None:
+        raise RegistryError(
+            "settlement_unconfirmed",
+            "Refusing run-hook --execute without a confirmed settlement receipt. "
+            "Run save-receipt and verify-settlement --order-paid-confirmed --mark-confirmed first.",
+            {"slug": slug},
+        )
+    mismatches = _check_receipt_matches_profile(receipt, profile)
+    if mismatches:
+        raise RegistryError(
+            "identity_mismatch",
+            "Active receipt identity does not match registered provider profile.",
+            {"slug": slug, "mismatches": mismatches},
+        )
+    phase = receipt["phase"]
+    if phase == "awaiting_payment" or (phase == "balance_confirmed" and not receipt.get("order_paid_confirmed")):
+        raise RegistryError(
+            "settlement_unconfirmed",
+            "Receipt settlement is not fully confirmed (requires phase=balance_confirmed with order_paid_confirmed=true); "
+            "run verify-settlement --order-paid-confirmed --mark-confirmed first.",
+            {"slug": slug, "phase": phase, "order_paid_confirmed": bool(receipt.get("order_paid_confirmed"))},
+        )
+    if phase in ("hook_executed", "verified"):
+        raise RegistryError(
+            "hook_already_executed",
+            f"Hook mutation already completed for this order (phase={phase}); use --verify-only instead of repeating POST.",
+            {"slug": slug, "phase": phase, "retry_hint": f"run-hook --slug {slug} --verify-only"},
+        )
+    if phase == "hook_uncertain":
+        _safe_print_json(
+            {
+                "status": "hook_reconciliation_needed",
+                "slug": slug,
+                "executed_mutation": False,
+                "write_uncertain": True,
+                "receipt_phase": "hook_uncertain",
+                "retry_hint": f"run-hook --slug {slug} --verify-only",
+                "message": (
+                    "Prior hook mutation had an uncertain outcome; run --verify-only to check "
+                    "live gateway state before any manual recovery."
+                ),
+            },
+            secret_to_scrub=raw_token,
+        )
+        return 3
+
+    # Execute POST mutation
+    try:
+        http_status, _ = _http_request_minimal(
+            url=url,
+            method=method,
+            body=body,
+            headers=mut_headers,
+            timeout=timeout,
+            parse_json_body=False,
+            is_mutation=True,
+        )
+    except UncertainWriteError as exc:
+        updated = _persist_receipt_phase(config_dir, slug, receipt, "hook_uncertain")
+        _safe_print_json(
+            {
+                "status": "hook_uncertain",
+                "slug": slug,
+                "executed_mutation": True,
+                "write_succeeded": None,
+                "write_uncertain": True,
+                "error": exc.code,
+                "receipt_phase": updated["phase"],
+                "retry_hint": f"run-hook --slug {slug} --verify-only",
+                "message": "POST outcome was uncertain; persisted phase=hook_uncertain to block duplicate writes.",
+            },
+            secret_to_scrub=raw_token,
+        )
+        return 3
+
+    # Persist hook_executed IMMEDIATELY after POST 2xx and BEFORE GET verify_url!
+    receipt = _persist_receipt_phase(config_dir, slug, receipt, "hook_executed", "hook_executed_at")
 
     if not verify_url:
-        print(
-            json.dumps(
-                {
-                    "status": "ok",
-                    "slug": slug,
-                    "executed": True,
-                    "executed_mutation": True,
-                    "write_succeeded": True,
-                    "verified": None,
-                    "method": method,
-                    "url": url,
-                    "http_status": http_status,
-                    "verification": None,
-                },
-                indent=2,
-                ensure_ascii=False,
-            )
+        _safe_print_json(
+            {
+                "status": "ok",
+                "slug": slug,
+                "executed": True,
+                "executed_mutation": True,
+                "write_succeeded": True,
+                "verified": None,
+                "receipt_phase": receipt["phase"],
+                "method": method,
+                "url": url,
+                "http_status": http_status,
+                "verification": None,
+            },
+            secret_to_scrub=raw_token,
         )
         return 0
 
@@ -2288,6 +2662,9 @@ def cmd_run_hook(args: argparse.Namespace) -> int:
         timeout=timeout,
         raw_token=raw_token,
     )
+    if passed:
+        receipt = _persist_receipt_phase(config_dir, slug, receipt, "verified", "verified_at")
+
     out_payload: Dict[str, Any] = {
         "status": "verified" if passed else v_status_label,
         "slug": slug,
@@ -2295,6 +2672,7 @@ def cmd_run_hook(args: argparse.Namespace) -> int:
         "executed_mutation": True,
         "write_succeeded": True,
         "verified": passed,
+        "receipt_phase": receipt["phase"],
         "method": method,
         "url": url,
         "http_status": http_status,
@@ -2302,7 +2680,7 @@ def cmd_run_hook(args: argparse.Namespace) -> int:
     }
     if not passed:
         out_payload["retry_hint"] = f"run-hook --slug {slug} --verify-only"
-    print(json.dumps(out_payload, indent=2, ensure_ascii=False))
+    _safe_print_json(out_payload, secret_to_scrub=raw_token)
     return 0 if passed else 4
 
 
@@ -2324,14 +2702,6 @@ def build_parser() -> argparse.ArgumentParser:
     p_resolve = sub.add_parser("resolve", help="Resolve provider context and mode-scoped readiness.")
     p_resolve.add_argument("--provider", help="Provider slug, alias, or display name.")
     p_resolve.add_argument("--mode", choices=VALID_MODES, default="topup-qr", help="Execution mode.")
-    p_resolve.add_argument(
-        "--opening-balance",
-        help="Optional inline opening balance override for confirm-and-recover.",
-    )
-    p_resolve.add_argument(
-        "--expected-credit",
-        help="Optional inline expected credit override for confirm-and-recover.",
-    )
     p_resolve.set_defaults(func=cmd_resolve)
 
     p_show = sub.add_parser(
@@ -2412,9 +2782,12 @@ def build_parser() -> argparse.ArgumentParser:
     p_wprefs.add_argument("--clear-field", action="append", help="Reset preference field to default (repeatable).")
     p_wprefs.set_defaults(func=cmd_save_preferences)
 
-    p_srec = sub.add_parser("save-receipt", help="Persist an order-bound non-secret settlement receipt.")
+    p_srec = sub.add_parser(
+        "save-receipt",
+        help="Persist an order-bound non-secret settlement receipt (requires order or QR evidence).",
+    )
     p_srec.add_argument("--slug", required=True, help="Provider slug.")
-    p_srec.add_argument("--account", required=True, help="Target account identifier.")
+    p_srec.add_argument("--account", help="Target account identifier (defaults to registered profile account).")
     p_srec.add_argument("--currency", required=True, help="Currency label (e.g. USD, CNY).")
     p_srec.add_argument("--opening-balance", required=True, help="Observed live balance before payment.")
     p_srec.add_argument("--expected-credit", required=True, help="Expected credit addition (> 0).")
@@ -2441,19 +2814,20 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_vset = sub.add_parser(
         "verify-settlement",
-        help="Verify closing_balance - opening_balance >= expected_credit against the persisted receipt.",
+        help="Verify identity match and closing_balance - opening_balance >= expected_credit against receipt.",
     )
     p_vset.add_argument("--slug", required=True, help="Provider slug.")
     p_vset.add_argument("--closing-balance", required=True, help="Observed live balance after payment.")
+    p_vset.add_argument("--currency", help="Optional observed currency to cross-check against receipt.")
     p_vset.add_argument(
         "--order-paid-confirmed",
         action="store_true",
-        help="Record that provider billing history also shows the order as paid.",
+        help="Attest that provider billing/order status shows the bound order as paid (required with --mark-confirmed).",
     )
     p_vset.add_argument(
         "--mark-confirmed",
         action="store_true",
-        help="Advance persisted receipt phase to balance_confirmed when settled.",
+        help="Advance persisted receipt phase to balance_confirmed (requires --order-paid-confirmed).",
     )
     p_vset.set_defaults(func=cmd_verify_settlement)
 
@@ -2471,7 +2845,7 @@ def build_parser() -> argparse.ArgumentParser:
     mode_grp.add_argument(
         "--execute",
         action="store_true",
-        help="Execute post_topup_hook HTTP mutation and optional verify_url expectation check.",
+        help="Execute post_topup_hook HTTP mutation (requires balance_confirmed receipt) and persist outcome.",
     )
     mode_grp.add_argument(
         "--verify-only",
@@ -2496,23 +2870,18 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         }
         if exc.details:
             err_payload["details"] = exc.details
-        print(json.dumps(err_payload, indent=2, ensure_ascii=False), file=sys.stderr)
+        _safe_print_json(err_payload, stream=sys.stderr)
         return 2
     except SystemExit as exc:
-        code = exc.code if isinstance(exc.code, int) else 2
-        return code
-    except Exception as exc:  # fail-closed: minimal safe output, zero tracebacks or raw payloads
-        print(
-            json.dumps(
-                {
-                    "status": "error",
-                    "error": "unexpected_error",
-                    "message": f"Unexpected internal error ({type(exc).__name__}).",
-                },
-                indent=2,
-                ensure_ascii=False,
-            ),
-            file=sys.stderr,
+        return exc.code if isinstance(exc.code, int) else 2
+    except Exception as exc:
+        _safe_print_json(
+            {
+                "status": "error",
+                "error": "unexpected_error",
+                "message": f"Unexpected internal error ({type(exc).__name__}).",
+            },
+            stream=sys.stderr,
         )
         return 2
 

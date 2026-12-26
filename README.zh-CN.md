@@ -3864,7 +3864,7 @@ Daymade Skill Evolver 组装已有 Skills，为指定现有 Skill 完成一轮�
 用 api-provider-topup 查一下当前余额，并生成 10 美元的微信扫码充值二维码。
 ```
 
-**要求**：Python 3.9+ 标准库（零第三方 pip 依赖）内置 1/2/4/8-bit PNG 完整解码（灰度/RGB/索引色 `PLTE`+`tRNS`/灰+Alpha/RGBA）、像素级精确裁剪、最近邻放大与无文本元数据纯净 PNG 输出；仅 JPEG/WebP 或隔行/16-bit PNG 输入需要 `ffmpeg`（或 macOS `sips` 转 PNG 后走标准库裁剪）；控制台结账配合已安装的交互式浏览器 Skill（如 `ego-browser`）或人工浏览器接管。
+**要求**：Python 3.9+ 标准库（零第三方 pip 依赖）内置单一规范 PNG 解码/裁剪/放大流水线（支持 1/2/4/8-bit 灰度/RGB/索引色 `PLTE`+`tRNS`/灰+Alpha/RGBA，含解码前资源上限与无文本元数据输出）；仅 JPEG/WebP 或隔行/16-bit PNG 输入需要 `ffmpeg`（或 macOS `sips`）先转临时 PNG 再走同一标准库流水线；控制台结账配合已安装的交互式浏览器 Skill（如 `ego-browser`）或人工浏览器接管。
 
 📚 **文档**：[api-provider-topup](./api-provider-topup/SKILL.md)。
 

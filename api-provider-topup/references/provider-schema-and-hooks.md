@@ -117,13 +117,14 @@ Manage via `show-preferences` and `save-preferences` (not `resolve --mode`):
 
 - **Blocking slots by mode:**
   - `check-balance`: `console_url`, `account_identifier`, `credential_ref`
-  - `topup-qr` / `reissue-qr`: `console_url`, `topup_url`, `account_identifier`, `credential_ref`
-  - `confirm-and-recover`: `console_url`, `account_identifier`, `credential_ref`, plus `active_receipt` (from `receipts/<slug>.json`, unless inline `--opening-balance` + `--expected-credit` are supplied to `resolve`)
+  - `topup-qr`: `console_url`, `topup_url`, `account_identifier`, `credential_ref`
+  - `reissue-qr`: `console_url`, `topup_url`, `account_identifier`, `credential_ref`, plus `prior_receipt` (a persisted `receipts/<slug>.json` matching the profile's `account_identifier` and `currency`; if absent, `resolve` returns `receipt_status: "missing_prior_receipt"` and exits `3` so the workflow either saves the prior order receipt or switches to `topup-qr`)
+  - `confirm-and-recover`: `console_url`, `account_identifier`, `credential_ref`, plus `active_receipt` (a persisted `receipts/<slug>.json` matching the profile's `account_identifier` and `currency`; identity mismatch returns `receipt_status: "identity_mismatch"`, `ready: false`, exit `3`)
   - `register`: none
 - **Mode-scoped path & prerequisite checks:**
   - `extra_doc_paths` are supplemental notes (load on demand when troubleshooting provider quirks or billing rules). Missing entries report in `missing_optional_paths` and **never** flip `ready` to `false`.
   - `post_topup_hook` auth (`auth_config_path` + `auth_token_json_path`, or `auth_env_var`) is blocking **only** in `confirm-and-recover` mode.
-  - When `credential_ref` is blocking, `provider_registry.py` verifies live prerequisites without disclosing secret values: `markdown_file` checks file readability, optional `section_hint` heading match, regex compilation, and non-empty regex match; `env_var` checks each named variable is set and non-empty in `os.environ`; `browser_autofill` requires a resolved browser profile and valid `origin_hint` URL.
+  - When `credential_ref` is blocking, `provider_registry.py` verifies live prerequisites without disclosing secret values: `markdown_file` checks file readability, optional `section_hint` heading match, regex compilation with at least one capture group `(...)`, and a **non-empty extracted capture group (`group(1)`)** on resolve; `env_var` checks each named variable is set and non-empty in `os.environ`; `browser_autofill` requires a resolved browser profile and valid `origin_hint` URL.
 - **Browser profile precedence:**
   `credential_ref.browser_profile` > `provider.browser_profile` > `preferences.default_browser_profile`.
   `resolve` outputs `resolved_browser_profile` and `browser_profile_source`.
@@ -133,10 +134,11 @@ Manage via `show-preferences` and `save-preferences` (not `resolve --mode`):
 ## Order-Bound Recovery Receipts (`receipts/<slug>.json`)
 
 Persist immediately after generating or reissuing a QR code so a fresh session
-can verify exact credit arrival before running downstream recovery:
+can verify exact credit arrival and resume hook verification without repeating
+mutations:
 
 ```bash
-# Save after generating QR:
+# Save after generating QR (requires --order-id, --order-evidence, OR both --qr-path & --qr-pixel-sha256):
 python3 <skill-dir>/scripts/provider_registry.py save-receipt \
   --slug example-provider --account "user@example.com" --currency USD \
   --opening-balance 4.00 --expected-credit 10.00 \
@@ -144,16 +146,31 @@ python3 <skill-dir>/scripts/provider_registry.py save-receipt \
   --order-evidence "Checkout order #ord_20261226_001 created for $10.00" \
   --qr-path "<qr-png-path>" --qr-pixel-sha256 "<64-hex>"
 
-# Verify closing balance before calling run-hook:
+# Verify identity + closing balance + paid-order status before calling run-hook:
 python3 <skill-dir>/scripts/provider_registry.py verify-settlement \
   --slug example-provider --closing-balance 14.00 \
   --order-paid-confirmed --mark-confirmed
 ```
 
-- `verify-settlement` checks `closing_balance - opening_balance >= expected_credit`
-  (within `1e-6` float epsilon). If the delta is short (e.g., `$4 -> $5` on a
-  `$10` top-up), it exits `3` (`status: "reconciliation_needed"`) with exact
-  `shortfall` so unrelated balance changes never trigger gateway recovery.
+- **Strict identity & order binding:** `save-receipt` defaults `--account` to
+  the registered profile's `account_identifier`, rejects account or currency
+  mismatches against the profile, and requires at least one order-binding proof
+  (`--order-id`, `--order-evidence`, or both `--qr-path` + `--qr-pixel-sha256`;
+  missing all fails closed with exit `2` `missing_order_evidence`).
+- **Settlement gate:** `verify-settlement` checks profile account + currency
+  identity (and optional `--currency`) before comparing
+  `closing_balance - opening_balance >= expected_credit` (within `1e-6` float
+  epsilon). Any identity mismatch or shortfall exits `3`
+  (`reconciliation_needed`) without mutating the receipt. Passing
+  `--mark-confirmed` also requires `--order-paid-confirmed` (exits `3`
+  `order_paid_unconfirmed` if omitted) and never downgrades a receipt already
+  in `hook_executed`, `hook_uncertain`, or `verified`.
+- **Receipt phase state machine & `resolve` `next_action`:**
+  1. `awaiting_payment` → `next_action: "verify_settlement"`
+  2. `balance_confirmed` (with `order_paid_confirmed: true`) → `next_action: "run_hook_execute"` (or `"complete"` if `post_topup_hook.kind == "none"`)
+  3. `hook_executed` (persisted immediately after POST 2xx, before GET verify) → `next_action: "verify_only"` (or `"complete"` if no `verify_url`)
+  4. `hook_uncertain` (persisted if POST fails with post-send timeout/disconnect/incomplete response) → `next_action: "verify_only"` (or `"manual_reconciliation"` with `ready: false` if no `verify_url`)
+  5. `verified` (persisted when GET verify passes on `--execute` or `--verify-only`) → `next_action: "complete"`
 - Inspect with `show-receipt --slug <slug>`; delete after full recovery via
   `clear-receipt --slug <slug> --confirm`.
 
@@ -161,14 +178,16 @@ python3 <skill-dir>/scripts/provider_registry.py verify-settlement \
 
 ## Supported `credential_ref` Kinds
 
-Never store raw secrets in `providers/<slug>.json`. Every URL field
-(`console_url`, `topup_url`, `origin_hint`, `login_url`, `url`, `verify_url`)
-is validated structurally for `http`/`https` scheme, valid hostname, numeric
-TCP port (`1..65535`), and zero embedded URL userinfo (`user:pass@host`).
+Never store raw secrets in `providers/<slug>.json`. Every actionable typed URL
+field (`console_url`, `topup_url`, `origin_hint`, `login_url`, `url`,
+`verify_url`) is validated strictly for `http` or `https` scheme, zero
+whitespace or control characters, pure ASCII RFC 1123 hostname or IP literal,
+optional ASCII numeric TCP port (`1..65535`; rejects non-ASCII/full-width
+digits), and zero embedded URL userinfo (`user:pass@host`).
 
 | `kind` | Required Fields | Optional Fields | Safe In-Memory Reading Recipe |
 |---|---|---|---|
-| `markdown_file` | `path` | `section_hint`, `email_pattern`, `password_pattern` | In multi-account docs, set `section_hint` to the exact Markdown heading for that account (e.g., `"Example Provider (Primary)"`). Read `path` in memory inside the browser script, isolate the matching heading subsection, extract via regex, and fill form inputs without echoing or writing temp files. |
+| `markdown_file` | `path` | `section_hint`, `email_pattern`, `password_pattern` | In multi-account docs, set `section_hint` to the exact Markdown heading for that account (e.g., `"Example Provider (Primary)"`). Each `*_pattern` must include a capture group `(...)` matching a non-empty value. Read `path` in memory inside the browser script, isolate the matching heading subsection, extract `group(1)`, and fill form inputs without echoing or writing temp files. |
 | `browser_autofill` | `origin_hint` (valid HTTP(S) URL) | `browser_profile`, `login_data_path` | Open `origin_hint` in `resolved_browser_profile` so the browser populates saved credentials. Optional read-only `Login Data` checks inspect ONLY `origin_url, username_value`. |
 | `env_var` | `username_env` and/or `password_env` | — | Store environment variable NAMES (`^[A-Za-z_][A-Za-z0-9_]*$`) only; read `os.environ` in memory. |
 | `keychain` | `service`, `account` | — | Query OS keychain directly into memory when filling login inputs; never echo output. |
@@ -198,23 +217,52 @@ TCP port (`1..65535`), and zero embedded URL userinfo (`user:pass@host`).
 | `auth_header_name` / `auth_scheme` | no | `"Authorization"` / `"Bearer"` | Header name and scheme prefix. |
 | `verify_url` | no | — | Optional `GET` readback endpoint (passes the same URL + host policy). Auth header is sent ONLY if `verify_url` shares the exact `(scheme, host, port)` origin of `url`; distinct-origin `verify_url` receives NO mutation auth header. |
 | `verify_json_path` | no | — | Dotted JSON path extracted from `verify_url` response. |
-| `verify_expect_equals` | no | — | Strict JSON equality target (requires `verify_url` + `verify_json_path`; `true != 1`, `false != 0`). |
-| `verify_expect_non_null` | no | `false` | Require extracted value to be non-null (requires `verify_url` + `verify_json_path`). |
+| `verify_expect_equals` | no | — | Strict JSON equality target (requires `verify_url` + `verify_json_path`; `true != 1`, `false != 0`). Cannot be combined as `null` with `verify_expect_non_null: true` (rejected exit `2` `contradictory_verify_expectation`). |
+| `verify_expect_non_null` | no | `false` | Require extracted value to be non-null (requires `verify_url` + `verify_json_path`; evaluated independently alongside `verify_expect_equals`). |
 | `timeout_seconds` | no | `15` | Finite number in `(0, 120]`. |
 | `allow_non_private_host` | no | `false` | **Exact default host policy:** allows ONLY exact `localhost` or numeric IPs in `127.0.0.0/8`, `::1/128`, `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `100.64.0.0/10` (RFC 6598 / Tailscale CGNAT), and `fc00::/7` (IPv6 ULA). RFC 5737/3849 doc ranges (`192.0.2.1`, `2001:db8::1`), link-local (`169.254/16`), and DNS/MagicDNS hostnames are rejected unless `allow_non_private_host: true` is explicitly persisted. |
 
 ### Hook Transport, Exit Codes & Retry Semantics
 
-- **No redirects:** HTTP 3xx responses fail closed (`redirect_blocked`, exit `2`) so `Authorization` headers are never forwarded across redirects.
-- **Minimal safe output:** `run-hook` never dumps raw upstream HTTP bodies or raw Python exception strings; it outputs status codes, redacted/bounded extracted verification values, and typed error codes.
-- **`--dry-run` (default):** Validates configured auth resolution in memory and **exits `2`** if auth cannot be resolved; exits `0` with redacted plan when ready.
-- **`--execute`:** Sends mutation, then evaluates `verify_url`.
-  - Exit `0`: mutation succeeded and verification passed (`verified: true`, or `verified: null` if no `verify_url`).
-  - Exit `2`: mutation failed (`write_succeeded: false`) or invalid/blocked config.
-  - Exit `4`: mutation **already succeeded** (`write_succeeded: true`), but verification failed (`verification_failed` / `verify_path_missing`). Do **not** blindly repeat POST — retry readback safely with:
+- **No redirects & incomplete-response rejection:** HTTP 3xx responses fail
+  closed (`redirect_blocked`, exit `2`) so `Authorization` headers are never
+  forwarded across redirects. `IncompleteRead`, `RemoteDisconnected`, socket
+  timeouts, and HTTP bodies shorter than advertised `Content-Length` fail
+  closed (GET verify returns `incomplete_response` exit `4` with
+  `write_succeeded: true`; POST fails as `hook_uncertain` exit `3`).
+- **Minimal safe output with key + value scrubbing:** `run-hook` never dumps
+  raw upstream HTTP bodies or raw Python exception strings; extracted
+  `verify_json_path` projections recursively scrub configured auth secrets from
+  **both dictionary keys and values** and cap serialized output to 2,048 bytes.
+- **`--dry-run` (default):** Validates configured auth resolution in memory and
+  **exits `2`** if auth cannot be resolved; exits `0` with redacted plan when ready.
+- **`--execute` (idempotency-guarded by persisted receipt):**
+  - Requires a bound receipt matching the provider profile in phase
+    `balance_confirmed` with `order_paid_confirmed: true`. Missing/unconfirmed
+    receipts fail closed (`settlement_unconfirmed`, exit `2`); already-executed
+    orders fail closed (`hook_already_executed`, exit `2`); uncertain prior
+    writes fail closed (`hook_reconciliation_needed`, exit `3`) and direct
+    callers to `--verify-only`.
+  - Persists `phase = "hook_executed"` (`hook_executed_at`) **immediately after
+    POST 2xx and before calling `verify_url`**, or `phase = "hook_uncertain"`
+    (exit `3`, `write_uncertain: true`) if POST fails with an uncertain
+    post-send transport error.
+  - Exit `0`: mutation succeeded and verification passed (receipt advances to
+    `verified`, or stays `hook_executed` when no `verify_url`).
+  - Exit `2`: pre-flight / config / pre-send error (`write_succeeded: false`)
+    or duplicate/unconfirmed guard.
+  - Exit `3`: uncertain POST transport error (`write_uncertain: true`, receipt
+    marked `hook_uncertain`) — check live state with `--verify-only`.
+  - Exit `4`: mutation **already succeeded** (`write_succeeded: true`, receipt
+    persisted at `hook_executed`), but verification failed, timed out, returned
+    an incomplete response, or missed `verify_json_path`. Do **not** repeat
+    POST — retry readback safely with:
     ```bash
     python3 <skill-dir>/scripts/provider_registry.py run-hook --slug example-provider --verify-only
     ```
+  - `--verify-only` runs only the `GET verify_url` readback and automatically
+    advances a matching `hook_executed` or `hook_uncertain` receipt to
+    `verified` upon passing (exit `0`).
 
 ---
 
@@ -224,10 +272,14 @@ TCP port (`1..65535`), and zero embedded URL userinfo (`user:pass@host`).
 scan blocking forbidden secret key names, secret-shaped tokens (`sk-<token>`,
 GitHub PATs, AWS access keys, Stripe prefixes like `cs_live_<session>`,
 `Bearer <token>`, JWTs, PEM headers, cookie values), embedded URL userinfo, and
-secret query/fragment params. Because pattern scanning cannot mathematically
-prove arbitrary free-form notes or encoded strings are secret-free, treat
-strict typed schemas, browser autofill, or manual handoff as the primary
-isolation boundary.
+secret query/fragment params. For `render_qr_card.py`, free-text display
+metadata fields (`--fee-note`, `--provider-name`, etc.) are never fetched over
+the network, so their scan acts purely as a display-hygiene guardrail (unlike
+typed URL fields in `provider_registry.py`, which enforce strict ASCII
+host/port syntax). Because pattern scanning cannot mathematically prove
+arbitrary free-form notes or encoded strings are secret-free, treat strict
+typed schemas, browser autofill, or manual handoff as the primary isolation
+boundary.
 
 ---
 

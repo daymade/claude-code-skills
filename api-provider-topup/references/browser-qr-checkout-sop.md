@@ -92,9 +92,13 @@ Many API providers embed Stripe or a payment aggregator inside an iframe:
 
 ## Step 5 — Render Mobile QR Card & Persist Order Receipt
 
-1. Run `scripts/render_qr_card.py` to decode/validate the image, crop with
-   pixel-exact nearest-neighbor scaling, strip ancillary PNG text chunks, check
-   Orca's 8 MB image and 512 KB HTML budgets, and render the card atomically:
+1. Run `scripts/render_qr_card.py` to enforce pre-decode resource caps (32 MiB
+   input, 64M pixels from `IHDR`, bounded zlib), decode and crop via a single
+   canonical pure-stdlib PNG pipeline with pixel-exact nearest-neighbor scaling,
+   strip ancillary PNG text chunks, verify Orca's 8 MB image and 512 KB HTML
+   budgets, preflight target paths (no symlinks or directories), and publish
+   with transactional rollback (zero orphan PNG and prior card preserved if
+   commit fails):
    ```bash
    python3 <skill-dir>/scripts/render_qr_card.py \
      --screenshot "<raw-screenshot.png>" \
@@ -135,15 +139,24 @@ Many API providers embed Stripe or a payment aggregator inside an iframe:
 
 ## Step 6 — Re-Issuing an Expired QR (`reissue-qr`)
 
-1. Navigate **fresh** to `topup_url` and generate a brand-new payment order.
+1. Run `provider_registry.py resolve --provider <slug> --mode reissue-qr` first
+   to confirm a matching prior receipt (`prior_receipt`) exists. If `resolve`
+   exits `3` with `receipt_status == "missing_prior_receipt"` (or
+   `identity_mismatch`), **STOP**: either locate and persist the prior order's
+   receipt via `save-receipt` (with prior order/QR evidence), or switch to
+   `--mode topup-qr` if the user wants a brand-new standalone order with no
+   prior receipt.
+2. Navigate **fresh** to `topup_url` and generate a brand-new payment order.
    **Primary freshness proof:** confirm a new provider order ID / checkout
    order record (never reuse an expired modal).
-2. Run `scripts/render_qr_card.py` with `--previous-qr "<prior-qr.png>"` and a
+3. Run `scripts/render_qr_card.py` with `--previous-qr "<prior-qr.png>"` and a
    new `--name` (up to 80 chars, e.g. `<slug>-qr-02`). As a secondary guard,
-   the renderer compares normalized decoded `pixel_sha256` and exits `2`
-   (`duplicate_qr_pixels`) if the visual QR pixels are unchanged — even when
-   PNG metadata or compression differ.
-3. Update the persisted receipt (`save-receipt` with the new `order_id`,
+   the renderer decodes and crops standard PNGs exclusively through its single
+   canonical pure-stdlib pipeline (guaranteeing identical `pixel_sha256`
+   regardless of installed `PATH` binaries) and exits `2` (`duplicate_qr_pixels`)
+   if visual QR pixels are unchanged — even when PNG metadata or compression
+   differ.
+4. Update the persisted receipt (`save-receipt` with the new `order_id`,
    `qr_path`, and `qr_pixel_sha256`), deliver the new card, keep the TaskSpace
    open, and **STOP** for human scan.
 
@@ -151,35 +164,55 @@ Many API providers embed Stripe or a payment aggregator inside an iframe:
 
 ## Step 7 — Verify Settlement, Teardown & Recovery (`confirm-and-recover`)
 
-1. **Resolve with active receipt:** Run `provider_registry.py resolve --provider <slug> --mode confirm-and-recover`
-   to load `receipts/<slug>.json` (account, currency, `opening_balance`,
-   `expected_credit`, `order_id`). If no receipt exists, stop and ask once for
-   the opening balance and expected credit (or pass `--opening-balance` +
-   `--expected-credit`).
-2. **Verify exact settlement (never accept an arbitrary +$1 bump):** Refresh
-   `console_url` (and billing/order history when available), read live
-   `closing_balance`, and run:
+1. **Resolve with active receipt & follow `next_action`:** Run
+   `provider_registry.py resolve --provider <slug> --mode confirm-and-recover`
+   to load `receipts/<slug>.json` and verify its `account_identifier` and
+   `currency` match the registered profile.
+   - If `receipt_status` is `"missing"` or `"identity_mismatch"` (exit `3`),
+     **STOP** and reconcile with the user; if recovering a legitimate order
+     whose receipt was not saved earlier, persist a bound receipt with
+     `save-receipt` (including `--order-id` or `--order-evidence`) before
+     continuing.
+   - Inspect `receipt_phase` and `next_action` returned by `resolve`:
+     - `hook_executed` or `hook_uncertain` (`next_action == "verify_only"`):
+       **skip `verify-settlement` and `run-hook --execute`** (never repeat POST)
+       and go directly to Step 7.4 `--verify-only`!
+     - `hook_uncertain` with `next_action == "manual_reconciliation"` (no
+       `verify_url`): **STOP** and ask the user to verify the gateway state.
+     - `verified` / `complete`: skip directly to Step 7.5 closeout.
+2. **Verify exact settlement (`receipt_phase == "awaiting_payment"`):** Refresh
+   `console_url` and billing/order history, confirm the bound order is paid,
+   read live `closing_balance`, and run:
    ```bash
    python3 <skill-dir>/scripts/provider_registry.py verify-settlement \
      --slug "<slug>" --closing-balance "<closing_balance>" \
      --order-paid-confirmed --mark-confirmed
    ```
-   - If `verify-settlement` exits `3` (`reconciliation_needed`), **STOP** and
-     report the exact opening/closing/expected/shortfall numbers — do **not**
-     run downstream recovery hooks.
+   - `verify-settlement` checks account/currency identity, balance delta
+     (`closing - opening >= expected_credit`), and `--order-paid-confirmed`
+     (required when `--mark-confirmed` is set). If it exits `3`
+     (`reconciliation_needed`), **STOP** and report the exact mismatch or
+     shortfall — do **not** run downstream recovery hooks.
 3. **Close temporary browser TaskSpace:** Call `finish({ keep: [] })` (or the
    active browser tool's close primitive), then call `listTaskSpaces()` to read
    back and verify closure.
-4. **Execute declarative `post_topup_hook`:**
+4. **Execute or verify declarative `post_topup_hook`:**
    - Preview first if unchecked this session: `run-hook --slug <slug> --dry-run`
      (fails closed with exit `2` if auth cannot be resolved).
-   - Execute: `run-hook --slug <slug> --execute`.
-   - If it returns **exit `4`** (`write_succeeded: true`, verification failed or
-     path missing), do **not** re-run `--execute`; wait briefly and retry
-     readback safely with `run-hook --slug <slug> --verify-only`.
+   - When `receipt_phase == "balance_confirmed"`: run
+     `run-hook --slug <slug> --execute`. It persists `phase = "hook_executed"`
+     immediately after POST 2xx (before calling `verify_url`), `hook_uncertain`
+     on uncertain post-send transport errors (exit `3`), and `verified` when
+     readback passes (exit `0`).
+   - When `run-hook --execute` returns **exit `4`** (`write_succeeded: true`,
+     receipt at `hook_executed`) or **exit `3`** (`hook_uncertain`), or when a
+     fresh session sees `next_action == "verify_only"`: do **not** re-run
+     `--execute` (it will fail closed to prevent duplicate writes); wait
+     briefly and run `run-hook --slug <slug> --verify-only`, which advances the
+     receipt to `verified` upon passing.
 5. **Optional bounded smoke probe & closeout:** Run a paid API smoke probe ONLY
    if `max_autonomous_verification_probe_usd > 0` and the single-call cost fits
-   within that cap (or explicitly authorized in the current turn). Update or
-   clear the receipt (`save-receipt ... --phase verified` or `clear-receipt --slug <slug> --confirm`)
-   and report exact before/after balances, order ID, TaskSpace readback, and
-   hook verification verdict.
+   within that cap (or explicitly authorized in the current turn). Clear the
+   completed receipt (`clear-receipt --slug <slug> --confirm`) and report exact
+   before/after balances, order ID, TaskSpace readback, and hook verification
+   verdict.

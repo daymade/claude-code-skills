@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import os
 import struct
@@ -10,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 import zlib
 from pathlib import Path
 from typing import Dict, List, Optional
@@ -508,6 +510,208 @@ class TestRenderQrCard(unittest.TestCase):
         r_help = run_render(["--help"], script_path=sym_script)
         self.assertEqual(r_help.returncode, 0, r_help.stderr)
         self.assertIn("--mask-account", r_help.stdout)
+
+    # ── R2 P1.5: Single-Pipeline Cross-PATH Indexed PNG Pixel Parity ─────────
+
+    def test_r2_cross_path_indexed_png_pixel_parity_and_duplicate_guard(self) -> None:
+        for depth in (1, 8):
+            idx_png = self.root / f"parity_{depth}bit.png"
+            idx_png.write_bytes(make_indexed_png(174, 174, bit_depth=depth))
+
+            r_default = run_render(
+                [
+                    "--screenshot",
+                    str(idx_png),
+                    "--output-dir",
+                    str(self.out_dir),
+                    "--name",
+                    f"parity-{depth}-default",
+                    "--crop",
+                    "1,1,172,172",
+                    "--scale",
+                    "2",
+                ]
+            )
+            self.assertEqual(r_default.returncode, 0, r_default.stderr)
+            d_def = json.loads(r_default.stdout)
+
+            r_empty = run_render(
+                [
+                    "--screenshot",
+                    str(idx_png),
+                    "--output-dir",
+                    str(self.out_dir),
+                    "--name",
+                    f"parity-{depth}-empty",
+                    "--crop",
+                    "1,1,172,172",
+                    "--scale",
+                    "2",
+                ],
+                extra_env={"PATH": ""},
+            )
+            self.assertEqual(r_empty.returncode, 0, r_empty.stderr)
+            d_emp = json.loads(r_empty.stdout)
+
+            self.assertEqual(d_def["crop_backend"], "stdlib-png")
+            self.assertEqual(d_emp["crop_backend"], "stdlib-png")
+            self.assertEqual(d_def["dimensions"], [344, 344])
+            self.assertEqual(d_def["pixel_sha256"], d_emp["pixel_sha256"])
+            self.assertEqual(d_def["file_sha256"], d_emp["file_sha256"])
+
+            # Cross-PATH --previous-qr MUST reject duplicate with exit 2
+            r_dup = run_render(
+                [
+                    "--screenshot",
+                    str(idx_png),
+                    "--output-dir",
+                    str(self.out_dir),
+                    "--name",
+                    f"parity-{depth}-dup",
+                    "--crop",
+                    "1,1,172,172",
+                    "--scale",
+                    "2",
+                    "--previous-qr",
+                    d_emp["qr_png_path"],
+                ]
+            )
+            self.assertEqual(r_dup.returncode, 2)
+            self.assertEqual(json.loads(r_dup.stderr)["error"], "duplicate_qr_pixels")
+
+    # ── R2 P1.6: Preflight Target Types & Transactional Rollback (Zero Orphan)
+
+    def test_r2_preflight_dir_target_preserves_prior_png_and_commit_rollback(self) -> None:
+        # 1. Existing directory at intended HTML target -> exit 2 invalid_output_target, ZERO orphan PNG
+        (self.out_dir / "dir-collision.html").mkdir()
+        r_dir = run_render(
+            [
+                "--screenshot",
+                str(self.shot_a),
+                "--output-dir",
+                str(self.out_dir),
+                "--name",
+                "dir-collision",
+                "--emit-orca-html",
+            ]
+        )
+        self.assertEqual(r_dir.returncode, 2)
+        self.assertEqual(json.loads(r_dir.stderr)["error"], "invalid_output_target")
+        self.assertFalse((self.out_dir / "dir-collision.png").exists())
+
+        # 2. Existing prior PNG is preserved untouched when HTML target is a directory
+        prior_png = self.out_dir / "keep-prior.png"
+        prior_png.write_bytes(b"PRIOR_PNG_BYTES_V1")
+        (self.out_dir / "keep-prior.html").mkdir()
+        r_keep = run_render(
+            [
+                "--screenshot",
+                str(self.shot_a),
+                "--output-dir",
+                str(self.out_dir),
+                "--name",
+                "keep-prior",
+                "--emit-orca-html",
+            ]
+        )
+        self.assertEqual(r_keep.returncode, 2)
+        self.assertEqual(json.loads(r_keep.stderr)["error"], "invalid_output_target")
+        self.assertEqual(prior_png.read_bytes(), b"PRIOR_PNG_BYTES_V1")
+
+        # 3. Direct rollback test: simulated os.replace failure on 2nd target rolls back 1st target cleanly
+        spec = importlib.util.spec_from_file_location("render_qr_card_mod", str(SCRIPT))
+        assert spec is not None and spec.loader is not None
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+
+        real_replace = os.replace
+
+        # Case A: fresh targets (no prior files) -> zero orphan PNG and zero tmp/bak files left
+        fresh_dir = self.root / "rollback_fresh"
+        fresh_dir.mkdir()
+        call_count = [0]
+
+        def fail_second_replace(src: str, dst: str) -> None:
+            call_count[0] += 1
+            if call_count[0] == 2:
+                raise OSError("simulated mid-commit failure")
+            real_replace(src, dst)
+
+        with mock.patch.object(os, "replace", side_effect=fail_second_replace):
+            with self.assertRaises(mod.RenderError) as ctx:
+                mod._stage_and_commit_files(
+                    fresh_dir,
+                    [(fresh_dir / "card.png", b"NEW_PNG"), (fresh_dir / "card.html", b"NEW_HTML")],
+                )
+        self.assertEqual(ctx.exception.code, "publish_failed")
+        self.assertEqual(list(fresh_dir.iterdir()), [])
+
+        # Case B: pre-existing complete card -> prior PNG and HTML BOTH restored byte-identically
+        prior_dir = self.root / "rollback_prior"
+        prior_dir.mkdir()
+        (prior_dir / "card.png").write_bytes(b"OLD_PNG_BYTES")
+        (prior_dir / "card.html").write_bytes(b"OLD_HTML_BYTES")
+        call_count[0] = 0
+
+        with mock.patch.object(os, "replace", side_effect=fail_second_replace):
+            with self.assertRaises(mod.RenderError) as ctx2:
+                mod._stage_and_commit_files(
+                    prior_dir,
+                    [(prior_dir / "card.png", b"NEW_PNG"), (prior_dir / "card.html", b"NEW_HTML")],
+                )
+        self.assertEqual(ctx2.exception.code, "publish_failed")
+        self.assertEqual((prior_dir / "card.png").read_bytes(), b"OLD_PNG_BYTES")
+        self.assertEqual((prior_dir / "card.html").read_bytes(), b"OLD_HTML_BYTES")
+        self.assertEqual(sorted(p.name for p in prior_dir.iterdir()), ["card.html", "card.png"])
+
+    # ── R2 P2.3: Pre-Decode IHDR Pixel Cap & Bounded Zlib Bomb Guard ─────────
+
+    def test_r2_pre_decode_ihdr_pixel_cap_and_bounded_zlib_bomb_guard(self) -> None:
+        # 1. IHDR claiming 50000x50000 (2.5B pixels > 64M cap) rejected BEFORE IDAT inflation
+        huge_ihdr = struct.pack(">IIBBBBB", 50000, 50000, 8, 2, 0, 0, 0)
+        huge_dims_png = self.root / "huge_dims.png"
+        huge_dims_png.write_bytes(
+            b"\x89PNG\r\n\x1a\n"
+            + _png_chunk(b"IHDR", huge_ihdr)
+            + _png_chunk(b"IDAT", zlib.compress(b"\x00" * 16))
+            + _png_chunk(b"IEND", b"")
+        )
+        r_huge = run_render(
+            [
+                "--screenshot",
+                str(huge_dims_png),
+                "--output-dir",
+                str(self.out_dir),
+                "--name",
+                "huge-dims-out",
+            ]
+        )
+        self.assertEqual(r_huge.returncode, 2)
+        self.assertEqual(json.loads(r_huge.stderr)["error"], "image_dimensions_too_large")
+        self.assertFalse((self.out_dir / "huge-dims-out.png").exists())
+
+        # 2. Small IHDR (16x16, expected 784 bytes) with overlong compressed IDAT (20000 zero bytes)
+        bomb_ihdr = struct.pack(">IIBBBBB", 16, 16, 8, 2, 0, 0, 0)
+        bomb_png = self.root / "zlib_bomb.png"
+        bomb_png.write_bytes(
+            b"\x89PNG\r\n\x1a\n"
+            + _png_chunk(b"IHDR", bomb_ihdr)
+            + _png_chunk(b"IDAT", zlib.compress(b"\x00" * 20000))
+            + _png_chunk(b"IEND", b"")
+        )
+        r_bomb = run_render(
+            [
+                "--screenshot",
+                str(bomb_png),
+                "--output-dir",
+                str(self.out_dir),
+                "--name",
+                "bomb-out",
+            ]
+        )
+        self.assertEqual(r_bomb.returncode, 2)
+        self.assertEqual(json.loads(r_bomb.stderr)["error"], "invalid_png")
+        self.assertFalse((self.out_dir / "bomb-out.png").exists())
 
 
 if __name__ == "__main__":

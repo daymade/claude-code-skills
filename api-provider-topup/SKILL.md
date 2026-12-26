@@ -58,13 +58,15 @@ Handle exit codes deterministically:
   - When `status == "ambiguous"`, list candidate slugs and ask the user to pick.
   - Otherwise show the matched slug, already-satisfied slots (never re-asked),
     and only remaining `missing_blocking`, `missing_local_paths`,
-    `missing_env_vars`, `credential_issues`, `hook_issues`, or missing
-    `active_receipt`. Persist durable non-secret updates via `save-provider`
-    (merges top-level fields; replaces supplied `credential_ref` or
-    `post_topup_hook` whole; `--clear-field` can clear any replaceable slot).
+    `missing_env_vars`, `credential_issues`, `hook_issues`, or `receipt_issues`
+    (`missing`, `missing_prior_receipt`, or `identity_mismatch`). Persist durable
+    non-secret updates via `save-provider` (merges top-level fields; replaces
+    supplied `credential_ref` or `post_topup_hook` whole; `--clear-field` clears
+    any replaceable slot).
 - **Exit `2` (error):** Malformed JSON, symlinked state, unsafe slug/URL/port,
-  unsafe payment preference, or secret-in-state violation. Halt and report the
-  exact JSON error on `stderr`; never overwrite silently.
+  unsafe payment preference, contradictory hook expectations, missing order
+  evidence, unconfirmed/duplicate hook execution, or secret-in-state violation.
+  Halt and report the exact JSON error on `stderr`; never overwrite silently.
 
 ## Execution Modes & Preferences CLI
 
@@ -72,8 +74,8 @@ Handle exit codes deterministically:
 |---|---|---|
 | `resolve --mode check-balance` | `console_url`, `account_identifier`, `credential_ref` | Verify browser profile, log in, read live balance, close temporary TaskSpace. |
 | `resolve --mode topup-qr` *(default)* | `console_url`, `topup_url`, `account_identifier`, `credential_ref` | Read `opening_balance`, compare fees, verify button only generates a QR order, render card via `scripts/render_qr_card.py`, persist receipt via `save-receipt`, keep TaskSpace open, **STOP for human scan**. |
-| `resolve --mode reissue-qr` | `console_url`, `topup_url`, `account_identifier`, `credential_ref` | Create a **new provider order** at `topup_url` (order ID is primary freshness proof), guard against duplicate screenshots via `scripts/render_qr_card.py --previous-qr <old.png>` (normalized `pixel_sha256`), update `save-receipt`, **STOP for human scan**. |
-| `resolve --mode confirm-and-recover` | `console_url`, `account_identifier`, `credential_ref`, `active_receipt` *(or inline override)* | Read live `closing_balance`, run `verify-settlement --closing-balance <num> --mark-confirmed` (stop on exit `3` shortfall/reconciliation), close temporary TaskSpace (`finish({ keep: [] })` + `listTaskSpaces()` readback), run `run-hook --slug <slug> --execute` (on exit `4` retry readback safely with `--verify-only` without repeating POST), run optional bounded smoke probe only within `max_autonomous_verification_probe_usd`. |
+| `resolve --mode reissue-qr` | `console_url`, `topup_url`, `account_identifier`, `credential_ref`, `prior_receipt` | Require a matching prior receipt (if `missing_prior_receipt`, save prior order evidence or switch to `topup-qr` for a fresh standalone order). Create a **new provider order** at `topup_url` (order ID is primary freshness proof), guard via `scripts/render_qr_card.py --previous-qr <old.png>` (single-pipeline `pixel_sha256`), update `save-receipt`, **STOP for human scan**. |
+| `resolve --mode confirm-and-recover` | `console_url`, `account_identifier`, `credential_ref`, `active_receipt` *(account & currency matched)* | Follow `resolve`'s `receipt_phase` & `next_action`: `awaiting_payment` → read live `closing_balance` & run `verify-settlement --order-paid-confirmed --mark-confirmed` (stop on exit `3`), close TaskSpace (`finish({ keep: [] })` + `listTaskSpaces()` readback); `balance_confirmed` → `run-hook --execute` (persists `hook_executed`/`hook_uncertain` before verify, blocks duplicate POST); `hook_executed`/`hook_uncertain` → `run-hook --verify-only` (advances to `verified`); optional bounded smoke probe within `max_autonomous_verification_probe_usd`. |
 | `resolve --mode register` / `save-provider` | None | Persist or update provider profiles (`save-provider`, `delete-provider --confirm`). |
 | `show-preferences` / `save-preferences` | *(Separate CLI — not a `resolve --mode`)* | Inspect or update non-payment preferences (`max_autonomous_verification_probe_usd`, `default_browser_profile`, `preferred_payment_channels`, `qr_output_mode`). |
 
@@ -99,10 +101,13 @@ Handle exit codes deterministically:
 5. **No gate bypasses:** Hand the TaskSpace cleanly to the user for CAPTCHA,
    2FA, or manual SSO login, then verify live signed-in account identity.
 6. **Fail-closed post-top-up hooks:** `run-hook` defaults to `--dry-run` (exits
-   `2` if configured auth is missing), disables HTTP redirects, scopes auth
-   strictly to `post_topup_hook.url`'s exact `(scheme, host, port)` origin, and
-   restricts hosts to explicit private/loopback/CGNAT/ULA CIDRs unless
-   `allow_non_private_host: true` is persisted.
+   `2` if configured auth is missing), disables HTTP redirects, rejects
+   incomplete responses, scrubs configured secrets from both JSON keys and
+   values, scopes auth strictly to `post_topup_hook.url`'s exact
+   `(scheme, host, port)` origin, restricts hosts to explicit
+   private/loopback/CGNAT/ULA CIDRs unless `allow_non_private_host: true`, and
+   persists `hook_executed`/`hook_uncertain`/`verified` so resume never repeats
+   an accepted POST.
 
 ## Action-Time Pointers
 
