@@ -372,3 +372,37 @@ stage artifacts.
    cached payload at each per-stage reuse boundary, not only final bundle reuse.
    Include a matching-hash but newly noncompliant artifact that must be rejected
    and a compliant cached artifact that must remain reusable.
+
+4. **Reap an exited group leader before `killpg`, and handle XNU lone-zombie
+   `EPERM`.** When a completion predicate returns on output (e.g. `</html>`) and
+   the runner returns immediately without `process.poll()`, a child that exited
+   on its own can still be an **unreaped zombie** in its process group. On macOS
+   (XNU), `os.killpg(pgid, signal.SIGKILL)` on a group whose remaining members are
+   only unreaped zombies raises `PermissionError` (`EPERM`, `[Errno 1] Operation
+   not permitted`) instead of `ProcessLookupError` (`ESRCH`); once `poll()` or
+   `waitpid()` reaps the leader, the same `killpg` raises `ProcessLookupError`.
+   Controlled probes verified that a group with **any live process** is signalled
+   and its live processes killed normally. Implement cleanup as:
+   - call non-blocking `process.poll()` before `os.killpg`;
+   - on `PermissionError` (only reachable when no live member accepted the signal),
+     retry `killpg` with `process.poll()` between attempts inside a short bounded
+     window (for example `min(0.2s, cleanup_budget / 2)`) and still report
+     `cleanup_error` if it persists — never catch `PermissionError` with a bare
+     `pass` to get a green run;
+   - preserve the existing `communicate`/`kill()` fallback and never let a cleanup
+     exception mask an original body exception (`TimeoutExpired`,
+     `KeyboardInterrupt`); and
+   - surface process/cleanup `OSError` as process/cleanup failures, not under an
+     outer file-creation message from a shared multi-stage `try` block.
+
+   Bidirectional regression recipe: build one real-OS test along the exact
+   immediate-return path (child prints a marker and sleeps `0.15s`; callback
+   returns `False` until the marker is observed, then sleeps `0.4s` — longer than
+   the child's post-print sleep — and returns `True` without calling `poll()`),
+   confirm it fails on unpatched code where the platform raises `EPERM`, then pass
+   on the fix. Keep the patched assertion platform-neutral (Linux typically
+   returns `ProcessLookupError` or signal success on zombie groups and must also
+   pass via `poll()` + `ProcessLookupError` handling), and pair it with a
+   persistent-`PermissionError` must-raise control and a zombie-leader + live-helper
+   kill control. Never infer process-group survival from `EPERM` alone without
+   checking member states.
