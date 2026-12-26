@@ -106,6 +106,25 @@ nslookup domain.com
 - Check DNSSEC status in Cloudflare Dashboard
 - Verify DS records at registrar match Cloudflare's DNSSEC settings
 
+#### 4. Workers Custom Domain Cutover Conflict (Error 100117)
+**Symptom:** Attaching a Cloudflare Workers Custom Domain (`PUT /accounts/{account_id}/workers/domains` or Dashboard Custom Domains) fails with `error 100117` while an existing unproxied apex `A` record points at the previous host.
+
+**Solution:**
+1. Snapshot all DNS records in the zone first and save the existing apex `A` IP and TTL for rollback:
+   ```bash
+   curl -s -X GET "https://api.cloudflare.com/client/v4/zones/{zone_id}/dns_records?per_page=100" \
+     -H "Authorization: Bearer <api_token>" | jq '.result[] | {id, type, name, content, proxied, ttl}'
+   ```
+2. Delete **only** the conflicting apex `A` record. Keep all `MX`, `NS`, `SPF`, `DKIM`, and old-host verification `TXT` records intact (retain old-host verification TXT for at least 7 days for instant 1-line rollback).
+3. Attach the Workers Custom Domain:
+   ```bash
+   curl -s -X PUT "https://api.cloudflare.com/client/v4/accounts/{account_id}/workers/domains" \
+     -H "Authorization: Bearer <api_token>" \
+     -H "Content-Type: application/json" \
+     --data '{"environment":"production","hostname":"example.com","service":"<worker-name>","zone_id":"{zone_id}"}'
+   ```
+4. Re-query DNS records to confirm Cloudflare created the managed proxied `AAAA 100::` record without disturbing mail or verification records, then verify normal-hostname TLS and HTTP readback (`curl -I https://example.com`).
+
 ---
 
 ## SSL/TLS Certificate Errors

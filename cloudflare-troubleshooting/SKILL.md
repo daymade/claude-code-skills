@@ -6,6 +6,7 @@ description: Investigate and resolve Cloudflare configuration issues using API-d
 # Cloudflare Troubleshooting
 
 > **Methodology base:** the general evidence-driven network-diagnosis discipline (falsification, layered isolation, counter-review) lives in the **debugging-network-issues** skill. This skill is the Cloudflare *domain* layer on top of it.
+> **Scope boundary:** Not for migrating public SPAs to Cloudflare Workers Edge SSR → use **spa-to-edge-ssr**, and official **cloudflare/skills** for general Wrangler/Workers authoring.
 
 ## Core Principle
 
@@ -105,6 +106,8 @@ For alias delivery, destination verification, catch-all behavior, forwarding MX 
 ### DNS Issues
 
 For a working `pages.dev` site with an unreachable custom hostname, missing Pages binding, or a nameserver/DNSSEC move, load [Pages custom domains and DNSSEC migration](references/pages-custom-domain.md) before changing DNS. It separates registrar identity, parent publication, recursive caches and normal-hostname acceptance.
+
+For a Cloudflare Workers Custom Domain attachment blocked by `error 100117` over an existing apex `A` record, follow [Workers Custom Domain Cutover Conflict (Error 100117)](references/common_issues.md#4-workers-custom-domain-cutover-conflict-error-100117) before modifying DNS so mail and rollback-verification TXT records stay intact.
 
 **Evidence gathering:**
 
