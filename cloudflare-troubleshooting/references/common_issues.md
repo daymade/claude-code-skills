@@ -107,23 +107,61 @@ nslookup domain.com
 - Verify DS records at registrar match Cloudflare's DNSSEC settings
 
 #### 4. Workers Custom Domain Cutover Conflict (Error 100117)
-**Symptom:** Attaching a Cloudflare Workers Custom Domain (`PUT /accounts/{account_id}/workers/domains` or Dashboard Custom Domains) fails with `error 100117` while an existing unproxied apex `A` record points at the previous host.
+**Symptom:** Attaching a Cloudflare Workers Custom Domain (`PUT /accounts/{account_id}/workers/domains` or Dashboard Custom Domains) fails with `error 100117` because an externally managed DNS record (`A`, `AAAA`, `CNAME`, or another conflicting RRset — not only apex `A`) already exists at the target hostname.
 
 **Solution:**
-1. Snapshot all DNS records in the zone first and save the existing apex `A` IP and TTL for rollback:
+1. **Identify record owner/type and take a paginated full DNS backup** (never rely on a single page of `per_page=100` — zones with >100 records silently drop later pages). Iterate all `result_info.total_pages`, verify exported record count equals `result_info.total_count`, and save complete fields (`id`, `type`, `name`, `content`, `ttl`, `proxied`, `comment`, `tags`, `priority`):
    ```bash
-   curl -s -X GET "https://api.cloudflare.com/client/v4/zones/{zone_id}/dns_records?per_page=100" \
-     -H "Authorization: Bearer <api_token>" | jq '.result[] | {id, type, name, content, proxied, ttl}'
+   python3 - <<'PY'
+   import json, os, sys, urllib.request
+
+   zone_id = os.environ["ZONE_ID"]
+   token = os.environ["CF_API_TOKEN"]
+   backup_path = os.environ["DNS_BACKUP_JSON"]
+   headers = {"Authorization": f"Bearer {token}"}
+
+   records, page, total_count = [], 1, None
+   while True:
+       url = f"https://api.cloudflare.com/client/v4/zones/{zone_id}/dns_records?per_page=100&page={page}"
+       with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=20) as resp:
+           if resp.status != 200:
+               sys.exit(f"HTTP {resp.status} on page {page}")
+           data = json.loads(resp.read().decode("utf-8"))
+       if not data.get("success"):
+           sys.exit(f"API error on page {page}: {data.get('errors')}")
+       info = data.get("result_info") or {}
+       total_count = info.get("total_count", total_count)
+       for rec in data.get("result", []):
+           records.append({k: rec.get(k) for k in ("id", "type", "name", "content", "ttl", "proxied", "comment", "tags", "priority") if k in rec})
+       if page >= info.get("total_pages", 1):
+           break
+       page += 1
+   if total_count is not None and len(records) != total_count:
+       sys.exit(f"Count mismatch: {len(records)} vs {total_count}")
+   with open(backup_path, "w", encoding="utf-8") as fh:
+       json.dump(records, fh, indent=2)
+   PY
    ```
-2. Delete **only** the conflicting apex `A` record. Keep all `MX`, `NS`, `SPF`, `DKIM`, and old-host verification `TXT` records intact (retain old-host verification TXT for at least 7 days for instant 1-line rollback).
-3. Attach the Workers Custom Domain:
-   ```bash
-   curl -s -X PUT "https://api.cloudflare.com/client/v4/accounts/{account_id}/workers/domains" \
-     -H "Authorization: Bearer <api_token>" \
-     -H "Content-Type: application/json" \
-     --data '{"environment":"production","hostname":"example.com","service":"<worker-name>","zone_id":"{zone_id}"}'
-   ```
-4. Re-query DNS records to confirm Cloudflare created the managed proxied `AAAA 100::` record without disturbing mail or verification records, then verify normal-hostname TLS and HTTP readback (`curl -I https://example.com`).
+2. **Prefer non-destructive paths first:** Verify token scopes, zone/account IDs, Worker service availability, and TLS readiness before changing DNS. Where applicable (e.g., an already-proxied hostname served via Workers Routes or Cloudflare's documented `override_existing_dns_record` / pre-staged certificate flow), avoid an unbacked delete-then-attach window.
+3. **When the API requires deleting the conflicting external record before `PUT /workers/domains`:**
+   - Delete **only** the verified conflicting record ID(s) (`A`/`AAAA`/`CNAME` at the target hostname). Preserve all `MX`, `NS`, `SPF`, `DKIM`, `DMARC`, and old-host verification `TXT` records (keep old-host verification TXT for an agreed rollback retention window).
+   - Check **both HTTP status AND JSON `.success == true`** on the `DELETE` and immediately run `PUT /accounts/{account_id}/workers/domains` checking HTTP 2xx + `.success == true`:
+     ```bash
+     curl -sS -f -X PUT "https://api.cloudflare.com/client/v4/accounts/${ACCOUNT_ID}/workers/domains" \
+       -H "Authorization: Bearer ${CF_API_TOKEN}" \
+       -H "Content-Type: application/json" \
+       --data '{"environment":"production","hostname":"example.com","service":"<worker-name>","zone_id":"'"${ZONE_ID}"'"}' \
+       | jq -e '.success == true'
+     ```
+   - **Immediate recovery branch (if `PUT` fails or TLS provisioning stalls):** Immediately recreate the deleted record(s) from `${DNS_BACKUP_JSON}` using the exact original `type`, `name`, `content`, `ttl`, `proxied`, `comment`, and `tags` (never hardcoded TTL/proxied values):
+     ```bash
+     jq -c '.[] | select(.id == "'"${CONFLICT_RECORD_ID}"'") | del(.id)' "${DNS_BACKUP_JSON}" \
+       | curl -sS -f -X POST "https://api.cloudflare.com/client/v4/zones/${ZONE_ID}/dns_records" \
+           -H "Authorization: Bearer ${CF_API_TOKEN}" \
+           -H "Content-Type: application/json" \
+           --data-binary @- | jq -e '.success == true'
+     ```
+4. **Verify activation & honest two-step rollback:** Confirm the active Custom Domain binding (`GET /accounts/{account_id}/workers/domains`), active certificate status (`GET /zones/{zone_id}/ssl/certificate_packs`), untouched mail/verification records, and external `dig` + normal-hostname `curl -I https://example.com` TLS readback (do not rely on an undocumented internal record format as a universal guarantee). Rolling back later is a **two-step** operation (detach Custom Domain + recreate original RRset from `${DNS_BACKUP_JSON}`) followed by `dig` + TLS convergence readback.
 
 ---
 

@@ -185,7 +185,7 @@
     },
     {
       "name": "cloudflare-troubleshooting",
-      "description": "Investigate and resolve Cloudflare configuration issues using API-driven evidence gathering. Use when troubleshooting ERR_TOO_MANY_REDIRECTS, SSL errors, DNS issues, or any Cloudflare-related problems. Focus on systematic investigation using Cloudflare API to examine actual configuration rather than making assumptions.",
+      "description": "Investigate and resolve Cloudflare configuration issues using API-driven evidence gathering. Use when troubleshooting ERR_TOO_MANY_REDIRECTS, SSL errors, DNS issues, Workers Custom Domain binding conflicts (error 100117), or any Cloudflare-related problems. Focus on systematic investigation using Cloudflare API to examine actual configuration rather than making assumptions.",
       "source": "./cloudflare-troubleshooting",
       "strict": false,
       "version": "1.1.5",
@@ -1560,7 +1560,7 @@
     },
     {
       "name": "spa-to-edge-ssr",
-      "description": "Migrates public read-heavy SPAs (Vite/CRA/Lovable + Supabase/REST) to Cloudflare Workers Edge SSR + Static Assets, keeping DB/Auth untouched. Use for slow cold opens, no-cache HTML, spinners, soft-404s, duplicate canonicals, blank #root/OG, or SPA 边缘 SSR、白屏转圈、Lovable 迁移 Workers. Not for auth-only dashboards, Next/Astro/SvelteKit, Wrangler (cloudflare/skills), SSL/DNS (cloudflare-troubleshooting), or SEO (seo-expert).",
+      "description": "Migrates public read-heavy SPAs (Vite/CRA/Lovable + Supabase/REST) to Cloudflare Workers Edge SSR + Static Assets, keeping DB/Auth untouched. Use for slow cold opens, no-cache HTML, spinners, soft-404s, duplicate canonicals, blank #root/OG, or SPA 边缘 SSR、白屏转圈、Lovable 迁移 Workers. Not for auth-only dashboards, Next/Astro/SvelteKit, Wrangler (cloudflare/skills), SSL/DNS (cloudflare-troubleshooting), or SEO-only audits.",
       "source": "./spa-to-edge-ssr",
       "strict": false,
       "version": "1.0.0",
