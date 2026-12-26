@@ -403,7 +403,13 @@ def observe(deadline=None, *, include_terminals=False, scope='ghostty', preserve
                     # Orca magpie fleet, 9 processes, 2026-12-26). No transcript
                     # can ever anchor it and restore has nothing to reopen, so
                     # the unresolved queue would read as lost user work. The
-                    # terminal_inventory row for its pid:* surface is the record.
+                    # process's surface keeps its terminal_inventory row as the
+                    # record. Flattened-token matching is the only workable
+                    # predicate — argv parsing dies inside inline JSON settings
+                    # before the flag token is reached — so an in-prompt mention
+                    # of the bare token is also evidence-only; a prompt-bearing
+                    # claude is unresolved even when a selector looked valid, and
+                    # nothing here can make it a transcript selector.
                     continue
                 entry.update(pid=row['pid'], reason=OPAQUE_REASON if tokens is None else 'CLI UUID absent from argv')
                 unresolved.append(entry)
