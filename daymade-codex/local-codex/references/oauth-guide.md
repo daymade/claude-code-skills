@@ -38,6 +38,7 @@ Use **ChatGPT OAuth** through the supported Codex login flow. Keep this route se
 - Before any account, quota, authentication, error, or process claim about a particular session, require observer proof that binds the target session ID (SID), its cwd, and exactly one runtime identity to the same session. A runtime-scoped account or state response alone proves only what that runtime reported, not which session owns it. Zero, multiple, or incomplete matches mean `unknown`; never select or fall back by recency, account health or capability, quota availability, or a healthy runtime. When Minions' public session-bound diagnostic is available, it owns this mechanical gate; do not substitute an agent-selected fallback.
 - A first-hand user `/status` report that contradicts the agent's attribution is a stopping contradiction. Stop the session-attributed claim and reconcile the user's direct observation against the SID+cwd+unique-runtime evidence; never repeat, override, or subordinate the user's report to the agent inference. Keep the attribution `unknown` until the conflict is resolved.
 - Long-lived processes can retain stale in-memory authentication. Verify the affected build and process; a changed login file and a successful new process do not establish whether an existing session adopted the account. Keep untested sessions `not_checked` rather than declaring that every session switched or must restart.
+- Compare the latest bound turn's actual account, error class, quota window and timestamp against the switch time. Distinguish a historical banner, an interrupted original turn and a new failure. If the new turn still uses the previous account, report that it retained the previous account for that turn. Treat a confirmed quota rejection as exhaustion of the observed window. Require separate evidence of authentication failure before considering credential recovery.
 - A token-refresh error establishes an authentication failure for that request, not that signing in on another machine always revokes every login. Group runtime errors by process before attributing repeated messages to independent failures.
 - If an existing process is confirmed stale while a new process works, first distinguish a [shared native owner](#existing-native-owner-recovery) from an independent TUI. Preserve its conversation and coordinate an authorized recovery. For independent terminals managed by `ghostty-use`, use that owner's existing-session snapshot/restore workflow and verified session IDs. Otherwise use bare `codex resume` (interactive picker) in the same directory after the owner releases the process. A rollout/session id for `codex resume <id>` does **not** come from the logs DB (its `thread_id` is usually NULL or logs-only); verify it in `state_*.sqlite` `threads` using cwd and creation time. Those fields locate resume candidates but do not satisfy the attribution gate above. Do not kill terminals, stop other sessions or restart daemons for a login check; preserve active work and drafts. Re-login only when the target's current credentials also fail.
 - To locate candidate token-refresh errors, query the runtime log. The command's mtime ordering selects only a log store, not a session; returned `process_uuid` values are candidate error locations, not account or session proof (measured 2026-10-03):
@@ -51,6 +52,58 @@ FROM logs WHERE feedback_log_body LIKE '%could not be refreshed%'
 GROUP BY process_uuid ORDER BY 2 DESC;"
 # process_uuid is pid:<pid>:<uuid> — investigate those processes; this is not permission to stop them
 ```
+
+### Orca account selection and session recovery
+
+1. **Inspect the execution host.** Locate the exact chat or terminal and the
+   machine running it. Read **Settings → AI Provider Accounts → Codex** there.
+   Where available, run `orca account list --agent codex --json` on that host.
+   **System default** represents the host's regular Codex login. Orca-added
+   accounts use isolated homes, and the same identity can appear in both kinds
+   of row. Check account inventory, selection and eligibility for automatic
+   switching separately. Leave eligibility unknown when the host cannot verify
+   it, even if a listed account has quota. [Orca account guide](https://orca.dev/docs/agents/codex-hot-swap)
+2. **Verify adoption on the exact session.** Apply the [session binding above](#check-existing-sessions-separately).
+   For a Chat, record its Orca session ID and underlying Codex thread ID.
+   Use `orca agent show <id> --json` to locate the surface on the right host.
+   Corroborate cwd, current runtime identity or generation, actual account and
+   latest turn through the host's supported observations. Orca documents that
+   manual changes apply to new sessions and open Chats at their next message,
+   while live terminal processes keep their launch account until restart.
+   Automatic switching can restart eligible terminals and workers after a
+   confirmed limit and the current turn. Verify the bound turn before claiming
+   it adopted the account. Leave the cause of missed adoption unknown until verified.
+3. **Reconcile the original request when it exists.** For an already authorized
+   `orca agent send`, keep its request ID. Use `orca agent wait <request-id> --json`
+   on the same host and check the outcome, even on exit zero. Acceptance means
+   the Chat took the message. `done` means its turn ended, and `shared` means it
+   joined a turn opened by another message. Record `done` with `failure` as a
+   failed turn. Even after a successful shared turn, use `orca agent read <id> --json`
+   and correlate the actual response to the input before claiming it was
+   answered. Background messages and multiple output chunks cannot prove
+   per-message completion. Keep a queued or unproven request tied to its
+   original ID for readback. A `fenced` receipt means the conversation was
+   replaced. [Orca CLI reference](https://orca.dev/docs/cli/reference#agents-by-id)
+4. **Prefer a non-disruptive recovery.** Let active work settle and use the
+   host's supported same-session adoption or resume route where available.
+   Keep project-managed sessions with their Account Manager and shared native
+   daemons with their [existing owner](#existing-native-owner-recovery).
+   Consider releasing an old instance only when it is exclusive to the
+   named session, idle with no pending work, and the host can recover the
+   exact history. Record the original thread, turn and recoverable history
+   before release, including the prefix length and digest for append-only
+   file-backed history. Require explicit authorization for that instance.
+   Use only a supported lifecycle control
+   scoped to it. If the host has no such control or any precondition is
+   unresolved, stop and report the gap. Leave the host, shared services and
+   other sessions running. Verify any replacement before proceeding.
+5. **Read back continuity and a new result.** Verify the same Chat and Codex
+   thread (or the original terminal session), cwd, original history and current
+   runtime. For append-only file-backed history, verify the runtime reopened the
+   original history and that its pre-recovery byte prefix survives using the
+   saved length and digest. Verify that the bound runtime used the expected
+   account for a fresh, authorized turn with a matching actual reply or useful
+   output. Preserve the original request's outcome.
 
 ### Quota-driven continuation
 
