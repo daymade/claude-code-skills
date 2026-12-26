@@ -110,7 +110,30 @@ nslookup domain.com
 **Symptom:** Attaching a Cloudflare Workers Custom Domain (`PUT /accounts/{account_id}/workers/domains` or Dashboard Custom Domains) fails with `error 100117` because an externally managed DNS record (`A`, `AAAA`, `CNAME`, or another conflicting RRset — not only apex `A`) already exists at the target hostname.
 
 **Solution:**
-1. **Identify record owner/type and take a paginated full DNS backup** (never rely on a single page of `per_page=100` — zones with >100 records silently drop later pages). Iterate all `result_info.total_pages`, verify exported record count equals `result_info.total_count`, and save complete fields (`id`, `type`, `name`, `content`, `ttl`, `proxied`, `comment`, `tags`, `priority`):
+1. **Use a strict API helper (no `-L`, rejects HTTP 302, checks both HTTP 2xx and `.success == true`):**
+   Never rely on `curl -f` alone (it exits `0` on HTTP `302`). Wrap mutating and verification API calls with strict status + JSON checks:
+   ```bash
+   cf_api_call() {
+     local method="$1" url="$2" payload="${3:-}"
+     local raw body code
+     if [[ -n "$payload" ]]; then
+       raw=$(curl -sS --max-time 30 -w $'\n%{http_code}' -X "$method" "$url" \
+         -H "Authorization: Bearer ${CF_API_TOKEN}" \
+         -H "Content-Type: application/json" \
+         --data "$payload") || return 1
+     else
+       raw=$(curl -sS --max-time 30 -w $'\n%{http_code}' -X "$method" "$url" \
+         -H "Authorization: Bearer ${CF_API_TOKEN}") || return 1
+     fi
+     code="${raw##*$'\n'}"
+     body="${raw%$'\n'*}"
+     [[ "$code" =~ ^2[0-9]{2}$ ]] || { printf 'ERROR: HTTP %s: %s\n' "$code" "$body" >&2; return 1; }
+     printf '%s' "$body" | jq -e '.success == true' >/dev/null 2>&1 || { printf 'ERROR: non-success JSON: %s\n' "$body" >&2; return 1; }
+     printf '%s\n' "$body"
+   }
+   ```
+2. **Identify record owner/type and take a verified paginated full DNS backup:**
+   Never rely on a single page of `per_page=100` or default missing pagination metadata to `1`. Require integer `result_info.total_pages >= 1` and `result_info.total_count >= 0`, reject missing/duplicate record `id`s, verify `len(unique_ids) == total_count`, preserve complete writable fields (`type`, `name`, `content`, `ttl`, `proxied`, `comment`, `tags`, `priority`, `settings`, `data`), and assert the exact target record(s) exist in the backup before any delete:
    ```bash
    python3 - <<'PY'
    import json, os, sys, urllib.request
@@ -118,50 +141,74 @@ nslookup domain.com
    zone_id = os.environ["ZONE_ID"]
    token = os.environ["CF_API_TOKEN"]
    backup_path = os.environ["DNS_BACKUP_JSON"]
-   headers = {"Authorization": f"Bearer {token}"}
+   target_name = os.environ["TARGET_HOSTNAME"]
+   target_type = os.environ["TARGET_TYPE"]
+   expected_count = int(os.environ["EXPECTED_TARGET_COUNT"])
+   api_base = os.environ.get("CF_API_BASE", "https://api.cloudflare.com/client/v4").rstrip("/")
+   if expected_count < 1:
+       sys.exit("EXPECTED_TARGET_COUNT must be >= 1")
 
-   records, page, total_count = [], 1, None
+   class NoRedirect(urllib.request.HTTPRedirectHandler):
+       def http_error_302(self, req, fp, code, msg, headers):
+           return None
+       http_error_301 = http_error_303 = http_error_307 = http_error_308 = http_error_302
+
+   opener = urllib.request.build_opener(NoRedirect())
+   headers = {"Authorization": f"Bearer {token}"}
+   records, seen_ids, page = [], set(), 1
+   exp_pages = exp_count = None
    while True:
-       url = f"https://api.cloudflare.com/client/v4/zones/{zone_id}/dns_records?per_page=100&page={page}"
-       with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=20) as resp:
-           if resp.status != 200:
+       url = f"{api_base}/zones/{zone_id}/dns_records?per_page=100&page={page}"
+       with opener.open(urllib.request.Request(url, headers=headers), timeout=20) as resp:
+           if not (200 <= resp.status < 300):
                sys.exit(f"HTTP {resp.status} on page {page}")
            data = json.loads(resp.read().decode("utf-8"))
-       if not data.get("success"):
+       if data.get("success") is not True:
            sys.exit(f"API error on page {page}: {data.get('errors')}")
-       info = data.get("result_info") or {}
-       total_count = info.get("total_count", total_count)
+       info = data.get("result_info")
+       if not isinstance(info, dict):
+           sys.exit(f"Missing result_info on page {page}")
+       tp, tc = info.get("total_pages"), info.get("total_count")
+       if not isinstance(tp, int) or isinstance(tp, bool) or tp < 1:
+           sys.exit(f"Invalid result_info.total_pages on page {page}: {tp!r}")
+       if not isinstance(tc, int) or isinstance(tc, bool) or tc < 0:
+           sys.exit(f"Invalid result_info.total_count on page {page}: {tc!r}")
+       if exp_pages is None:
+           exp_pages, exp_count = tp, tc
+       elif tp != exp_pages or tc != exp_count:
+           sys.exit(f"Pagination drift on page {page}")
        for rec in data.get("result", []):
-           records.append({k: rec.get(k) for k in ("id", "type", "name", "content", "ttl", "proxied", "comment", "tags", "priority") if k in rec})
-       if page >= info.get("total_pages", 1):
+           rid = rec.get("id")
+           if not isinstance(rid, str) or not rid.strip() or rid in seen_ids:
+               sys.exit(f"Missing or duplicate record id on page {page}: {rid!r}")
+           seen_ids.add(rid)
+           records.append(rec)
+       if page >= exp_pages:
            break
        page += 1
-   if total_count is not None and len(records) != total_count:
-       sys.exit(f"Count mismatch: {len(records)} vs {total_count}")
+   if len(seen_ids) != exp_count:
+       sys.exit(f"Unique ID count mismatch: {len(seen_ids)} vs {exp_count}")
    with open(backup_path, "w", encoding="utf-8") as fh:
        json.dump(records, fh, indent=2)
+   verified = json.loads(open(backup_path, "r", encoding="utf-8").read())
+   matches = [r for r in verified if r.get("name") == target_name and r.get("type") == target_type]
+   if len(matches) != expected_count:
+       sys.exit(f"Target assertion failed: found {len(matches)} {target_type} for {target_name}, expected {expected_count}")
    PY
    ```
-2. **Prefer non-destructive paths first:** Verify token scopes, zone/account IDs, Worker service availability, and TLS readiness before changing DNS. Where applicable (e.g., an already-proxied hostname served via Workers Routes or Cloudflare's documented `override_existing_dns_record` / pre-staged certificate flow), avoid an unbacked delete-then-attach window.
-3. **When the API requires deleting the conflicting external record before `PUT /workers/domains`:**
-   - Delete **only** the verified conflicting record ID(s) (`A`/`AAAA`/`CNAME` at the target hostname). Preserve all `MX`, `NS`, `SPF`, `DKIM`, `DMARC`, and old-host verification `TXT` records (keep old-host verification TXT for an agreed rollback retention window).
-   - Check **both HTTP status AND JSON `.success == true`** on the `DELETE` and immediately run `PUT /accounts/{account_id}/workers/domains` checking HTTP 2xx + `.success == true`:
-     ```bash
-     curl -sS -f -X PUT "https://api.cloudflare.com/client/v4/accounts/${ACCOUNT_ID}/workers/domains" \
-       -H "Authorization: Bearer ${CF_API_TOKEN}" \
-       -H "Content-Type: application/json" \
-       --data '{"environment":"production","hostname":"example.com","service":"<worker-name>","zone_id":"'"${ZONE_ID}"'"}' \
-       | jq -e '.success == true'
-     ```
-   - **Immediate recovery branch (if `PUT` fails or TLS provisioning stalls):** Immediately recreate the deleted record(s) from `${DNS_BACKUP_JSON}` using the exact original `type`, `name`, `content`, `ttl`, `proxied`, `comment`, and `tags` (never hardcoded TTL/proxied values):
-     ```bash
-     jq -c '.[] | select(.id == "'"${CONFLICT_RECORD_ID}"'") | del(.id)' "${DNS_BACKUP_JSON}" \
-       | curl -sS -f -X POST "https://api.cloudflare.com/client/v4/zones/${ZONE_ID}/dns_records" \
-           -H "Authorization: Bearer ${CF_API_TOKEN}" \
-           -H "Content-Type: application/json" \
-           --data-binary @- | jq -e '.success == true'
-     ```
-4. **Verify activation & honest two-step rollback:** Confirm the active Custom Domain binding (`GET /accounts/{account_id}/workers/domains`), active certificate status (`GET /zones/{zone_id}/ssl/certificate_packs`), untouched mail/verification records, and external `dig` + normal-hostname `curl -I https://example.com` TLS readback (do not rely on an undocumented internal record format as a universal guarantee). Rolling back later is a **two-step** operation (detach Custom Domain + recreate original RRset from `${DNS_BACKUP_JSON}`) followed by `dig` + TLS convergence readback.
+3. **Prefer non-destructive paths first (and know `override_existing_dns_record` limits):**
+   - `override_existing_dns_record` applies **only to Worker-managed records** (per `cloudflare/workers-sdk#9878`), NOT to arbitrary external DNS records.
+   - Verify token scopes, zone/account IDs, Worker availability, and TLS readiness before touching DNS. Prefer **Workers Routes** (when the hostname can stay proxied under Cloudflare and fits the architecture) or validating on a transition hostname before resorting to delete-then-attach.
+4. **Last-resort delete-then-attach (brief outage window) + stateful immediate recovery:**
+   - Delete **only** the verified conflicting record ID(s) via `cf_api_call DELETE` (preserving all `MX`, `NS`, `SPF`, `DKIM`, `DMARC`, and old-host verification `TXT` records).
+   - Attach via `cf_api_call PUT "${CF_API_BASE}/accounts/${CF_ACCOUNT_ID}/workers/domains" "$put_payload"`.
+   - **Stateful immediate recovery (if `PUT` fails, times out, or TLS provisioning stalls):**
+     1. Query `GET /accounts/${CF_ACCOUNT_ID}/workers/domains` filtered by `hostname` + `zone_id`.
+     2. If a binding exists (even after a timed-out `PUT` or stalled TLS), `DELETE /accounts/${CF_ACCOUNT_ID}/workers/domains/${DOMAIN_ID}` first and re-query `GET` to confirm `0` bindings remain — recreating old `A`/`CNAME` records before unbinding fails with a conflict!
+     3. Recreate every missing backed-up record via `cf_api_call POST /zones/${ZONE_ID}/dns_records` stripping ONLY read-only metadata (`del(.id, .zone_id, .zone_name, .created_on, .modified_on, .meta, .proxiable, .locked)` so `settings`, `data`, `priority`, `comment`, `tags`, `proxied`, and `ttl` stay exact).
+     4. If the prior origin was **Cloudflare Pages** (per Cloudflare's `migrate-from-pages` guide), also re-attach the Pages custom domain (`POST /accounts/${CF_ACCOUNT_ID}/pages/projects/${PAGES_PROJECT}/domains`).
+     5. Confirm external recovery via `dig`, TLS check, and real origin HTTP body readback.
+5. **Verify activation & honest rollback timing:** Confirm the active Custom Domain binding (`GET /accounts/${CF_ACCOUNT_ID}/workers/domains`), active certificate status (`GET /zones/${ZONE_ID}/ssl/certificate_packs`), untouched mail/verification records, and external `dig` + `curl -sSI https://example.com` + origin body readback (do not assume an undocumented internal record format). Delete-then-attach has a brief interruption window, and rollback is a multi-step check-unbind-restore sequence subject to DNS TTL and TLS convergence.
 
 ---
 
