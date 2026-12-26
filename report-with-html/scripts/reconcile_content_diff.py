@@ -21,7 +21,7 @@ script、hidden、aria-hidden、透明/零字号文本、display/visibility 隐�
 有意改写（旧句被加长/换说法，子串断了）/ 搬运（挪位置且改写）/ 导航压缩 /
 死代码清理 / 自指失效（合并后无意义的互链）/ **真丢失（需要补回）**。
 
-退出码: 0=无候选; 1=有候选待判; 2=用法或读文件错误。
+退出码: 0=无候选; 1=有候选待判; 2=用法、读文件或浏览器执行/清理错误（未对账）。
 """
 from html.parser import HTMLParser
 import os
@@ -364,12 +364,29 @@ def run_in_own_process_group(
         cleanup_error: BaseException | None = None
         # The direct child may have exited while a renderer still holds the pipes,
         # or an interrupt may have unwound communicate(). The group remains ours.
-        try:
-            os.killpg(process_group, signal.SIGKILL)
-        except ProcessLookupError:
-            pass
-        except PermissionError as exc:
-            cleanup_error = exc
+        # Reap a direct child that has already exited before signalling its group.
+        # On macOS (XNU), killpg on a group whose only remaining members are
+        # unreaped zombies raises PermissionError (EPERM) instead of ESRCH, whereas
+        # groups with live processes are signalled normally. poll() is non-blocking
+        # and does not delay live children from being killed below.
+        process.poll()
+        perm_deadline = time.monotonic() + min(0.2, OWNED_PROCESS_CLEANUP_SECONDS / 2)
+        while True:
+            try:
+                os.killpg(process_group, signal.SIGKILL)
+                break
+            except ProcessLookupError:
+                break
+            except PermissionError as exc:
+                # Only reachable when no signalable live member accepted SIGKILL
+                # (typically unreaped zombies awaiting parent/launchd reap). Allow
+                # a short bounded window for them to be reaped, then report the
+                # failure honestly if it persists; never silently drop it.
+                process.poll()
+                if time.monotonic() >= perm_deadline:
+                    cleanup_error = exc
+                    break
+                time.sleep(0.01)
         try:
             process.communicate(timeout=OWNED_PROCESS_CLEANUP_SECONDS / 2)
         except subprocess.TimeoutExpired as exc:
@@ -418,27 +435,36 @@ def visible_text(path_text: str) -> str:
         for attempt in range(1, attempts + 1):
             with tempfile.TemporaryDirectory(prefix="rwh-reconcile-profile-") as profile:
                 try:
-                    result = run_in_own_process_group(
-                        [
-                            chrome,
-                            "--headless",
-                            # 每次启动 Google Chrome 都会把整个 app 复制成一个 code_sign_clone，
-                            # 进程被本函数结束后不会回收（2026-09-29 实测三种结束方式都留下）。
-                            "--disable-features=MacAppCodeSignClone",
-                            "--disable-gpu",
-                            "--no-sandbox",
-                            "--allow-file-access-from-files",
-                            f"--user-data-dir={profile}",
-                            "--run-all-compositor-stages-before-draw",
-                            # 不加 --virtual-time-budget：Chrome 150 headless 下它会让进程
-                            # 永久挂起（实测 2026-08-03，裸 --dump-dom 秒退、加该 flag 必被
-                            # timeout 杀）。收割改在 load 的同步 handler 里做，见上方注入脚本。
-                            "--dump-dom",
-                            temp_path.as_uri(),
-                        ],
-                        timeout=CHROME_TIMEOUT_SECONDS,
-                        output_complete=dump_dom_complete,
-                    )
+                    try:
+                        result = run_in_own_process_group(
+                            [
+                                chrome,
+                                "--headless",
+                                # 每次启动 Google Chrome 都会把整个 app 复制成一个 code_sign_clone，
+                                # 进程被本函数结束后不会回收（2026-09-29 实测三种结束方式都留下）。
+                                "--disable-features=MacAppCodeSignClone",
+                                "--disable-gpu",
+                                "--no-sandbox",
+                                "--allow-file-access-from-files",
+                                f"--user-data-dir={profile}",
+                                "--run-all-compositor-stages-before-draw",
+                                # 不加 --virtual-time-budget：Chrome 150 headless 下它会让进程
+                                # 永久挂起（实测 2026-08-03，裸 --dump-dom 秒退、加该 flag 必被
+                                # timeout 杀）。收割改在 load 的同步 handler 里做，见上方注入脚本。
+                                "--dump-dom",
+                                temp_path.as_uri(),
+                            ],
+                            timeout=CHROME_TIMEOUT_SECONDS,
+                            output_complete=dump_dom_complete,
+                        )
+                    except subprocess.TimeoutExpired:
+                        raise
+                    except OSError as exc:
+                        # Process execution or process-group cleanup failed — not
+                        # temporary-copy creation. Exit 2 still means not reconciled,
+                        # but the operator sees the true failing stage.
+                        print(f"❌ 浏览器进程执行或进程组清理失败: {path}: {exc}", file=sys.stderr)
+                        sys.exit(2)
                     break
                 except subprocess.TimeoutExpired:
                     if attempt < attempts:

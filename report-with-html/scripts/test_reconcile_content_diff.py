@@ -1,4 +1,6 @@
+import contextlib
 import importlib.util
+import io
 import os
 from pathlib import Path
 import signal
@@ -375,6 +377,119 @@ class ReconcileOuterTimeoutTests(OwnedProcessGroupTests):
                 with self.assertRaisesRegex(RuntimeError, "synthetic"):
                     MODULE.run_in_own_process_group(["unused"], timeout=2)
             self.assert_stopped(child)
+
+
+class ReconcileZombieLeaderCleanupTests(unittest.TestCase):
+    """Regression tests for macOS killpg(EPERM) on groups holding unreaped zombies."""
+
+    def test_exited_leader_after_complete_output_does_not_raise_permission_error(self):
+        # Reproduces the real _communicate_until completion path: stdout already
+        # contains </html>, the short-lived child exits on its own and becomes an
+        # unreaped zombie before finally runs. On macOS, killpg on that lone-zombie
+        # group raises PermissionError unless the leader is reaped via poll() first.
+        command = [
+            sys.executable,
+            "-u",
+            "-c",
+            "import time; print('READY <html>ok</html>', flush=True); time.sleep(0.15)",
+        ]
+
+        def complete_after_known_exit(text: str) -> bool:
+            # Until READY appears, return False after a short sleep; child only
+            # sleeps 0.15s AFTER printing READY, so the one loop-level poll()
+            # ~10ms after first sighting (or earlier before READY) cannot reap it.
+            if "READY" not in text:
+                time.sleep(0.01)
+                return False
+            # READY is observed at T0. Child exits at T0 + 0.15s. We return True
+            # at >= T0 + 0.4s without calling poll(), forcing the
+            # _communicate_until immediate-return branch with an unreaped zombie.
+            time.sleep(0.4)
+            return True
+
+        result = MODULE.run_in_own_process_group(
+            command, timeout=5, output_complete=complete_after_known_exit
+        )
+        self.assertEqual(0, result.returncode)
+        self.assertIn("READY", result.stdout)
+
+    def test_permission_error_race_after_first_poll_is_retried_and_reaped(self):
+        fake_process = mock.Mock()
+        fake_process.pid = 424242
+        fake_process.returncode = 0
+        # poll #1 (before first killpg): still running (None);
+        # poll #2 (inside PermissionError handler): just exited and reaped (0).
+        fake_process.poll.side_effect = [None, 0, 0]
+        fake_process.communicate.return_value = ("out", "")
+
+        with mock.patch.object(MODULE.subprocess, "Popen", return_value=fake_process):
+            with mock.patch.object(
+                MODULE.os,
+                "killpg",
+                side_effect=[
+                    PermissionError(1, "Operation not permitted"),
+                    ProcessLookupError(3, "No such process"),
+                ],
+            ) as mock_killpg:
+                result = MODULE.run_in_own_process_group(["unused"], timeout=2)
+
+        self.assertEqual(0, result.returncode)
+        self.assertEqual("out", result.stdout)
+        self.assertEqual(2, mock_killpg.call_count)
+        fake_process.communicate.assert_called()
+
+    def test_persistent_permission_error_is_not_swallowed(self):
+        fake_process = mock.Mock()
+        fake_process.pid = 434343
+        fake_process.poll.return_value = None
+        fake_process.communicate.return_value = ("out", "")
+
+        with mock.patch.object(MODULE.subprocess, "Popen", return_value=fake_process):
+            with mock.patch.object(
+                MODULE.os,
+                "killpg",
+                side_effect=PermissionError(1, "Operation not permitted"),
+            ) as mock_killpg:
+                with self.assertRaises(PermissionError):
+                    MODULE.run_in_own_process_group(["unused"], timeout=2)
+
+        # Retried more than once within a bounded window, never silently returned.
+        self.assertGreater(mock_killpg.call_count, 1)
+        fake_process.communicate.assert_called()
+
+    def test_visible_text_distinguishes_process_cleanup_failure_from_temp_file(self):
+        with tempfile.TemporaryDirectory() as directory:
+            page = Path(directory) / "page.html"
+            page.write_text("<html><body><p>正文内容</p></body></html>", encoding="utf-8")
+
+            # (1) Process cleanup OSError must exit 2 with an honest message, not
+            # claim that creating the temp browser copy failed.
+            stderr_buf = io.StringIO()
+            with mock.patch.object(MODULE, "chrome_binary", return_value="/bin/true"):
+                with mock.patch.object(
+                    MODULE,
+                    "run_in_own_process_group",
+                    side_effect=PermissionError(1, "Operation not permitted"),
+                ):
+                    with contextlib.redirect_stderr(stderr_buf):
+                        with self.assertRaises(SystemExit) as cm:
+                            MODULE.visible_text(str(page))
+            self.assertEqual(2, cm.exception.code)
+            err_text = stderr_buf.getvalue()
+            self.assertNotIn("无法创建临时浏览器副本", err_text)
+            self.assertIn("Operation not permitted", err_text)
+            self.assertIn("清理", err_text)
+
+            # (2) Healthy positive control: normal run still extracts text.
+            healthy_cp = subprocess.CompletedProcess(
+                ["fake"],
+                0,
+                '<html><body><pre id="rwh-visible-text">保留内容 123</pre></body></html>',
+                "",
+            )
+            with mock.patch.object(MODULE, "chrome_binary", return_value="/bin/true"):
+                with mock.patch.object(MODULE, "run_in_own_process_group", return_value=healthy_cp):
+                    self.assertEqual("保留内容 123", MODULE.visible_text(str(page)))
 
 
 if __name__ == "__main__":
