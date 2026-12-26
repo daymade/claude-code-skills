@@ -2988,6 +2988,7 @@ claude plugin install wps-doc-scraper@daymade-skills
 - 把编码任务委托给 Codex 做生成、重构或 review
 - 运行 `codex exec` 执行非交互式编码任务
 - 通过本地 CLI 使用 Codex 的 GPT-5.5 agent 能力
+- [核实现有 Codex 会话是否采用新账号并恢复工作](daymade-codex/local-codex/SKILL.md#authentication-chatgpt-oauth)
 
 **主要功能：**
 - ChatGPT Pro OAuth 固定费率计费，通过 `~/.codex/auth.json` 认证（不用 API key）

@@ -2969,6 +2969,7 @@ Delegate coding tasks to the local OpenAI Codex CLI agent using your ChatGPT Pro
 - Delegating coding tasks to Codex for generation, refactoring, or review
 - Running `codex exec` for non-interactive coding tasks
 - Using Codex's GPT-5.5 agent capabilities through local CLI
+- [Verifying account adoption and recovery in an existing Codex session](daymade-codex/local-codex/SKILL.md#authentication-chatgpt-oauth)
 
 **Key features:**
 - ChatGPT Pro OAuth flat-rate billing via `~/.codex/auth.json` (no API keys)
