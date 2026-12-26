@@ -254,7 +254,9 @@ class TestRenderQrCard(unittest.TestCase):
         self.assertFalse((self.out_dir / "trunc-out.html").exists())
 
         # P1.8 counterexample 2: HTML > 512 KB must leave ZERO orphan PNG!
-        huge_note = "A" * (520 * 1024)
+        # Keep each individual argv string <= 90 KB so Linux MAX_ARG_STRLEN (128 KiB) is respected
+        # while the combined rendered HTML exceeds 630 KB (> 512 KB Orca budget).
+        chunk_90k = "A" * 90000
         r_html_big = run_render(
             [
                 "--screenshot",
@@ -263,8 +265,12 @@ class TestRenderQrCard(unittest.TestCase):
                 str(self.out_dir),
                 "--name",
                 "no-orphan-html",
+                "--provider-name",
+                chunk_90k,
+                "--payment-method",
+                chunk_90k,
                 "--fee-note",
-                huge_note,
+                chunk_90k,
                 "--emit-orca-html",
             ]
         )
