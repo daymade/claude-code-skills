@@ -98,6 +98,7 @@ must judge protocol fit and user intent; no bundled checker establishes either.
 Determine which scenario applies:
 
 - **A task names a Tailscale Peer Relay, or a relay/throughput test is being used to claim WAN or LAN performance** → use [path-bound Peer Relay acceptance](references/tailscale_peer_relay_acceptance.md) before selecting a repair or interpreting the measurement.
+- **An active Tailscale app stalls as the peer path appears to change, or the app address and reported transport use different IP families** → [diagnose the live peer path](references/tailscale_peer_relay_acceptance.md#diagnose-the-live-peer-path) before probing.
 - **Public gateway returns 502 while its backend responds normally, or the dedicated SSH tunnel key is rejected as `correct key but not from a permitted host`** → read [SSH tunnel source restrictions](references/ssh_tunnel_source_restriction.md) before changing TUN/firewall rules or treating a running process as recovery.
 - **Browser returns HTTP 503, but `curl` and SSH both work** → System proxy bypass conflict (Step 2C)
 - **`local.<domain>` fails in browser/default `curl`, but direct/no-proxy request works** → Local vanity domain proxy interception (Step 2C-1)
@@ -175,6 +176,8 @@ before changing the guest, then retest the original failed step.
 ### Diagnosis Discipline (Read Before Committing to a Hypothesis)
 
 When symptoms point at a component (proxy, VPN, route table, DNS), **don't commit to a hypothesis from circumstantial evidence — verify with that component's own health endpoint first.** Each component has a one-line health check faster and more reliable than ruling out neighbors:
+
+For live Tailscale path attribution, use the [passive evidence order](references/tailscale_peer_relay_acceptance.md#diagnose-the-live-peer-path) before the daemon health probe below.
 
 | Suspected component | Authoritative health check (run this first) |
 |---------------------|---------------------------------------------|

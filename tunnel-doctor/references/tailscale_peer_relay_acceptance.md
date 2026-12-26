@@ -44,6 +44,38 @@ proposed relay. To exercise fallback, use only an explicitly authorized isolated
 client and its existing preparation workflow; do not disable the working
 production path or enroll another node merely to obtain a relay result.
 
+### Diagnose the live peer path
+
+1. **Observe before probing.** Match the exact application's socket and peer to
+   timestamped per-peer status and available transport evidence. Mark setup,
+   intervals with application data in flight, and samples after close. Treat an
+   initial relay-to-direct upgrade separately from reselection during ongoing
+   traffic. Report peer-level observations when the evidence cannot identify
+   the flow's path. A home DERP field, first packet or polling interval cannot
+   establish how long the flow used a path. Leave unsampled intervals unknown.
+   Default [`tailscale ping`](https://tailscale.com/docs/reference/ping-types)
+   sends DISCO path-discovery traffic and can change the path it reports. If
+   needed, use it after the passive baseline and label its result separately.
+2. **Read the address at each layer.** An app can use a tailnet IPv4 address while
+   its [outer transport](https://tailscale.com/compare/reviewer-guide#can-it-route-ipv4-traffic-over-ipv6)
+   is direct UDP over IPv6. Verify the outer endpoint for the active flow.
+   Leave public IPv4 direct reachability and remote fault attribution open.
+3. **Correlate repeated mid-flow changes.** If the primary egress stays the same,
+   check for short-lived local virtual interfaces, tunnel socket rebinds and
+   simultaneous changes on other peers. Use event order and ownership evidence
+   to separate the initiating component from the OS component that applies the
+   change. Interface names, PIDs and timing alone cannot identify the initiator.
+4. **Compare the same application action over comparable windows.** Match path
+   changes to stalls, progress and TCP retransmissions where applicable. Even a
+   direct path can carry retransmissions. Use the [performance comparison below](#keep-availability-and-performance-claims-separate)
+   before claiming a speedup.
+
+For example, relay at setup, direct during the transfer and a relay sample after
+close support an initial upgrade. A direct-to-relay-to-direct sequence with data
+in flight on the same connection supports mid-flow reselection. If other peers
+also change near a local rebind, investigate a shared cause and keep attribution
+open until the event source is tied to the rebind.
+
 ### Custom / private DERP rollout acceptance
 
 When activating a newly added custom DERP region (`derpMap`), do not stop at
