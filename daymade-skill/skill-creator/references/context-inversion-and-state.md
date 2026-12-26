@@ -2,7 +2,7 @@
 name: context-inversion-and-state
 description: >-
   Design self-contained reusable Skills that invert missing domain or project
-  context onto explicit user/workspace inputs and persist reusable profiles
+  context onto scoped task inputs, with optional user-authorized local profiles
   outside the Skill bundle. Read when authoring or refactoring a reusable
   methodology Skill that needs brand, project, compliance, or workspace facts
   without hardcoding private repos or repeating onboarding every session.
@@ -32,14 +32,18 @@ customer, product, or private repository**:
 | Layer | Where it lives | Examples | Rule |
 |---|---|---|---|
 | **Reusable methodology** | Inside the Skill bundle (`SKILL.md`, `references/`, `scripts/`, `assets/`) | Decision trees, domain frameworks, quality gates, scoring rubrics, mode switches, deterministic helpers | Must run out of the box once required context slots are supplied; never depend on an author's private repo path, client name, or hardcoded SKU |
-| **Injected domain context** | Supplied at runtime by the user, workspace, or a persisted local profile | Brand/product facts, target audience, offer boundaries, compliance red lines, local SSOT file pointers | Depend on an abstract **Context Contract** (named slots), not on concrete files or entities |
-| **Task-scoped firsthand input** | Supplied per run in the current conversation | Today's topic, specific incident log, firsthand customer quote, current batch files | Ask per task when blocking; do not silently overwrite durable profile slots with one-off task notes |
+| **Injected domain context** | Supplied by the current task from its authorized inputs, workspace, or saved profile | Brand/product facts, target audience, offer boundaries, compliance red lines, local SSOT file pointers | Declare the capability and its minimum facts, named slots, accepted sources, and freshness requirements |
+| **Task-scoped firsthand input** | Supplied for the task and available to its verified continuation | Today's topic, specific incident log, firsthand customer quote, current batch files | Ask when blocking and keep one-time answers in the task |
 
 When retiring or consolidating a narrow, customer-specific Skill into a unified
 reusable Skill, preserve reusable domain methodology inside the unified bundle,
-extract customer-specific facts into an injected context contract, and store
-recurring user/project facts in local profile state rather than branching the
-Skill by customer name.
+extract customer-specific facts into an injected context contract, and keep
+authorized recurring user/project settings in their existing local owner when
+persistence is useful. Support a complete run with supplied inputs alone.
+
+Keep task receipts with the task. Use them to locate completed work and resume at
+the first unfinished step. Check current capability, account, provider, effective
+authorization and availability through the operation's owner before acting.
 
 ## 2. Classify every context slot explicitly
 
@@ -57,21 +61,34 @@ blocking slots, emit a clearly labeled **structure-only skeleton** with explicit
 `[TBD: <missing-slot>]` markers and an unverified-gaps list, marked not
 publish-ready.
 
-## 3. Execute the Resolve → Diff → Ask Once → Persist loop
+## 3. Bind the task, resolve inputs, and continue
 
 Put this loop in the Skill's ordinary entry before any content generation or
 external action:
 
-1. **Resolve non-interactively first.** Gather context in precedence order:
-   (a) explicit values/paths supplied in the current turn, (b) matching saved
-   local profile (by explicit `--profile <slug>`, alias match, or current
-   workspace root `cwd`), and (c) declared workspace-local files when bound.
-   Handle multi-profile ties **fail-closed**: if two or more saved profiles match
-   an unqualified alias or workspace with equal rank, return `ambiguous` with
-   candidate slugs and ask the user to pick one rather than guessing.
-2. **Verify live local pointers and compute coverage.** If a saved profile
-   references local file or directory pointers (`source_paths`), check that each
-   pointer still exists and is readable right now. Compute `present`,
+1. **Bind the subject and permitted sources before opening any profile or
+   project body.** Derive the subject, allowed inputs and exclusions from the
+   current task. Distinguish the subject being served from a quoted example,
+   comparison, or excluded project. Treat same-name matches, a former `cwd`,
+   cached selections and stale `--profile` arguments as hints to verify against
+   current intent. Use only authorized selector metadata to disambiguate.
+   On a handoff, pass the bound subject and the minimum permitted slots or
+   source pointers. A request to use only current material limits the resolver
+   to that material even if it receives an old selector.
+2. **Resolve within that scope non-interactively first.** Prefer (a) explicit
+   task values/paths, then (b) an applicable saved local profile selected by
+   verified `--profile <slug>`, alias or bound workspace root, then (c) declared
+   workspace-local files when bound. For equal-ranked eligible profiles, return
+   `ambiguous` with authorized candidate slugs and ask the user to choose before
+   reading their bodies. A switch closes the earlier task's lookup scope. For
+   a clear same-task follow-up or return to a named earlier task, rebind that
+   task, apply the latest limits, and reuse its still-valid inputs and progress.
+   Ask only when the task identity or required source remains unresolved.
+3. **Verify live local pointers and compute coverage.** Apply the task's source
+   limits to a selected profile's file or directory pointers (`source_paths`)
+   before using them. Check that each permitted pointer still exists and is
+   readable. Treat a required slot available only from an excluded source as
+   missing. Compute `present`,
    `missing_blocking`, `missing_optional`, and `missing_local_sources` for the
    selected execution mode.
    - **Liveness invariant:** `ready` must be `false` whenever **either**
@@ -79,16 +96,20 @@ external action:
      across every read command (`resolve`, `show`, `list`). Never return
      `status=needs_context` alongside `ready=true`, and never treat a cached
      profile as live without re-checking local paths.
-3. **Ask Once when incomplete.** If `ready` is `false`, halt production and emit
+4. **Ask once when incomplete.** If `ready` is `false`, halt production and emit
    one consolidated **Missing-Context Card** containing:
    - which profile/workspace matched (or none),
    - which durable slots are already satisfied (reused, not re-asked),
    - only the remaining missing blocking slots or disappeared local paths, with
      one-line examples of acceptable answers (inline facts or local file paths),
    - the optional placeholder-skeleton opt-in if the user wants structure only.
-4. **Persist durable slots outside the Skill bundle.** Once the user provides
-   reusable profile-scoped context (or asks to save/update it), save it in a
-   stable user-machine location outside the update-owned Skill bundle:
+5. **Continue with the supplied slots.** Apply task answers and overrides to the
+   task, including its continuation. Persist a slot only when the user asks for
+   a standing default or explicitly delegates durable decisions for that class.
+   Bind the decision to its user or workspace, subject, applicable category and
+   validity period. Preserve the prior value or absence so the user can revoke
+   the change and restore a still-applicable baseline. Preserve later unrelated
+   edits. Where persistence is authorized, use stable user-local storage:
    - Default root: `${XDG_CONFIG_HOME:-~/.config}/<skill-name>/profiles/<slug>.json`
      (support an explicit env override such as `<SKILL_NAME>_CONTEXT_DIR` for
      isolated tests).
@@ -97,10 +118,11 @@ external action:
      user data.
    - Never persist passwords, API keys, OAuth tokens, or private credentials in
      context profiles; keep secrets with their dedicated auth owner.
-5. **Reuse automatically on later runs.** On subsequent invocations—including
-   from unrelated working directories—resolve the saved profile, re-check local
-   pointer liveness, inject all satisfied slots without re-asking, and prompt
-   only for task-scoped or newly missing blocking slots.
+6. **Reuse matching durable settings on later tasks.** After binding the new
+   task, resolve its permitted saved settings even from another `cwd`, recheck
+   pointer liveness and validity, and inject satisfied slots without re-asking.
+   Request only missing required inputs. Apply one-time overrides for the task
+   without replacing the saved settings.
 
 ## 4. Local profile-store engineering contract
 
@@ -135,6 +157,13 @@ invariants:
 - **Schema versioning:** Record `schema_version` in every saved profile; pair
   any format change with
   [persisted-format compatibility](stateful-script-verification.md#persisted-format-compatibility).
+  Preserve valid existing defaults and original records. For a legacy profile
+  without selector metadata, resolve a known authorized identity through the
+  existing reader and verify its applicability before using its slots. Limit
+  an authorized upgrade to the selected record, keep a recoverable prior copy,
+  and verify old and new supported entry points. Treat unverified provenance,
+  scope or expiry conservatively. Keep a required fact unresolved or apply the
+  existing strict fallback for an unknown grant.
 
 ## 4b. Lightweight single-skill user preferences and fail-closed thresholds
 
@@ -158,14 +187,17 @@ in global `CLAUDE.md` / `AGENTS.md`:
   the active host's Skill discovery or prompt-boundary routing reliably loads the
   Skill whenever the user invokes that service, and run `resolve` before any
   spend or external action.
-- **Judgment-table iteration (fallback → ask once → write back):** When a
+- **Judgment-table iteration:** When a
   preference store holds a decision table (recording-type archive choices,
   category defaults, routing precedents), an input that matches no stored type
-  falls back to the skill's built-in criteria, asks the user once, and writes the
-  resolved judgment back into the table. Later runs hit the table directly instead
-  of re-deriving decisions from prose rules inside the bundle that are expensive
-  to update; the built-in criteria remain the fail-closed fallback for a missing
-  or unmatched file.
+  falls back to the Skill's built-in criteria. Ask once if the task requires a
+  decision, then apply the answer to the current task. Write back only on an
+  explicit request to keep that judgment or under an existing delegation covering
+  its decision class, scope and period. Reuse applicable rows on later tasks.
+  Keep missing, unmatched, expired or revoked rows on their owning fallback.
+  Preserve the dedicated provider, account and spend checks for operational
+  actions, including an existing in-scope authorized route. Require the action
+  owner's current authorization check before any external action.
 
 ## 5. Verify the inversion and persistence contract
 
@@ -177,11 +209,33 @@ deterministic store tests with output-level behavior replays for agent routing:
 |---|---|
 | Empty store + bare request | Helper exits `3` (`needs_context`); agent stops before generation and emits one consolidated Ask-Once card with zero fabricated blocking facts |
 | Explicit skeleton opt-in | Agent emits `[TBD: <missing-slot>]` markers and an unverified-gaps list, explicitly labeled not publish-ready |
-| Save once + resolve from another `cwd` | Baseline mode exits `0` (`ready`) with zero re-prompting; conditional mode reuses saved durable slots and asks only for the newly blocking task-scoped slot |
+| Authorized save + resolve from another `cwd` | For a bound subject, baseline mode exits `0` (`ready`) with zero re-prompting. Conditional mode reuses saved slots and asks only for the newly blocking task-scoped slot |
 | Partial update, clear, and delete guards | Updating slot B preserves slot A after close/reopen; `--clear-slot` clears only the named slot; `delete` without `--confirm` refuses and leaves the file intact |
 | Stale local source path | Deleting or moving a saved `source_paths` entry sets `ready=false` consistently across `resolve`, `show`, and `list`, and names the missing path |
 | Malformed, non-UTF-8, or symlinked state | Corrupted JSON, invalid UTF-8 bytes, wrong field types (such as a scalar `aliases`), missing required keys, and symlinked profile files all exit `2` with structured JSON error and zero raw traceback |
 | Ambiguous multi-profile tie | Two profiles matching the same alias or workspace exit `3` (`ambiguous`) and list candidates without silently picking one |
+
+For a Skill that uses scoped inputs or saved settings, replay these two fictional
+sequences through the affected ordinary, explicit-selector and continuation
+entries. Observe actual file opens, store state before and after, and task output.
+
+- **Switch and return.** Start a maintenance checklist for a pump with a bound
+  profile. Switch to a different pump with the same display label. Mention the
+  first pump as a comparison, exclude its records, and give the second pump's
+  facts inline. Carry a stale working directory and selector into the call.
+  Verify zero first-pump body opens and a checklist grounded in the new facts.
+  Resume the original checklist and confirm it reuses its permitted inputs. If
+  the continuation now needs a current reading, verify a single request for
+  that reading followed by the resumed checklist.
+- **Set, override and revoke.** Start with a legacy checklist format. Answer a
+  missing field once and verify the store is unchanged. Explicitly save a
+  project-scoped format, reopen it from another directory, override it for a
+  single task, then revoke it. Verify restoration of the prior valid format and
+  retention of an intervening edit to an unrelated setting. Check an expressly
+  delegated classification against an unmatched or expired one. For Skills with
+  operating routes, exercise an existing authorized provider path and a missing
+  preference or changed capability with simulated owner outcomes. Confirm the
+  original authorization and spend gates and the strict fallback still decide.
 
 Reuse [stateful-script-verification.md](stateful-script-verification.md) for
 mixed-version compatibility roundtrips, partial-update evidence checks, and

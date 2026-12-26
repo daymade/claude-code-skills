@@ -130,12 +130,12 @@ Treat “unsupported” as a hypothesis and investigate alternative documented p
   reference-only work or self-sufficient transforms only when no execution
   prerequisite is affected.
 - When a reusable methodology Skill needs user, brand, compliance or workspace
-  context without hardcoding private repos or repeating onboarding every session,
-  follow [context inversion and persistent local state](references/context-inversion-and-state.md)
-  before drafting: keep methodology self-contained inside the bundle, declare
-  blocking vs. optional slots, run `Resolve → Diff → Ask Once → Persist` into
-  user-local storage outside the bundle, and verify live path liveness plus
-  malformed-state rejection.
+  context, follow [context inversion and persistent local state](references/context-inversion-and-state.md)
+  before drafting. Bundle the reusable method and declare blocking and optional
+  slots. Resolve the current task's subject and permitted sources before reading
+  their contents, then ask once for missing required inputs. Use those answers
+  for the task. Save reusable settings outside the bundle only with explicit
+  authority for the applicable scope, and verify both task-only and saved routes.
 - For persisted formats/partial updates, permission-sensitive checks or large
   command output, follow the affected [stateful verification recipe](references/stateful-script-verification.md).
   For resumable writes to human-edited state, include its
