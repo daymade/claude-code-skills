@@ -138,7 +138,7 @@ can verify exact credit arrival and resume hook verification without repeating
 mutations:
 
 ```bash
-# Save after generating QR (requires --order-id, --order-evidence, OR both --qr-path & --qr-pixel-sha256):
+# Save after generating QR (initial awaiting_payment only; requires --order-id, --order-evidence, OR both --qr-path & --qr-pixel-sha256):
 python3 <skill-dir>/scripts/provider_registry.py save-receipt \
   --slug example-provider --account "user@example.com" --currency USD \
   --opening-balance 4.00 --expected-credit 10.00 \
@@ -146,31 +146,41 @@ python3 <skill-dir>/scripts/provider_registry.py save-receipt \
   --order-evidence "Checkout order #ord_20261226_001 created for $10.00" \
   --qr-path "<qr-png-path>" --qr-pixel-sha256 "<64-hex>"
 
-# Verify identity + closing balance + paid-order status before calling run-hook:
+# Verify receipt/order binding + identity + currency + closing balance + paid-order status before calling run-hook:
 python3 <skill-dir>/scripts/provider_registry.py verify-settlement \
-  --slug example-provider --closing-balance 14.00 \
+  --slug example-provider --expected-order-id "ord_20261226_001" \
+  --currency USD --closing-balance 14.00 \
   --order-paid-confirmed --mark-confirmed
 ```
 
-- **Strict identity & order binding:** `save-receipt` defaults `--account` to
-  the registered profile's `account_identifier`, rejects account or currency
-  mismatches against the profile, and requires at least one order-binding proof
-  (`--order-id`, `--order-evidence`, or both `--qr-path` + `--qr-pixel-sha256`;
-  missing all fails closed with exit `2` `missing_order_evidence`).
-- **Settlement gate:** `verify-settlement` checks profile account + currency
-  identity (and optional `--currency`) before comparing
-  `closing_balance - opening_balance >= expected_credit` (within `1e-6` float
-  epsilon). Any identity mismatch or shortfall exits `3`
-  (`reconciliation_needed`) without mutating the receipt. Passing
-  `--mark-confirmed` also requires `--order-paid-confirmed` (exits `3`
-  `order_paid_unconfirmed` if omitted) and never downgrades a receipt already
-  in `hook_executed`, `hook_uncertain`, or `verified`.
+- **Strict revision, identity & order binding:** `save-receipt` generates a
+  unique `receipt_id` (`rcpt_<16-hex>`), creates ONLY initial
+  `awaiting_payment` receipts (non-initial `--phase` fails closed with exit `2`
+  `invalid_initial_phase`), defaults `--account` to the registered profile's
+  `account_identifier`, rejects account/currency mismatches against the profile,
+  requires explicit order-binding proof (`--order-id`, `--order-evidence`, or
+  both `--qr-path` + `--qr-pixel-sha256`; missing all fails closed with exit `2`
+  `missing_order_evidence`), and refuses to overwrite/reset an already-progressed
+  order (`order_already_progressed`, exit `2`).
+- **Settlement gate:** `verify-settlement` requires `--expected-receipt-id`
+  and/or `--expected-order-id` (exit `2` `missing_receipt_binding` if both
+  omitted; exit `3` `receipt_order_mismatch` if a replacement order overwrote
+  the receipt without mutating the replacement receipt), checks profile account
+  + currency identity and live `--currency` (requiring `--currency` whenever
+  the profile has no currency configured, exit `2` `missing_currency_observation`),
+  and verifies `closing_balance - opening_balance >= expected_credit` (within
+  `1e-6` epsilon). Any mismatch or shortfall exits `3` (`reconciliation_needed`)
+  without mutating the receipt. Passing `--mark-confirmed` also requires
+  `--order-paid-confirmed` (exits `3` `order_paid_unconfirmed` if omitted) and
+  never downgrades a receipt already in `hook_dispatching`, `hook_executed`,
+  `hook_uncertain`, or `verified`.
 - **Receipt phase state machine & `resolve` `next_action`:**
   1. `awaiting_payment` → `next_action: "verify_settlement"`
-  2. `balance_confirmed` (with `order_paid_confirmed: true`) → `next_action: "run_hook_execute"` (or `"complete"` if `post_topup_hook.kind == "none"`)
-  3. `hook_executed` (persisted immediately after POST 2xx, before GET verify) → `next_action: "verify_only"` (or `"complete"` if no `verify_url`)
-  4. `hook_uncertain` (persisted if POST fails with post-send timeout/disconnect/incomplete response) → `next_action: "verify_only"` (or `"manual_reconciliation"` with `ready: false` if no `verify_url`)
-  5. `verified` (persisted when GET verify passes on `--execute` or `--verify-only`) → `next_action: "complete"`
+  2. `balance_confirmed` (requires `order_paid_confirmed: true`) → `next_action: "run_hook_execute"` (or `"complete"` if `post_topup_hook.kind == "none"`)
+  3. `hook_dispatching` (persisted under exclusive `fcntl.flock` BEFORE sending POST) → `next_action: "verify_only"` (or `"manual_reconciliation"` with `ready: false` if no `verify_url`)
+  4. `hook_executed` (persisted immediately after POST 2xx, before GET verify) → `next_action: "verify_only"` (or `"complete"` if no `verify_url`)
+  5. `hook_uncertain` (persisted if POST returns HTTP 5xx, 4xx/redirect failure, or transport/timeout/incomplete error) → `next_action: "verify_only"` (or `"manual_reconciliation"` with `ready: false` if no `verify_url`)
+  6. `verified` (persisted when GET verify passes on `--execute` or `--verify-only` for a profile-matched receipt) → `next_action: "complete"`
 - Inspect with `show-receipt --slug <slug>`; delete after full recovery via
   `clear-receipt --slug <slug> --confirm`.
 
@@ -236,33 +246,45 @@ digits), and zero embedded URL userinfo (`user:pass@host`).
   **both dictionary keys and values** and cap serialized output to 2,048 bytes.
 - **`--dry-run` (default):** Validates configured auth resolution in memory and
   **exits `2`** if auth cannot be resolved; exits `0` with redacted plan when ready.
-- **`--execute` (idempotency-guarded by persisted receipt):**
-  - Requires a bound receipt matching the provider profile in phase
-    `balance_confirmed` with `order_paid_confirmed: true`. Missing/unconfirmed
-    receipts fail closed (`settlement_unconfirmed`, exit `2`); already-executed
-    orders fail closed (`hook_already_executed`, exit `2`); uncertain prior
-    writes fail closed (`hook_reconciliation_needed`, exit `3`) and direct
-    callers to `--verify-only`.
-  - Persists `phase = "hook_executed"` (`hook_executed_at`) **immediately after
-    POST 2xx and before calling `verify_url`**, or `phase = "hook_uncertain"`
-    (exit `3`, `write_uncertain: true`) if POST fails with an uncertain
-    post-send transport error.
+- **`--execute` (exclusive pre-send claim fence & idempotency guard):**
+  - Acquires an exclusive OS file lock (`receipts/.<slug>.lock`, `0o600`,
+    symlink-rejected), re-reads the receipt, and requires a profile-matched
+    receipt in phase `balance_confirmed` with `order_paid_confirmed: true`.
+    Missing/unconfirmed receipts fail closed (`settlement_unconfirmed`, exit
+    `2`); already-executed orders fail closed (`hook_already_executed`, exit
+    `2`); active/uncertain claims (`hook_dispatching` / `hook_uncertain`) fail
+    closed (`hook_reconciliation_needed`, exit `3`) with ZERO POST sent.
+  - **Durably persists `phase = "hook_dispatching"` (`hook_dispatched_at`)
+    BEFORE sending any HTTP POST bytes**, so concurrent runs or local
+    post-write `OSError` failures never repeat a POST.
+  - Transitions to `hook_executed` immediately after POST 2xx (before calling
+    `verify_url`), `hook_uncertain` (exit `3`, `write_uncertain: true`) on
+    HTTP 5xx or uncertain post-send transport/timeout/incomplete errors (and
+    fail-closed `hook_uncertain` on 4xx/redirect errors, never reverting to
+    `balance_confirmed`), and `verified` when readback passes (exit `0`).
   - Exit `0`: mutation succeeded and verification passed (receipt advances to
     `verified`, or stays `hook_executed` when no `verify_url`).
-  - Exit `2`: pre-flight / config / pre-send error (`write_succeeded: false`)
-    or duplicate/unconfirmed guard.
-  - Exit `3`: uncertain POST transport error (`write_uncertain: true`, receipt
-    marked `hook_uncertain`) — check live state with `--verify-only`.
-  - Exit `4`: mutation **already succeeded** (`write_succeeded: true`, receipt
-    persisted at `hook_executed`), but verification failed, timed out, returned
-    an incomplete response, or missed `verify_json_path`. Do **not** repeat
-    POST — retry readback safely with:
+  - Exit `2`: pre-flight / config / 4xx / redirect error or duplicate/unconfirmed guard.
+  - Exit `3`: active `hook_dispatching` claim, HTTP 5xx, or uncertain POST
+    transport error (`write_uncertain: true`) — check live state with `--verify-only`.
+  - Exit `4`: mutation **already succeeded** (`write_succeeded: true`), but
+    local post-write receipt update failed (`hook_persistence_failed`, leaving
+    `hook_dispatching` on disk) or verification failed, timed out, returned an
+    incomplete response, or missed `verify_json_path` (`hook_executed`). Do
+    **not** repeat POST — retry readback safely with:
     ```bash
     python3 <skill-dir>/scripts/provider_registry.py run-hook --slug example-provider --verify-only
     ```
-  - `--verify-only` runs only the `GET verify_url` readback and automatically
-    advances a matching `hook_executed` or `hook_uncertain` receipt to
-    `verified` upon passing (exit `0`).
+  - **`--verify-only` (explicit endpoint vs order-recovery distinction):**
+    Runs only the `GET verify_url` readback and emits distinct
+    `endpoint_verified`, `receipt_present`, `receipt_identity_matched`,
+    `receipt_updated`, and `order_recovery_confirmed` fields. It advances a
+    matching `hook_dispatching`, `hook_executed`, or `hook_uncertain` receipt
+    to `verified` (`status: "verified"`, `receipt_updated: true`,
+    `order_recovery_confirmed: true`). If no matching receipt exists or the
+    receipt identity mismatches the profile, it leaves the receipt untouched
+    and reports `status: "endpoint_verified_only"` (`order_recovery_confirmed:
+    false`) so an endpoint health check is never mistaken for order recovery.
 
 ---
 

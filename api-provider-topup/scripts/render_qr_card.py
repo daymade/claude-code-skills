@@ -716,7 +716,9 @@ def _stage_and_commit_files(output_dir: Path, items: List[Tuple[Path, bytes]]) -
         for target, _ in items:
             if target.exists() and target.is_file() and not target.is_symlink():
                 prior_bytes = target.read_bytes()
-                b_fd, b_name = tempfile.mkstemp(prefix=".bak-", suffix=target.suffix, dir=str(output_dir))
+                b_fd, b_name = tempfile.mkstemp(
+                    prefix=f".backup-{target.stem}-", suffix=target.suffix, dir=str(output_dir)
+                )
                 b_path = Path(b_name)
                 os.fchmod(b_fd, 0o600)
                 with os.fdopen(b_fd, "wb") as handle:
@@ -741,32 +743,74 @@ def _stage_and_commit_files(output_dir: Path, items: List[Tuple[Path, bytes]]) -
             except OSError:
                 pass
     except Exception as exc:
-        # Transactional rollback: restore prior files or delete newly published orphans
+        # Transactional rollback: restore prior files or delete newly published orphans.
+        # NEVER unlink a backup copy whose restore rename failed!
+        preserved_backups: List[str] = []
+        failed_restores: List[Dict[str, str]] = []
+        failed_cleanups: List[str] = []
+
         for target in reversed(committed):
-            try:
-                if target in backups and backups[target].exists():
-                    os.replace(str(backups[target]), str(target))
-                elif target.exists() and not target.is_dir():
-                    target.unlink()
-            except OSError:
-                pass
+            if target in backups and backups[target].exists():
+                b_path = backups[target]
+                try:
+                    os.replace(str(b_path), str(target))
+                except OSError as restore_exc:
+                    preserved_backups.append(str(b_path))
+                    failed_restores.append(
+                        {
+                            "target": str(target),
+                            "backup_path": str(b_path),
+                            "error": type(restore_exc).__name__,
+                        }
+                    )
+            else:
+                try:
+                    if target.exists() and not target.is_dir():
+                        target.unlink()
+                except OSError:
+                    failed_cleanups.append(str(target))
+
         for tmp_path, _ in staged:
             try:
                 if tmp_path.exists():
                     tmp_path.unlink()
             except OSError:
                 pass
+
+        preserved_set = set(preserved_backups)
         for b_path in backups.values():
+            if str(b_path) in preserved_set:
+                continue
             try:
                 if b_path.exists():
                     b_path.unlink()
             except OSError:
                 pass
+
         if isinstance(exc, RenderError):
             raise
+        if failed_restores or failed_cleanups:
+            details: Dict[str, Any] = {
+                "rollback_succeeded": False,
+                "preserved_backups": preserved_backups,
+                "failed_restores": failed_restores,
+            }
+            if preserved_backups:
+                details["preserved_backup_path"] = preserved_backups[0]
+            if failed_cleanups:
+                details["failed_cleanups"] = failed_cleanups
+            raise RenderError(
+                "publish_rollback_incomplete",
+                (
+                    f"Failed to publish QR card ({type(exc).__name__}) AND rollback restore failed; "
+                    f"preserved prior backup(s) at {', '.join(preserved_backups) or 'none'} for manual recovery."
+                ),
+                details,
+            ) from exc
         raise RenderError(
             "publish_failed",
-            f"Failed to atomically publish QR card ({type(exc).__name__}); rolled back all targets.",
+            f"Failed to atomically publish QR card ({type(exc).__name__}); restored all prior targets cleanly.",
+            {"rollback_succeeded": True},
         ) from exc
 
 
@@ -1135,6 +1179,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             "error": exc.code,
             "message": exc.message,
         }
+        if "rollback_succeeded" in exc.details:
+            err["rollback_succeeded"] = exc.details["rollback_succeeded"]
+        if "preserved_backup_path" in exc.details:
+            err["preserved_backup_path"] = exc.details["preserved_backup_path"]
         if exc.details:
             err["details"] = exc.details
         print(json.dumps(err, indent=2, ensure_ascii=False), file=sys.stderr)

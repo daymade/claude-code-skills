@@ -74,8 +74,8 @@ Handle exit codes deterministically:
 |---|---|---|
 | `resolve --mode check-balance` | `console_url`, `account_identifier`, `credential_ref` | Verify browser profile, log in, read live balance, close temporary TaskSpace. |
 | `resolve --mode topup-qr` *(default)* | `console_url`, `topup_url`, `account_identifier`, `credential_ref` | Read `opening_balance`, compare fees, verify button only generates a QR order, render card via `scripts/render_qr_card.py`, persist receipt via `save-receipt`, keep TaskSpace open, **STOP for human scan**. |
-| `resolve --mode reissue-qr` | `console_url`, `topup_url`, `account_identifier`, `credential_ref`, `prior_receipt` | Require a matching prior receipt (if `missing_prior_receipt`, save prior order evidence or switch to `topup-qr` for a fresh standalone order). Create a **new provider order** at `topup_url` (order ID is primary freshness proof), guard via `scripts/render_qr_card.py --previous-qr <old.png>` (single-pipeline `pixel_sha256`), update `save-receipt`, **STOP for human scan**. |
-| `resolve --mode confirm-and-recover` | `console_url`, `account_identifier`, `credential_ref`, `active_receipt` *(account & currency matched)* | Follow `resolve`'s `receipt_phase` & `next_action`: `awaiting_payment` → read live `closing_balance` & run `verify-settlement --order-paid-confirmed --mark-confirmed` (stop on exit `3`), close TaskSpace (`finish({ keep: [] })` + `listTaskSpaces()` readback); `balance_confirmed` → `run-hook --execute` (persists `hook_executed`/`hook_uncertain` before verify, blocks duplicate POST); `hook_executed`/`hook_uncertain` → `run-hook --verify-only` (advances to `verified`); optional bounded smoke probe within `max_autonomous_verification_probe_usd`. |
+| `resolve --mode reissue-qr` | `console_url`, `topup_url`, `account_identifier`, `credential_ref`, `prior_receipt` | Require a matching prior receipt (if `missing_prior_receipt`, save prior order evidence or switch to `topup-qr`). Create a **new provider order** at `topup_url` (new order ID != prior order ID is primary freshness proof); pass `--previous-qr <old.png>` to `scripts/render_qr_card.py` when `prior_qr_available` is true (omit with note if prior PNG is absent), update `save-receipt`, **STOP for human scan**. |
+| `resolve --mode confirm-and-recover` | `console_url`, `account_identifier`, `credential_ref`, `active_receipt` *(account & currency matched)* | Follow `resolve`'s `receipt_phase` & `next_action`: `awaiting_payment` → read live `closing_balance` & currency, run `verify-settlement --expected-order-id <id> --currency <cur> --order-paid-confirmed --mark-confirmed` (stop on exit `3`), close TaskSpace (`finish({ keep: [] })` + `listTaskSpaces()` readback); `balance_confirmed` → `run-hook --execute` (exclusively claims `hook_dispatching` before POST, then `hook_executed`/`hook_uncertain`, blocking duplicate POST); `hook_dispatching`/`hook_executed`/`hook_uncertain` → `run-hook --verify-only` (check `order_recovery_confirmed`, advances to `verified`); optional bounded smoke probe within `max_autonomous_verification_probe_usd`. |
 | `resolve --mode register` / `save-provider` | None | Persist or update provider profiles (`save-provider`, `delete-provider --confirm`). |
 | `show-preferences` / `save-preferences` | *(Separate CLI — not a `resolve --mode`)* | Inspect or update non-payment preferences (`max_autonomous_verification_probe_usd`, `default_browser_profile`, `preferred_payment_channels`, `qr_output_mode`). |
 
@@ -106,8 +106,8 @@ Handle exit codes deterministically:
    values, scopes auth strictly to `post_topup_hook.url`'s exact
    `(scheme, host, port)` origin, restricts hosts to explicit
    private/loopback/CGNAT/ULA CIDRs unless `allow_non_private_host: true`, and
-   persists `hook_executed`/`hook_uncertain`/`verified` so resume never repeats
-   an accepted POST.
+   uses an exclusive file lock + pre-send `hook_dispatching` claim fence so
+   concurrent, failed, or resumed runs never repeat an accepted POST.
 
 ## Action-Time Pointers
 

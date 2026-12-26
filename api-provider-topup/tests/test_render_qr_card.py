@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import importlib.util
+import io
 import json
 import os
 import struct
@@ -660,9 +661,52 @@ class TestRenderQrCard(unittest.TestCase):
                     [(prior_dir / "card.png", b"NEW_PNG"), (prior_dir / "card.html", b"NEW_HTML")],
                 )
         self.assertEqual(ctx2.exception.code, "publish_failed")
+        self.assertTrue(ctx2.exception.details.get("rollback_succeeded"))
         self.assertEqual((prior_dir / "card.png").read_bytes(), b"OLD_PNG_BYTES")
         self.assertEqual((prior_dir / "card.html").read_bytes(), b"OLD_HTML_BYTES")
         self.assertEqual(sorted(p.name for p in prior_dir.iterdir()), ["card.html", "card.png"])
+
+        # Case C (R3 P1.3): HTML replace fails AND subsequent PNG restore rename ALSO fails ->
+        # MUST exit 2 publish_rollback_incomplete, rollback_succeeded=False, preserve backup on disk
+        # with exact prior PNG bytes, and NEVER claim "rolled back all targets"!
+        fail_restore_dir = self.root / "rollback_restore_fails"
+        fail_restore_dir.mkdir()
+        (fail_restore_dir / "card.png").write_bytes(b"PRIOR_QR_BYTES_KEEP")
+        (fail_restore_dir / "card.html").write_bytes(b"PRIOR_HTML_BYTES")
+        replace_seq = [0]
+
+        def fail_html_and_restore(src: str, dst: str) -> None:
+            replace_seq[0] += 1
+            if replace_seq[0] == 2:
+                raise OSError("simulated HTML commit failure")
+            if replace_seq[0] == 3:
+                raise OSError("simulated PNG restore rename failure")
+            real_replace(src, dst)
+
+        buf_err = io.StringIO()
+        with mock.patch.object(os, "replace", side_effect=fail_html_and_restore):
+            with mock.patch.object(sys, "stderr", buf_err):
+                rc = mod.main(
+                    [
+                        "--screenshot",
+                        str(self.shot_a),
+                        "--output-dir",
+                        str(fail_restore_dir),
+                        "--name",
+                        "card",
+                        "--emit-orca-html",
+                    ]
+                )
+        self.assertEqual(rc, 2)
+        err_json = json.loads(buf_err.getvalue())
+        self.assertEqual(err_json["error"], "publish_rollback_incomplete")
+        self.assertFalse(err_json["rollback_succeeded"])
+        self.assertNotIn("rolled back all targets", err_json["message"].lower())
+        backup_path = Path(err_json["preserved_backup_path"])
+        self.assertTrue(backup_path.is_file(), "prior PNG backup MUST be preserved on disk!")
+        self.assertEqual(backup_path.read_bytes(), b"PRIOR_QR_BYTES_KEEP")
+        # Staged temp files must still be cleaned up
+        self.assertEqual([p.name for p in fail_restore_dir.glob(".tmp-*")], [])
 
     # ── R2 P2.3: Pre-Decode IHDR Pixel Cap & Bounded Zlib Bomb Guard ─────────
 
