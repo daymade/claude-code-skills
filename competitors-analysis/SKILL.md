@@ -217,6 +217,18 @@ Read files in this order and capture exact sources:
 Use `nl -ba <file>` or an editor with line numbers before citing. Every technical
 claim about implementation needs `file:line` evidence.
 
+### Exercise decision-changing runtime claims before finalizing conclusions
+
+`file:line` proves what the code says; it does not prove what the compiled binary, TLS/OS stack, or running service does. Keep the four observation depths from [mechanism_evidence](references/mechanism_evidence.md) separate in `Analysis Boundary` and `Core Implementation Findings`, and apply these rules:
+
+- **Exercise testable, decision-changing runtime claims.** When a claim central to the product's promise or to the user's decision ("bypasses certificate validation on client X", "rejects unauthenticated requests by default", "never overwrites existing files") is both decision-changing and cheaply testable in an authorized isolated environment today, run the original code (bound to the exact commit) or a minimal isolated probe before delivering conclusions. Record exact commands, OS/runtime/architecture and commit, expected vs observed output, a **positive control** (known-good input succeeds) and a **negative control** (forbidden or untrusted input is rejected). Apply [original-app-demo](references/original-app-demo.md) for full application journeys and `daymade-evidence-discipline` for instrument calibration.
+- **Ship a rerunnable proof, not just a narrative of having tested.** Bundle executed commands and probe/fixture code into a self-contained `verify/` script or exact reproducible steps that use fresh temp directories, clean up only self-started PIDs, and exit nonzero on unexpected results. Run it yourself from a clean directory at least once, and run a negative calibration (e.g., an intentionally wrong `--expect-*` flag) once to prove the verifier turns red. Do not add this overhead when no runtime claim was load-bearing.
+- **Keep test volume proportional; never confuse `待验证` with unattempted.** Do not run tests to inflate a count: if cited source facts already decide a defer/reject judgment (such as a missing license), stop per [mechanism_evidence](references/mechanism_evidence.md). Reserve `待验证` for claims blocked by physical hardware, missing credentials, or explicit authorization/safety boundaries, name that specific blocker and the exact condition needed to test, and never park a locally runnable claim under `待验证` just because running it was inconvenient.
+- **Name the client TLS/runtime stack.** A negative result from one client (`curl`, Go `crypto/tls`) can come from that client's parser rather than the target mechanism. Bind each runtime verdict to the tested stack and environment; never generalize `curl -k` behavior to Apple `URLSession` or vice versa, and never pass `curl -k` off as proof of a client bypass (label `-k` explicitly when used to isolate proxy forwarding).
+- **Enforce sandbox hygiene.** Audit source before executing. Never run untrusted prebuilt binaries or install scripts on a primary workstation, never touch real credentials (including credentials visible in screenshots or posts) or third-party production targets, and never write test CAs into system keychains (use per-process `--cacert` or in-memory trust anchors). Prefer sandboxes/containers with no network or loopback-only egress, bind listeners to loopback and verify the bind address behaviorally (timeout is not proof of refusal — distinguish `ECONNREFUSED` from timeout under load), and check after cleanup that no self-started process or temp directory remains.
+
+- **Minimal decisive probe budget (stop rule).** Run the smallest probe set that answers the user's decision first — typically 3–8 inputs covering positive control, negative controls, and boundary values of each explicit README/contract promise. Once those probes settle the decision with passing controls, stop expanding stress, fuzzing, or edge-case matrices and list remaining probes as optional next checks with estimated cost; widen only when the user explicitly asked for a full security/stress audit or an observed failure needs root-cause isolation. Keep the `verify/` script focused on that decisive matrix so rerunning it stays fast.
+
 ## Landscape Workflow
 
 Before synthesizing existing profiles, read
@@ -294,6 +306,7 @@ their evidence versions and failure conditions, and the next decision-bearing ch
 |---|---|
 | Dependency/framework/version | Config file line citation |
 | Feature support | README/docs line citation plus code citation when technical |
+| Exercised runtime behavior ("works", "bypasses", "rejects", "never overwrites") | `file:line` citation plus, whenever decision-changing and testable today in an authorized isolated environment, tested command(s) + OS/runtime/commit + observed output + positive and negative control results linked to a run log or self-contained `verify/` script |
 | Parser/export/storage behavior | Code line citation |
 | Pricing/cloud-hosted claim | Official page citation with retrieval date |
 | Popularity/activity | GitHub API/page citation with retrieval date |
@@ -320,6 +333,9 @@ into a requirement, claimed competitive advantage, or implementation authorizati
 ## Output Quality Bar
 
 Before finishing, run the checks in `references/analysis_checklist.md`:
+- The user-facing reply opens with a **60-second decision summary**: verdict (adopt / do not deploy as-is / use for defense only / patch-and-retest), what is runtime-verified versus source-only, top risks (license, supply-chain, scope), and exact reproduction commands for any executed checks. Save the full profile using `profile_template.md` in the durable project research entry; do not make the reader cross the full template to find the verdict.
+- Every `待验证` item names a concrete physical, credential, or authorization/safety blocker and the exact next check; none are claims that were runnable locally today.
+- Do not escalate a repository Profile into a `report-with-html` dossier or multi-round blind-review loop unless the user explicitly asks for a visual HTML report. `report-with-html` excludes plain Markdown/research reports by its own trigger boundary. Read "end-to-end deliverable" and "don't make me do manual work" as: download, bind exact source, patch/test in isolation, ship working binaries or scripts plus a one-command verification bundle and a concise decision brief — not as an automatic trigger for heavy HTML gates.
 
 - Git clones exist under `$COMPETITORS_BASE/{product-slug}/`; supplied packages retain their bound location.
 - Source register identifies the carrier and requested edition; Git remote/commit or package/member/digest is recorded, with freshness and unresolved editions explicit.
