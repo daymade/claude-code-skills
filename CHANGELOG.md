@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **macos-load-doctor** and **macos-cleaner** (`daymade-macos` v1.36.23 → v1.36.24). Compare changes against the affected desktop workload and explain how to read protected MobileAsset scan and reclaim evidence.
+
+- **local-codex** (`daymade-codex` v2.4.37 → v2.4.38). Compare targeted and full MCP discovery in a disposable App Server with a launch-only override and a known working tool as the control.
+
 - **github-ops** (`github-ops` v1.20.43 → v1.20.44). Verify post-merge validation by shard and retain unresolved performance failures against the original timing threshold.
 - **github-review-pr** (`github-review-pr` v1.4.15 → v1.4.16). Add a behavioral review example for optional query scopes that catches unexpectedly broad results in documented shell invocations.
 

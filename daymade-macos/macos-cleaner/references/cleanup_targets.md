@@ -2,6 +2,44 @@
 
 Detailed explanations of cleanup targets, their safety levels, and impact.
 
+## System Data and managed assets
+
+On macOS 27, read General → Storage in System Settings first. Apple describes
+[System Data](https://support.apple.com/en-mt/guide/mac-help/syspf5a64aa6/27/mac/27)
+as a variable, system-managed category that also includes data outside the named
+categories. Record the category and startup-volume baseline before attributing
+any of it to MobileAsset. If the asset directory is protected, use the category
+and existing `mobileassetd` reclaim logs before attempting filesystem traversal.
+Keep the directory protections in place.
+
+Read a short window around an existing scan or reclaim event. For example:
+
+```bash
+/usr/bin/log show --last 15m --style compact --info \
+  --predicate 'process == "mobileassetd" AND (eventMessage CONTAINS[c] "dirSize" OR eventMessage CONTAINS[c] "RECLAIMED" OR eventMessage CONTAINS[c] "never remove")'
+```
+
+Identify one scan from its event boundaries. Sum `dirSize` once per distinct
+asset path within that scan. Count a repeated path with the same size once. Keep
+redacted paths, conflicting sizes and incomplete scan coverage explicit. Label
+the subtotal as bytes for the assets visible in that scan. Keep three observations
+separate in the report:
+
+- **Occupied** — the System Data category for the volume and, where available,
+  the scan-visible `dirSize` subtotal for the named assets. The two measurements
+  have different scopes.
+- **Reclaimable** — bytes the system identifies as eligible, or unknown if the
+  scan does not establish eligibility or size. Treat `never remove` as the
+  recorded policy for that asset.
+- **Reclaimed** — the bytes the daemon reports for a completed event, including
+  a recorded zero such as `RECLAIMED:0`. Check the volume's free space before and
+  after when both readings are available. An empty or truncated log window
+  leaves the event result unknown.
+
+Treat retention policy and zero-byte reclaim as diagnostic results. Leave
+protected assets to the system and continue with the other storage categories if
+more explanation of the volume's occupancy is needed.
+
 ## System Caches
 
 ### ~/Library/Caches
