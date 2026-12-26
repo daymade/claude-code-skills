@@ -266,6 +266,25 @@ decided; these controls do not require a new monitor or a fleet-wide replay.
   event trace can support a complete event count. Do not dump argv or environment
   contents to attribute a process.
 
+### Compare the affected desktop workload
+
+Before proposing a change, identify the visible hitch or sustained hot workload
+and the experience the user wants to keep. For example, reproduce a hitch by
+switching between the same two Spaces with the same windows and displays, and
+record when each switch is triggered and when the destination accepts input.
+For sustained heat, replay the task that keeps the Mac warm and sample load or
+thermal observations over comparable windows under the same power conditions.
+Keep the user's current settings as the baseline.
+
+With authorization to test, record the original setting, change only one
+setting, and repeat the same workload. Compare repeated observations of that
+specific symptom. A consistent improvement in the Space switch can support
+keeping a motion change if the user accepts its effect. A lower idle CPU reading
+or a quicker backend request leaves the Space-switch benefit unknown. Restore
+the original appearance after a trial that sacrifices motion or transparency
+without demonstrated benefit, then check the setting and repeat the original
+interaction to verify the experience returned.
+
 ### Bounded targeted lookup after full enumeration times out
 
 Use this when a full `ps`/`top` command exceeds its deadline. Preserve the

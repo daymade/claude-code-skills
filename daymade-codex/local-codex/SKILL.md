@@ -136,6 +136,10 @@ Keep the key path unquoted, as in `-c mcp_servers.my-server.enabled=false`.
 `-c 'mcp_servers={}'` leaves individually declared `[mcp_servers.<name>]` tables
 from `~/.codex/config.toml` in effect.
 
+For an enabled/disabled comparison of one server's tool discovery, use the
+[isolated App Server probe](references/mcp-discovery-probe.md) with a fresh
+stdio process for each sample.
+
 #### Headless read-only reviews and stateful Stop hooks
 
 When delegating an automated read-only review (`codex exec --ephemeral -s read-only`),
