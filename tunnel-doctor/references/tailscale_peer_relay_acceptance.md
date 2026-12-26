@@ -3,7 +3,8 @@
 Use when testing a named Tailscale Peer Relay or interpreting a network speed
 claim. Keep the user's selected candidates and protocol requirements. This
 recipe grants no authority to change ACLs, credentials, relay settings, routing,
-or an active daemon. Keep machine addresses in the owning deployment inventory.
+or an active daemon. Keep machine addresses and raw status or capture evidence
+in the owning private inventory. Use synthetic peer identifiers in public examples.
 
 ## Bind the test before sending traffic
 
@@ -20,76 +21,81 @@ acceptance when the task requires those protocols.
 
 ## Observe the business flow and its transport together
 
-1. Capture the installed Tailscale version and exact peer identity. Inspect
-   `tailscale status` for that peer and, when authorized, `tailscale ping <peer>`.
-   Bind the output to the test's time window; an initial probe can use a different
-   path from a later transfer.
-2. Run the approved representative operation through its normal entry. For a
+1. Follow [the live peer path procedure](#diagnose-the-live-peer-path) when
+   collecting the baseline and observing the approved operation. For a
    read-only SSH transfer, retain authentication/host-key success, the selected
-   content hash, verified bytes and monotonic start/end times. Ping alone is not
-   application acceptance.
-3. Observe transport during that operation and correlate both endpoints with
+   content hash and verified bytes.
+2. Correlate transport at both endpoints during the operation with
    the selected relay's available logs, counters or bounded packet evidence.
    Match endpoint, direction and window; unrelated relay traffic is not proof.
    Do not invent an unavailable counter or diagnostic flag. Report the narrower
    observed scope when the relay-side evidence is unavailable.
-4. Preserve the complete per-peer path labels. `direct`, DERP `relay` and
-   `peer-relay` are distinct; a substring match for `relay`, a tailnet address or
-   relay configuration alone cannot classify the path. A path transition must
-   remain visible in the result.
 
-Tailscale prefers direct communication and can fall back through a peer relay
-or DERP. An already direct business flow verifies that direct path, not the
-proposed relay. To exercise fallback, use only an explicitly authorized isolated
-client and its existing preparation workflow; do not disable the working
-production path or enroll another node merely to obtain a relay result.
+Use the [acceptance table below](#keep-availability-and-performance-claims-separate)
+to decide what the operation establishes. To exercise fallback, use only an
+explicitly authorized isolated client and its existing preparation workflow;
+do not disable a working production path or enroll another node for the trial.
 
 ### Diagnose the live peer path
 
-1. **Observe before probing.** Match the exact application's socket and peer to
-   timestamped per-peer status and available transport evidence. Mark setup,
-   intervals with application data in flight, and samples after close. Treat an
-   initial relay-to-direct upgrade separately from reselection during ongoing
-   traffic. Report peer-level observations when the evidence cannot identify
-   the flow's path. A home DERP field, first packet or polling interval cannot
-   establish how long the flow used a path. Leave unsampled intervals unknown.
-   Default [`tailscale ping`](https://tailscale.com/docs/reference/ping-types)
-   sends DISCO path-discovery traffic and can change the path it reports. If
-   needed, use it after the passive baseline and label its result separately.
-2. **Read the address at each layer.** An app can use a tailnet IPv4 address while
-   its [outer transport](https://tailscale.com/compare/reviewer-guide#can-it-route-ipv4-traffic-over-ipv6)
-   is direct UDP over IPv6. Verify the outer endpoint for the active flow.
-   Leave public IPv4 direct reachability and remote fault attribution open.
-3. **Correlate repeated mid-flow changes.** If the primary egress stays the same,
-   check for short-lived local virtual interfaces, tunnel socket rebinds and
-   simultaneous changes on other peers. Use event order and ownership evidence
-   to separate the initiating component from the OS component that applies the
-   change. Interface names, PIDs and timing alone cannot identify the initiator.
-4. **Compare the same application action over comparable windows.** Match path
-   changes to stalls, progress and TCP retransmissions where applicable. Even a
-   direct path can carry retransmissions. Use the [performance comparison below](#keep-availability-and-performance-claims-separate)
-   before claiming a speedup.
+1. **Observe before probing.** Record the installed Tailscale version and the
+   selected peer. Start timestamped [`tailscale status`](https://tailscale.com/docs/reference/tailscale-cli#status)
+   samples and available socket, transport and application observations before
+   an authorized replay through the normal entry. Set the [timing boundaries](#keep-availability-and-performance-claims-separate)
+   before measuring a replay. If the flow is already live, begin with its
+   available evidence. Use the app's local and remote socket endpoints and its
+   session or request identity to bind the peer and mark setup, application
+   data in flight and after close. Keep the full labels `direct`, DERP `relay`
+   and `peer-relay`. Use the peer row as
+   peer-level evidence until you can join it to the flow. A peer's `active`
+   status, byte counters and home DERP field do not identify an application
+   socket. Leave unsampled intervals unknown and record any probe that already
+   ran before the baseline. Align timestamps across hosts before correlating events.
+2. **Read the address at each layer.** Record the app socket's tailnet address
+   and family separately from the observed outer endpoint and transport. A
+   tailnet IPv4 socket can run over [direct UDP over IPv6](https://tailscale.com/compare/reviewer-guide#can-it-route-ipv4-traffic-over-ipv6).
+   A direct IPv6 sample leaves direct public IPv4 reachability open. If the
+   outer evidence covers a relay leg, identify the leg and its family.
+3. **Distinguish formation from reselection.** Use flow start, progress and
+   close evidence to distinguish the initial upgrade to direct from a path
+   change while data is in flight on an established connection. A sample after
+   close describes its own instant. It cannot retroactively classify the flow,
+   establish a mid-flow fallback or fill a gap between samples.
+4. **Correlate repeated mid-flow changes.** Even on unchanged primary egress,
+   compare short-lived local virtual-interface events, tunnel socket rebinds
+   and peer path changes in timestamp order. Check whether other peers changed
+   in the same window. Treat correlated changes as a shared-path lead and
+   require ownership evidence tying the initiating component to the rebind.
+   An OS process that applies the change, an interface name or a PID alone
+   leaves the initiator and remote fault attribution open.
+5. **Use active diagnostics only in a separate window.** If more reachability
+   evidence is needed and the target and probe are authorized, run it after the
+   passive observation window. Default [`tailscale ping <peer>`](https://tailscale.com/docs/reference/ping-types)
+   sends DISCO path-discovery traffic and can change the path it reports. Label
+   probe-induced observations separately from the business flow.
 
-For example, relay at setup, direct during the transfer and a relay sample after
-close support an initial upgrade. A direct-to-relay-to-direct sequence with data
-in flight on the same connection supports mid-flow reselection. If other peers
-also change near a local rebind, investigate a shared cause and keep attribution
-open until the event source is tied to the rebind.
+| Synthetic observations | Supported reading |
+|---|---|
+| DERP in setup, direct once bytes move, DERP in a sample after close | Initial upgrade. The final sample cannot establish a fallback during the transfer. |
+| Direct, DERP, then direct, each joined to the same established socket while data is in flight | Mid-flow reselection in the observed windows. Correlate any concurrent local rebind across peers before assigning a cause. |
+| Only a direct DISCO pong after close, or an `active` peer row without socket evidence | Probe or peer evidence only. The application's path is unknown. |
+
+Use the [bulk-copy preflight](transfer-path-preflight.md#read-only-executable-preflight)
+for its own transfer admission job. Its active convergence probes and bounded
+SSH sample cannot answer what path an existing application used.
 
 ### Custom / private DERP rollout acceptance
 
-When activating a newly added custom DERP region (`derpMap`), do not stop at
-`tailscale netcheck` reporting the new region as `Nearest DERP`:
-
-- **Already-connected peers can stay pinned to their previous Home DERP** until
-  periodic re-election or a `tailscaled` restart, causing `tailscale ping` to
-  keep traversing the old high-latency DERP even while `netcheck` reports single-digit
-  latency to the new region.
-- Verify the active home relay on the target node (`tailscale status --json`
-  `.Self.Relay`) and run `tailscale ping <peer>` from an authorized client to
-  confirm the observed relay label (`via DERP(<code>)`) and latency before
-  declaring the rollout active. Restarting `tailscaled` on a node that joined
-  before the `derpMap` save forces immediate home-DERP re-election.
+When accepting a newly added custom DERP region (`derpMap`), read the target's
+reported home region first (`tailscale status --json`, `.Self.Relay` where
+exposed by that version). An existing node may still show an older region even
+when [`tailscale netcheck`](https://tailscale.com/docs/reference/tailscale-cli#netcheck)
+reports the new region as `Nearest DERP`. For an authorized peer probe, follow
+the [live peer path procedure above](#diagnose-the-live-peer-path) and record
+the observed `via DERP(<code>)` and latency separately. Use the actual path
+evidence when accepting a business flow. If a separate maintenance task calls
+for restarting `tailscaled` to refresh selection, follow [network change
+recovery](network_change_recovery.md) and read back the selected region and path.
 
 The official [connection types](https://tailscale.com/docs/reference/connection-types)
 and [Peer Relay observation](https://tailscale.com/docs/features/peer-relay#step-3-observe-peer-relay-traffic)
@@ -100,17 +106,22 @@ and those docs before proposing configuration changes.
 
 | Evidence | Supported conclusion |
 |---|---|
-| Named peer-relay path plus the bound business result and relay-side correlation | That relay carried the tested operation in this window; retain byte count and duration. |
+| Named peer-relay path plus the bound business result and relay-side correlation | That relay carried the operation in the correlated window. |
 | Successful direct flow, or only a same-LAN relay test | The observed direct or LAN path worked; WAN relay availability remains untested. |
 | Relay trial did not establish; only a filtered packet window is available | That trial did not establish under the observed conditions; the specific NAT/firewall cause remains unknown. |
 | One SSH stream has low throughput | That workload/path was slow; it does not establish LAN or NIC capacity, nor a performance improvement. |
 
-For a speed comparison, keep source/destination, payload, direction, concurrency,
-encryption, tool and observation window comparable, and prove which path each
-sample actually used. Record units and verified bytes; CPU, disk and SSH setup
-can contribute to elapsed time. Without a comparable baseline, report throughput
-as a sample, not an optimization. Stop once the evidence decides the next
-business action; do not cycle unrelated network settings to improve a metric.
+Time the same user-visible operation from the same start event to the same
+completion event using a monotonic clock. Record failures or timeouts as their
+own outcomes. For a transfer, record verified bytes and units. Keep
+source/destination, payload, direction, concurrency, encryption, tool and
+observation window comparable. Record setup and retries where present.
+CPU, disk and SSH setup can contribute to elapsed time. Join progress, stalls and
+TCP retransmissions where applicable to the same socket, direction and window.
+Direct traffic can retransmit. Retransmissions can corroborate an impact in that
+window while leaving path identity and cause open. Without comparable operations
+and evidence of each path, report the measured duration or throughput as a
+sample. Stop once the evidence decides the next business action.
 
 Return the bound identities, topology, observed path/transitions, business result,
 timing, evidence locations and remaining gaps. Clean up only task-owned temporary
