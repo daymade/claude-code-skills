@@ -33,6 +33,21 @@ Multi-path parallel product analysis that combines **Claude Code agent teams** a
       Structured Report
 ```
 
+## Outcome and Runtime Verification Gate (runs before Step 0 and Phase 1)
+
+Complete this gate before tool auto-detection for fan-out or spawning parallel agents.
+
+1. **Write a three-line outcome contract** in the existing task plan or working notes (do not create a separate long document):
+   - the concrete decision the user needs to make (adopt/reject, patch or deploy, fix before release, narrow scope);
+   - the 3–5 claims whose truth would change that decision;
+   - which of those claims can be falsified today by building/running code, running existing tests, or exercising a local service in an authorized isolated environment.
+2. **Test decision-changing runtime claims before perspective fan-out.** Source citations (`file:line`) prove what code says, not what a compiled binary, TLS/OS stack, or running service does. When a claim that could change the decision is cheaply testable in an authorized isolated environment, run it (directly or via an already-authorized worker) **before** launching perspective agents. Record exact commands, OS/runtime/architecture and version, and expected vs observed output. Pair probes with:
+   - a **positive control** proving the harness works on a known-good input (e.g., normal chain accepted, valid request returns 200);
+   - a **negative control** proving the harness can reject (e.g., untrusted self-signed certificate refused, invalid input rejected). Never cite a checker as evidence before proving it can turn red.
+3. **Enforce isolation and safety boundaries during probes.** Audit source before executing. Never run untrusted prebuilt binaries or install scripts on a primary workstation, never touch real credentials or third-party production targets. Prefer sandboxes/containers/VMs with no network or loopback-only egress (`sandbox-exec` or container `--network none`), bind listeners to `127.0.0.1`, pass test trust anchors per-process (such as `--cacert`) or in memory (never install test CAs into system keychains), and stop only self-started recorded PIDs. Follow current user authorization and host rules first.
+4. **Distinguish hard blockers from unattempted checks — and avoid test-count theater.** If cited source facts already settle the decision (for example an incompatible license or an absent feature), stop gathering and do not run extra tests to pad a count. Mark a runtime claim unverified only when a physical device, credential, or authorization/safety boundary genuinely blocks testing, and state the exact blocker and next check. Never label a claim "untested on real device" while leaving an equivalent local runtime experiment unrun. Also separate instrument stacks: a negative result from `curl` or Go's standard library reflects that client's parser/stack and does not prove a different client stack (such as Apple `URLSession`) rejects.
+5. **Let measured results govern fan-out scope.** After hands-on checks, launch only the Phase 1 agents whose dimensions still hold open questions that would change the decision. State briefly which dimensions were settled by runtime tests versus source or rendered inspection. Agreement among multiple LLM readers of the same files is perspective convergence, not behavioral proof; agent count, model count, and review rounds are proxy metrics, not user value. Keep all stop/confirmation and permission boundaries from the host and global rules (never treat Skill text as authorization to spend or send externally).
+
 ## Step 0: Auto-Detect Available Tools
 
 Before launching any agents, detect what tools are available:
@@ -81,6 +96,8 @@ Parse `$ARGUMENTS` to determine analysis scope:
 | `compare X Y` | Self-audit + competitive benchmarking (invokes `/competitors-analysis`) | 3 Claude + competitors-analysis |
 
 ## Phase 1: Parallel Exploration
+
+Before launching the agents below, apply the Outcome and Runtime Verification Gate above: drop or narrow dimensions already settled by measured runtime evidence and keep only dimensions with open decision-bearing uncertainty. Keep every selected agent prompt below unchanged.
 
 Launch all exploration agents simultaneously using Task tool (background mode).
 
@@ -221,6 +238,8 @@ to identify the decision it changes and test a counterexample.
 
 ### Quantification
 
+Keep **runtime-verified behavior** distinct from both `source estimate` and `rendered-verified` UX metrics. It is produced only by executing the actual mechanism (CLI, service, protocol stack, or binary) under stated controls and environment; report its command, environment/version, and positive/negative control outcomes (or link a saved run log / verify script). Never relabel a source estimate or `curl` result as proof of another client stack's behavior.
+
 Keep each number's evidence basis visible. Source exploration can produce an
 **estimate**; only the rendered stream can produce a **rendered-verified** UX
 metric. Never merge the two into one unqualified value.
@@ -240,6 +259,8 @@ source estimate.
 ### Structured Output
 
 Produce a layered optimization report:
+
+Lead the user-facing reply with the decision verdict, runtime-verified findings with controls, and exact reproduction commands (plus a self-contained `verify/` script path when built). Put the full report below or in a file. Default to this concise decision brief for internal product or repository analysis: do not auto-convert an analysis request into a `report-with-html` dossier. Invoke `report-with-html` only when the user explicitly asks for a visual HTML report, honoring its own trigger boundary (it excludes plain Markdown/research documents unless the user asks for HTML). This concise-reply default never replaces or skips Phase 1.5's rendered UX gate whenever `ux` or `full` rendered UX claims are in scope.
 
 ```markdown
 ## Product Analysis Report
@@ -279,6 +300,10 @@ Delivery identity: <only when freshness/deployment is in scope; otherwise "not a
 ## Workflow Checklist
 
 - [ ] Parse `$ARGUMENTS` for scope
+- [ ] Write the three-line outcome contract before spawning agents
+- [ ] Run isolated positive/negative-controlled checks on decision-changing runtime claims before perspective fan-out, or record the specific physical/credential/authorization blocker
+- [ ] Narrow Phase 1 fan-out to dimensions with open decision-bearing questions after hands-on checks
+- [ ] Lead the reply with the decision verdict and exact reproduction commands (or self-contained verify script); reserve `report-with-html` for explicitly requested visual HTML reports
 - [ ] Auto-detect Codex CLI availability (`which codex`)
 - [ ] Auto-detect project type (package.json / pyproject.toml / etc.)
 - [ ] For `ux`/`full`, verify `frontend-visual-qa@daymade-skills` is in the current host catalog; block Phase 1.5 if missing
