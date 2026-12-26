@@ -717,14 +717,14 @@ claude plugin install ghostty-use@daymade-skills
 将公开读多写少的 SPA（Vite / CRA / Lovable + Supabase 或 REST API）无停机迁移至 Cloudflare Workers 边缘 SSR + Native Static Assets，同时保持数据库与鉴权后端不变。
 
 **使用场景：**
-- 公开包注册表、目录、文档或内容站出现首屏冷启慢（`>1.5s`）、`"Loading..."` 转圈或 `no-cache` 未缓存 HTML
+- 公开包注册表、目录、文档或内容站出现首屏冷启慢、`"Loading..."` 转圈或 `no-cache` 未缓存 HTML
 - 构建期预渲染失效（`vite-plugin-prerender`）、重复 `canonical`、HTTP 200 软 404、社交分享卡片失效或 AI Agent / `curl` 抓到空白 `#root`
-- 从 Lovable / 静态托管零停机切换至 Cloudflare Workers 并保留 1 行即时回滚路径
+- 从 Lovable / 静态托管零停机切换至 Cloudflare Workers，配套双门禁预览验收、分页 DNS 备份与可验证的两步回滚路径
 
 **主要功能：**
-- Step 0 结构性天花板诊断，先阻断客户端 JS 微调打地鼠与本地环回伪基准测试
-- 7 条硬不变量机制：零 JS 首屏核心动作、确定性边缘 SWR + 鉴权旁路、部署安全的资产哈希 HTML 缓存键、失败闭合的按需刷新、同源边缘读 API + 空闲预加载、真 404 / 单一 canonical / Markdown 协商支持、以及预览先行切换与 `error 100117` 安全 DNS 保护
-- 内置零依赖 Python 3.9+ 标准库门禁脚本（`scripts/verify_edge_delivery.py --mode diagnose|gate`）及离线双向回归测试
+- Step 0 HTTP 空壳初筛 + 真实浏览器瀑布确认，先阻断客户端 JS 微调打地鼠与本地环回伪基准测试
+- 7 条硬不变量机制：首屏可见内容与核心动作（区分严格零 JS 与零应用包 JS）、Cache API 硬 TTL SWR + 鉴权旁路、部署安全的资产哈希 HTML 缓存键、失败闭合的按需刷新（写清单 PoP 与全局失效边界）、同源边缘读 API + 空闲预加载、直出 404+`noindex` / 单一绝对 canonical / Markdown+`Vary: Accept` 协商，以及预览先行切换与 `error 100117` 失败即时回补保护
+- 内置零依赖 Python 3.9+ 标准库门禁脚本（`scripts/verify_edge_delivery.py --mode diagnose|gate`，支持 `--bypass-route`、TTFB/总耗时分离与真实 GET 静态资源校验）及离线双向回归测试
 
 ---
 
