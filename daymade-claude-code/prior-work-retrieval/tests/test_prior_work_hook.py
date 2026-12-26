@@ -3,6 +3,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -850,6 +851,54 @@ class PriorWorkHookTests(unittest.TestCase):
             "tool_input": {"command": "printf x > /tmp/tinkle_probe.txt"},
         }
         self.assertTrue(hook.substantial_tool_use(scratch_redirect)[0])
+
+    @unittest.skipUnless(shutil.which("jq"), "optional documented reader requires jq")
+    def test_documented_state_inspection_preserves_the_active_requirement(self) -> None:
+        documentation = (SKILL_DIR / "SKILL.md").read_text(encoding="utf-8")
+        section = documentation.split("### Inspect a saved run or receipt\n", 1)[1]
+        command = section.split("```bash\n", 1)[1].split("\n```", 1)[0]
+        session_id = "fixture-session"
+        prior_work.mark_requirement(
+            hook._manifest(), session_id, prompt="Find our previous work",
+            trigger="required_prior_signal", required=True,
+        )
+        event = {
+            "hook_event_name": "PreToolUse", "session_id": session_id,
+            "tool_name": "Bash", "tool_input": {"command": command},
+        }
+        self.assertIsNone(hook.handle_event(event))
+
+        path = self.root / "saved state.json"
+        environment = dict(os.environ, SESSION_ID=session_id, STATE_FILE=str(path))
+        run = {"kind": "prior_work_retrieval_run", "session_id": session_id,
+               "run_id": "fixture-run", "requirement_id": "older-requirement"}
+        receipt = dict(run, kind="prior_work_retrieval_receipt", status="complete")
+        for label, content, expected in (
+            ("run", json.dumps(run), run),
+            ("receipt", json.dumps(receipt), receipt),
+            ("foreign session", json.dumps(dict(receipt, session_id="foreign")), None),
+            ("two records", json.dumps(run) + "\n" + json.dumps(receipt), None),
+            ("invalid JSON", "{", None),
+        ):
+            with self.subTest(label=label):
+                path.write_text(content, encoding="utf-8")
+                result = subprocess.run(
+                    ["bash", "-c", command], env=environment,
+                    capture_output=True, text=True, timeout=5,
+                )
+                if expected is None:
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertEqual(result.stdout, "")
+                else:
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    fields = json.loads(result.stdout)
+                    self.assertEqual({key: fields[key] for key in expected}, expected)
+
+        event["tool_input"]["command"] += "\nprintf fixture > output.txt"
+        denied = hook.handle_event(event)
+        self.assertEqual(denied["hookSpecificOutput"]["permissionDecision"], "deny")
+        with self.assertRaises(prior_work.PriorWorkError):
+            prior_work.check_receipt(hook._manifest(), session_id, None)
 
     def test_retrieval_route_prose_does_not_trip_write_signal(self) -> None:
         # Regression (2026-08-27): a --reject reason quoting "cp→symlink" let

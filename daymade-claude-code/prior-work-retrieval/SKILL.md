@@ -352,6 +352,29 @@ classified candidates, and declaration contract. It does not prove an adopted
 candidate's business success, or that a locator's target was actually read;
 those remain the verification duties above.
 
+### Inspect a saved run or receipt
+
+For read-only diagnosis during an active requirement, set `SESSION_ID` to the
+exact session from the hook and `STATE_FILE` to the single `run_path` printed
+by `retrieve` or the receipt path reported by `check` or the hook. If `jq` is
+available, print the identity and status fields directly:
+
+```bash
+jq -ces --arg session "$SESSION_ID" '
+  if length == 1 and ($session | length > 0) and
+     (.[0] | type == "object" and .session_id == $session and
+      (.kind == "prior_work_retrieval_run" or .kind == "prior_work_retrieval_receipt"))
+  then .[0] | {kind, session_id, run_id, requirement_id, required_sources_sha256, status}
+  else error("Expected one prior-work record for this session")
+  end
+' "$STATE_FILE"
+```
+
+Otherwise, use the host's read-only file tool on that exact file and compare
+its `session_id` before using the fields. Use `check` to decide whether the
+receipt is valid for the active prompt. A saved `status: complete` describes
+the receipt when it was written and can still fail the current check.
+
 ## Companion hooks
 
 For standalone registration, install after the manifest is valid and the
