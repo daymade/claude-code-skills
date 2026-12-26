@@ -256,6 +256,30 @@ dependent receipts are retired, or after the existing review-locator migration
 below has preserved every dependent proof. Re-attest after any candidate, version
 or review-evidence change.
 
+Choose a durable location and survive a dirty shared archive checkout:
+
+- **Never place the review worktree in `/tmp` or a disposable session scratch
+  directory.** Once that path is deleted or cleaned, `review_repo` no longer
+  resolves and every later `verify` / `rebind` against the receipt fails even
+  though the review once passed. Use a persistent local directory for a linked
+  worktree of the private archive on a dedicated `review/...` branch.
+- **Do not commit the review file on a shared archive `main` checkout that has
+  another writer's WIP or is behind `origin/main`.** Committing there advances
+  or entangles someone else's `HEAD`, and `pull` would touch their WIP. Instead
+  commit the review file in that dedicated persistent review worktree and push
+  its dedicated branch to the archive's private remote under the same
+  `review/...` name as a backup against local branch deletion and `git gc`
+  (pushing to `main` or opening a PR is not required). Both `attest` and
+  `verify` check local commits and current `HEAD` blobs, not remote reachability.
+- **Preflight archive worktree checkout prerequisites.** If the archive
+  repository uses Git LFS with `lfs.required=true` and its `lfs.storage` points
+  to an unmounted volume, `git worktree add` fails during checkout (non-zero
+  exit) and can leave behind an empty local branch pointing at the base ref.
+  Before deleting such a leftover branch, prove its SHA equals the intended
+  base commit, it has zero unique commits, and `git worktree list` does not
+  reference it; otherwise leave it alone and switch to a private archive
+  whose checkout works in the current environment.
+
 ## Commit the current review first
 
 Finalize and commit the candidate, including any manifest version bump and
@@ -291,6 +315,16 @@ checks in their own section. Preserve the template's single multiline
 A single-line comment yields `0 parseable block(s)`. Set `"result": "passed"` only
 after the review passes. Record `failed` if it fails. `attest` accepts only `passed`.
 
+The helper checks more than the opener: it requires `review_repo` to resolve
+to the worktree root (`git rev-parse --show-toplevel`), `review_path` to be a
+regular non-symlink `100644` Markdown file whose blob at `review_commit` equals
+its blob at current `HEAD` and the on-disk file's `hash-object --no-filters`,
+and `git status --porcelain` for that path to be empty. The body must contain
+**exactly one** `<!-- skill-release-review` opener — do not paste a second
+literal opener into a prose example or reviewer transcript quote inside the
+file (use inline code naming the marker without `<!--` instead), or the
+parser fails with `0` or `>1` parseable blocks.
+
 Commit the review file in the private archive's permitted directory and inspect the
 commit's exit status. When the task edits both the public Skill and its private
 archive, land the review through the archive's normal workflow and use that landed
@@ -319,6 +353,23 @@ blocks push. A new candidate commit needs a new review binding. A nonzero or
 ambiguous result pauses dependent mutations until its documented meaning and
 the required readback establish readiness; do not batch unchecked mutations.
 Push the public branch after attestation and the required publication checks pass.
+
+**Review timing vs. post-review edits:** freeze the PR body draft and include
+it in the reviewer input before dispatch so public-copy findings are handled
+inside the first pass. After a review returns non-blocking wording findings,
+distinguish metadata-only edits from tree edits: editing only the GitHub PR
+title/body does **not** change the `candidate` commit SHA, so the existing
+exact-head review and receipt stay valid (record the change and disposition in
+the review record). Editing **any tracked file in the tree** — even only root
+`CHANGELOG.md` — produces a new commit SHA that no longer matches the review
+JSON's `candidate` field, so `attest` with the old review will fail: integrate
+and `rebind` only if the complete distribution and dependency closure are
+unchanged per this document, otherwise bind a review to the new exact head.
+
+If you update the review Markdown itself after attestation to record such a
+disposition, committing it changes `HEAD`'s blob for that path — re-run
+`attest` for the **same** `candidate` with the new `--review-commit` (no new
+candidate review needed) so `review_commit` and `HEAD` blobs match again.
 
 ## Retire a temporary review checkout
 

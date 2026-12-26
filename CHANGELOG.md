@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **skill-creator** (`daymade-skill` v1.85.8 → v1.85.9). Add two verified operational increments to `skill-creator` references: in `stateful-script-verification.md` process-group invariants add item 4 covering macOS XNU `killpg` returning `PermissionError` (`EPERM`) on groups holding only unreaped zombies (reap leader via non-blocking `poll()` before `killpg`, bounded `PermissionError` retry that never swallows persistent failures, surface process/cleanup errors under their true stage, platform-neutral bidirectional regression recipe); in `release-readiness.md` add durable review-worktree location/lifecycle rules (never `/tmp`, never commit on a dirty shared archive `main`, push the dedicated `review/...` branch to the private archive remote as backup against GC, LFS/unmounted-volume checkout preflight and safe cleanup of leftover empty branches), exact `evidence()` worktree/blob/non-symlink checks and single-JSON-block warning, and the distinction between PR-title/body-only edits (no candidate SHA change, original binding stays valid) and any tracked-file edit (new candidate SHA requiring rebind if eligible or new exact-head review), recommending freezing the PR body draft for review up front.
+
 - **github-ops** (`github-ops` v1.20.43 → v1.20.44). Verify post-merge validation by shard and retain unresolved performance failures against the original timing threshold.
 - **github-review-pr** (`github-review-pr` v1.4.15 → v1.4.16). Add a behavioral review example for optional query scopes that catches unexpectedly broad results in documented shell invocations.
 
