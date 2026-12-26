@@ -11,97 +11,104 @@ description: >-
 # API Provider Top-Up
 
 Self-contained, dependency-inverted workflow for topping up third-party API and
-data providers via human-scanned mobile payment QR codes, verifying credit
-arrival, and recovering downstream API routers without storing secrets in this
-Skill bundle or user state.
+data providers via human-scanned mobile payment QR codes, verifying order-bound
+settlement, and recovering downstream API routers without storing credentials in
+this Skill bundle or user state.
 
 ## Dependency Inversion & State Boundary
 
-- **Skill bundle (methodology only):** Contains generic workflow rules,
-  references, and Python 3.9+ stdlib helpers. Never hardcode personal accounts,
-  provider passwords, private IPs, or local repository paths here.
-- **External user state:** Persisted outside the bundle at
+- **Skill bundle (methodology only):** Generic workflow rules, references, and
+  Python 3.9+ stdlib helpers. Never hardcode personal accounts, passwords,
+  private IPs, or local repository paths here.
+- **External user state:** Lives outside the bundle at
   `${API_PROVIDER_TOPUP_CONFIG_DIR:-${XDG_CONFIG_HOME:-~/.config}/api-provider-topup}/`
-  (`preferences.json` and `providers/<slug>.json`, mode `0600` in `0700` dirs).
+  (`preferences.json`, `providers/<slug>.json`, and `receipts/<slug>.json`;
+  `0600` files in `0700` dirs; empty env override falls back to XDG default).
 - **Zero-Secret-in-State:** Persist only typed `credential_ref` pointers,
-  console/top-up URLs, account identifiers, browser profile IDs, fee notes, and
-  declarative `post_topup_hook` definitions. Never store raw passwords, API
-  keys, cookies, Bearer tokens, or checkout session IDs.
+  URLs, account identifiers, browser profile IDs, fee notes, order receipts,
+  and declarative `post_topup_hook` definitions. Regex/signature scanning in
+  `provider_registry.py` and `render_qr_card.py` is a **secondary
+  defense-in-depth guardrail** (it cannot prove arbitrary opaque notes contain
+  no secrets); pair it with strict schemas, secret-free browser tooling, and
+  manual login handoff whenever isolation cannot be guaranteed.
 - **Thin-orchestrator composition:** Reuse installed browser automation Skills
-  (such as `ego-browser` / `ego-lite-use`) when present; read the active
-  browser Skill before driving it instead of rebuilding browser internals.
+  (such as `ego-browser` / `ego-lite-use`) when present; if unavailable, fall
+  back to the host's authorized browser tool or manual user browser handoff.
 
 ## Mandatory Entry: Resolve → Diff → Ask Once → Persist
 
-Before searching local files, opening a browser, or asking the user questions,
-run the deterministic resolver first:
+Before searching local files, opening a browser, or asking questions, run:
 
 ```bash
 python3 <skill-dir>/scripts/provider_registry.py resolve --provider <slug-or-alias> --mode <mode>
 ```
 
-Handle the exit code deterministically:
+Handle exit codes deterministically:
 
-- **Exit `0` (`ready`):** All blocking slots and local pointer paths are live.
-  Proceed directly into the selected mode using the resolved profile and
-  effective preferences.
-- **Exit `3` (`needs_context` or `ambiguous`):** Stop before acting. Emit one
-  consolidated **Ask-Once Card** showing (a) matched profile or ambiguous
-  candidates, (b) durable slots already satisfied, and (c) only missing blocking
-  slots or disappeared local pointer paths. When the user authorizes one-time
-  local discovery or supplies answers, persist non-secret pointers via
-  `save-provider` before continuing.
-- **Exit `2` (error):** Malformed JSON, symlinked state, unsafe slug, invalid
-  schema, or secret-in-state violation. Halt and report the exact JSON error on
-  `stderr`; never silently overwrite or guess.
+- **Exit `0` (`ready`):** All mode-scoped blocking slots, credential
+  prerequisites, active receipt (for `confirm-and-recover`), and required local
+  paths are verified. Proceed using `resolved_browser_profile` and effective
+  preferences. *(Note: `show-provider` and `list-providers` exit `0` even when
+  `ready` is `false` — always inspect the JSON `ready` field.)*
+- **Exit `3` (`needs_context` or `ambiguous`):** Stop before acting and emit
+  one consolidated **Ask-Once Card**:
+  - When `reason == "provider_not_found"` or `"no_providers_registered"`, state
+    no profile matched, list `available_providers`, and ask once for the mode's
+    blocking fields (plus optional authorization for one-time local discovery).
+  - When `status == "ambiguous"`, list candidate slugs and ask the user to pick.
+  - Otherwise show the matched slug, already-satisfied slots (never re-asked),
+    and only remaining `missing_blocking`, `missing_local_paths`,
+    `missing_env_vars`, `credential_issues`, `hook_issues`, or missing
+    `active_receipt`. Persist durable non-secret updates via `save-provider`
+    (merges top-level fields; replaces supplied `credential_ref` or
+    `post_topup_hook` whole; `--clear-field` can clear any replaceable slot).
+- **Exit `2` (error):** Malformed JSON, symlinked state, unsafe slug/URL/port,
+  unsafe payment preference, or secret-in-state violation. Halt and report the
+  exact JSON error on `stderr`; never overwrite silently.
 
-When emitting an **Ask-Once Card** (exit `3`), include:
-1. Matched profile slug (or ambiguous candidate slugs if `status == "ambiguous"`).
-2. Durable slots already satisfied (reused automatically; never re-asked).
-3. Only the missing blocking slots or disappeared `missing_local_paths`, with
-   one-line examples (inline non-secret values or local pointer paths).
-4. Optional authorization request if the user wants one-time local credential
-   file / browser-profile discovery before persisting pointers via `save-provider`.
+## Execution Modes & Preferences CLI
 
-## Execution Modes
-
-| Mode | Purpose | Blocking Slots | Core Actions & Stop Boundary |
-|---|---|---|---|
-| `check-balance` | Read-only balance check | `console_url`, `account_identifier`, `credential_ref` | Verify browser profile, log in with in-memory credentials, read live balance, close temporary TaskSpace if opened solely for reading. |
-| `topup-qr` *(default)* | Generate mobile payment QR | `console_url`, `topup_url`, `account_identifier`, `credential_ref` | Read `balance_before`, compare channel fees, pick requested QR channel (WeChat Pay / Alipay) + amount, crop & render card via `scripts/render_qr_card.py`, keep browser TaskSpace open, **STOP for human scan**. |
-| `reissue-qr` | Renew expired QR order | `console_url`, `topup_url`, `account_identifier`, `credential_ref` | Navigate fresh to `topup_url` for a new order (never reuse a stale modal), verify distinct QR SHA-256 via `scripts/render_qr_card.py --previous-qr <old.png>`, deliver new visual card, **STOP for human scan**. |
-| `confirm-and-recover` | Verify arrival & reset downstream | `console_url`, `account_identifier`, `credential_ref` | Refresh console and confirm `balance_after > balance_before`, close temporary browser TaskSpace (`finish({ keep: [] })` + `listTaskSpaces()` readback), execute `scripts/provider_registry.py run-hook --slug <slug> --execute` + readback, run optional bounded smoke call only within `max_autonomous_verification_probe_usd`. |
-| `register` / `preferences` | Manage local registry & caps | None | Persist/merge provider pointers (`save-provider`), clear optional fields (`--clear-field`), delete only with `--confirm`, or update `preferences.json` (`save-preferences`). |
+| Mode / Command | Blocking Slots | Core Actions & Stop Boundary |
+|---|---|---|
+| `resolve --mode check-balance` | `console_url`, `account_identifier`, `credential_ref` | Verify browser profile, log in, read live balance, close temporary TaskSpace. |
+| `resolve --mode topup-qr` *(default)* | `console_url`, `topup_url`, `account_identifier`, `credential_ref` | Read `opening_balance`, compare fees, verify button only generates a QR order, render card via `scripts/render_qr_card.py`, persist receipt via `save-receipt`, keep TaskSpace open, **STOP for human scan**. |
+| `resolve --mode reissue-qr` | `console_url`, `topup_url`, `account_identifier`, `credential_ref` | Create a **new provider order** at `topup_url` (order ID is primary freshness proof), guard against duplicate screenshots via `scripts/render_qr_card.py --previous-qr <old.png>` (normalized `pixel_sha256`), update `save-receipt`, **STOP for human scan**. |
+| `resolve --mode confirm-and-recover` | `console_url`, `account_identifier`, `credential_ref`, `active_receipt` *(or inline override)* | Read live `closing_balance`, run `verify-settlement --closing-balance <num> --mark-confirmed` (stop on exit `3` shortfall/reconciliation), close temporary TaskSpace (`finish({ keep: [] })` + `listTaskSpaces()` readback), run `run-hook --slug <slug> --execute` (on exit `4` retry readback safely with `--verify-only` without repeating POST), run optional bounded smoke probe only within `max_autonomous_verification_probe_usd`. |
+| `resolve --mode register` / `save-provider` | None | Persist or update provider profiles (`save-provider`, `delete-provider --confirm`). |
+| `show-preferences` / `save-preferences` | *(Separate CLI — not a `resolve --mode`)* | Inspect or update non-payment preferences (`max_autonomous_verification_probe_usd`, `default_browser_profile`, `preferred_payment_channels`, `qr_output_mode`). |
 
 ## Hard Safety & Privacy Invariants
 
-1. **Fail-closed defaults when unconfigured:**
-   `require_explicit_user_payment_action = true`,
-   `allow_auto_charge_saved_card = false`, and
-   `max_autonomous_verification_probe_usd = 0.0`.
-2. **No autonomous card charges:** Never click confirm on a saved bank/credit
-   card. Always stop at the human-scanned QR payment step.
+1. **Single unified QR/human payment boundary:** This Skill prepares
+   QR-based / human-confirmed checkout ONLY and **never** clicks final payment
+   confirmation on a saved bank card. `require_explicit_user_payment_action = true`
+   and `allow_auto_charge_saved_card = false` are immutable enforced invariants
+   (unsafe values fail closed with exit `2`). `max_autonomous_verification_probe_usd`
+   defaults to `0.0`.
+2. **Verify QR-only action before clicking:** Before clicking `Continue` / `Pay`
+   in checkout, verify on-page evidence that it only creates/shows a scannable
+   QR order. On card-only providers, STOP and hand the browser TaskSpace to the user.
 3. **Zero secret leakage:** Never log, echo, write to temp files, or embed in
-   QR card metadata any raw password, API key, cookie, `Authorization` value,
-   or checkout session token (`cs_live_<session>`, `?token=`, `?secret=`). Strip
-   URL query strings and checkout session segments before printing snapshots.
+   QR card metadata any raw password, API key, cookie, URL userinfo, or checkout
+   session token (`cs_live_<session>`, `?token=`, `?secret=`). Strip query
+   strings and checkout session segments before printing snapshots.
 4. **Explicit browser profile binding:** Always inspect `profiles()` before
-   creating a TaskSpace. Never assume `isDefault: true` is the target profile.
-5. **No gate bypasses:** Hand the open browser TaskSpace cleanly to the user
-   for CAPTCHA, 2FA, or manual SSO login, then verify live account state upon
-   return.
-6. **Fail-closed post-topup hooks:** `run-hook` defaults to `--dry-run`, rejects
-   non-HTTP(S) schemes, blocks non-private hosts unless `allow_non_private_host`
-   is explicitly `true` in the saved provider profile, and reads auth tokens in
-   memory without printing them.
+   creating a TaskSpace; follow `resolved_browser_profile` precedence
+   (`credential_ref.browser_profile` > `provider.browser_profile` >
+   `preferences.default_browser_profile`) and never assume `isDefault: true`.
+5. **No gate bypasses:** Hand the TaskSpace cleanly to the user for CAPTCHA,
+   2FA, or manual SSO login, then verify live signed-in account identity.
+6. **Fail-closed post-top-up hooks:** `run-hook` defaults to `--dry-run` (exits
+   `2` if configured auth is missing), disables HTTP redirects, scopes auth
+   strictly to `post_topup_hook.url`'s exact `(scheme, host, port)` origin, and
+   restricts hosts to explicit private/loopback/CGNAT/ULA CIDRs unless
+   `allow_non_private_host: true` is persisted.
 
 ## Action-Time Pointers
 
-- **Registering a provider, schemas, `credential_ref`, or `post_topup_hook`:**
+- **Schemas, receipts, `credential_ref`, `post_topup_hook`, and readiness rules:**
   Read [provider-schema-and-hooks.md](references/provider-schema-and-hooks.md).
-- **Browser login, fee comparison, embedded iframe checkout, QR capture, reissue, or recovery:**
+- **Browser login, fee comparison, embedded iframe checkout, QR capture/reissue, settlement, and recovery:**
   Read [browser-qr-checkout-sop.md](references/browser-qr-checkout-sop.md).
-- **State store, anti-secret gate, liveness check, and hook execution:**
-  Run `scripts/provider_registry.py --help`.
-- **QR cropping, duplicate-QR hash guard, and Orca inline HTML card rendering:**
-  Run `scripts/render_qr_card.py --help`.
+- **Registry, receipts, preferences, and hook CLI:** Run `scripts/provider_registry.py --help`.
+- **QR decode/crop, pixel-duplicate guard, and Orca HTML card CLI:** Run `scripts/render_qr_card.py --help`.

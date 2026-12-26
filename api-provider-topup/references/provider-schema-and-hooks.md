@@ -1,36 +1,49 @@
-# Provider Registry Schema, Credential References & Post-Top-Up Hooks
+# Provider Registry Schema, Receipts, Credential References & Hooks
 
-This reference defines the external local state schemas, safe credential
-reference recipes, declarative post-top-up hook contract, and onboarding steps
-for `api-provider-topup`.
+Defines external local state schemas, mode-scoped readiness rules, order-bound
+receipts, safe credential references, and declarative post-top-up hooks for
+`api-provider-topup`.
 
 ## Storage Location & Hygiene
 
-All user-specific configuration lives outside the Skill bundle:
+All user-specific state lives outside the Skill bundle:
 
 - **Root directory:** `${API_PROVIDER_TOPUP_CONFIG_DIR:-${XDG_CONFIG_HOME:-~/.config}/api-provider-topup}`
+  (an empty or whitespace-only `API_PROVIDER_TOPUP_CONFIG_DIR` falls back to
+  `${XDG_CONFIG_HOME:-~/.config}/api-provider-topup`, matching shell syntax).
 - **Global preferences:** `<config-dir>/preferences.json`
 - **Per-provider profiles:** `<config-dir>/providers/<slug>.json`
+- **Order-bound recovery receipts:** `<config-dir>/receipts/<slug>.json`
 
 `scripts/provider_registry.py` enforces:
-- Strict slug allowlist: `^[a-z0-9][a-z0-9._-]{0,63}$` (and no `..`).
-- Directory permissions `0o700`, file permissions `0o600`.
-- Symlink rejection on `<config-dir>`, `providers/`, `preferences.json`, and
-  every `<slug>.json` on both read and write.
+- Strict lowercase ASCII slug allowlist: `^[a-z0-9][a-z0-9._-]{0,63}$` (no `..`;
+  keep Chinese/mixed labels in `display_name` and `aliases`).
+- Directory permissions `0o700` (enforced on both newly created and existing
+  directories during `save-*` writes) and file permissions `0o600`.
+- Symlink rejection on `<config-dir>`, `providers/`, `receipts/`,
+  `preferences.json`, and every `<slug>.json` on read and write.
 - Atomic writes via same-directory `mkstemp` + `fchmod(0o600)` + `fsync` + `os.replace`.
-- Partial-update merges on `save-provider` (untouched fields remain intact;
-  use `--clear-field <name>` to clear an optional field; `delete-provider`
-  requires `--confirm`).
-- **Liveness invariant:** `resolve`, `show-provider`, and `list-providers` all
-  check live readability of every local file pointer (`credential_ref.path`,
-  `credential_ref.login_data_path`, `post_topup_hook.auth_config_path`, and
-  `extra_doc_paths`) and set `ready = (not missing_blocking and not missing_local_paths)`.
+- **Update & clear semantics:** `save-provider` merges top-level scalar slots
+  and deduplicated list fields, while replacing any supplied `credential_ref`
+  or `post_topup_hook` object wholesale. `--clear-field` clears any replaceable
+  field (including core blocking slots; clearing a mode's blocking slot makes
+  that mode report `ready: false` until re-supplied). `delete-provider` and
+  `clear-receipt` require `--confirm`.
+- **Canonical path normalization:** `save-provider` and `save-receipt` resolve
+  local paths (`credential_ref.path`, `credential_ref.login_data_path`,
+  `post_topup_hook.auth_config_path`, `extra_doc_paths`, `receipt.qr_path`) to
+  canonical absolute paths before persisting so later invocations from any
+  working directory remain valid.
+- **Exit-code distinction:** `resolve` exits `0` when `ready: true` and `3`
+  when `ready: false` or `ambiguous`. `show-provider` and `list-providers`
+  return exit `0` on successful readback even when JSON `ready` is `false` —
+  always inspect the JSON `ready` bit and diagnostic lists.
 
 ---
 
 ## `preferences.json` Schema (`schema_version: 1`)
 
-When absent or partially set, fail-closed defaults apply automatically:
+Manage via `show-preferences` and `save-preferences` (not `resolve --mode`):
 
 ```json
 {
@@ -48,12 +61,12 @@ When absent or partially set, fail-closed defaults apply automatically:
 | Field | Type | Default | Semantics |
 |---|---|---|---|
 | `schema_version` | integer | `1` | Must be `1`. |
-| `require_explicit_user_payment_action` | boolean | `true` | Requires human scan/confirmation before payment. |
-| `allow_auto_charge_saved_card` | boolean | `false` | Must remain `false` for QR-only workflows. |
-| `max_autonomous_verification_probe_usd` | number >= 0 | `0.0` | Maximum spend allowed for an automated post-top-up smoke API call; `0.0` disables paid probes without explicit per-run approval. |
-| `preferred_payment_channels` | list of strings | `["wechat_pay", "alipay"]` | Ordered channel preference during fee comparison. |
-| `default_browser_profile` | string or `null` | `null` | Fallback browser profile ID when a provider profile omits `browser_profile`. |
-| `qr_output_mode` | `"auto"` \| `"orca-html"` \| `"png"` | `"auto"` | `"auto"` emits inline Orca HTML when `ORCA_CHAT_SCRATCH_DIR` is set, otherwise PNG. |
+| `require_explicit_user_payment_action` | boolean (`true` only) | `true` | **Immutable safety invariant.** Setting `false` via CLI or disk fails closed with exit `2` (`unsafe_payment_policy`). |
+| `allow_auto_charge_saved_card` | boolean (`false` only) | `false` | **Immutable safety invariant.** Setting `true` via CLI or disk fails closed with exit `2` (`unsafe_payment_policy`). |
+| `max_autonomous_verification_probe_usd` | number >= 0 | `0.0` | Cap for optional automated post-top-up smoke API call; `0.0` disables paid probes without explicit per-run approval. |
+| `preferred_payment_channels` | list of strings | `["wechat_pay", "alipay"]` | Ordered QR channel preference during fee comparison. |
+| `default_browser_profile` | string or `null` | `null` | Fallback browser profile ID. |
+| `qr_output_mode` | `"auto"` \| `"orca-html"` \| `"png"` | `"auto"` | `"auto"` emits inline Orca HTML when `ORCA_CHAT_SCRATCH_DIR` is set. |
 | `notes` | string | `""` | Non-secret user reminders. |
 
 ---
@@ -65,7 +78,7 @@ When absent or partially set, fail-closed defaults apply automatically:
   "schema_version": 1,
   "slug": "example-provider",
   "display_name": "Example API Provider",
-  "aliases": ["example", "ex-api"],
+  "aliases": ["example", "示例供应商"],
   "console_url": "https://console.example-api.invalid/dashboard",
   "topup_url": "https://console.example-api.invalid/billing/topup",
   "account_identifier": "user@example.com",
@@ -76,6 +89,7 @@ When absent or partially set, fail-closed defaults apply automatically:
   "credential_ref": {
     "kind": "markdown_file",
     "path": "~/.config/example-vault/provider-credentials.md",
+    "section_hint": "Example Provider (Primary)",
     "email_pattern": "\\*\\*Email\\*\\*:\\s*`([^`]+)`",
     "password_pattern": "\\*\\*Password\\*\\*:\\s*`([^`]+)`"
   },
@@ -91,6 +105,7 @@ When absent or partially set, fail-closed defaults apply automatically:
     "auth_token_json_path": "listen.service_token",
     "verify_url": "http://127.0.0.1:8787/internal/router/status",
     "verify_json_path": "providers.example_provider.healthy",
+    "verify_expect_equals": true,
     "allow_non_private_host": false
   },
   "extra_doc_paths": [],
@@ -98,29 +113,67 @@ When absent or partially set, fail-closed defaults apply automatically:
 }
 ```
 
-### Blocking Slots by Execution Mode
+### Mode-Scoped Readiness & Browser Profile Precedence
 
-- `check-balance`: `console_url`, `account_identifier`, `credential_ref`
-- `topup-qr`: `console_url`, `topup_url`, `account_identifier`, `credential_ref`
-- `reissue-qr`: `console_url`, `topup_url`, `account_identifier`, `credential_ref`
-- `confirm-and-recover`: `console_url`, `account_identifier`, `credential_ref`
-- `register`: none
+- **Blocking slots by mode:**
+  - `check-balance`: `console_url`, `account_identifier`, `credential_ref`
+  - `topup-qr` / `reissue-qr`: `console_url`, `topup_url`, `account_identifier`, `credential_ref`
+  - `confirm-and-recover`: `console_url`, `account_identifier`, `credential_ref`, plus `active_receipt` (from `receipts/<slug>.json`, unless inline `--opening-balance` + `--expected-credit` are supplied to `resolve`)
+  - `register`: none
+- **Mode-scoped path & prerequisite checks:**
+  - `extra_doc_paths` are supplemental notes (load on demand when troubleshooting provider quirks or billing rules). Missing entries report in `missing_optional_paths` and **never** flip `ready` to `false`.
+  - `post_topup_hook` auth (`auth_config_path` + `auth_token_json_path`, or `auth_env_var`) is blocking **only** in `confirm-and-recover` mode.
+  - When `credential_ref` is blocking, `provider_registry.py` verifies live prerequisites without disclosing secret values: `markdown_file` checks file readability, optional `section_hint` heading match, regex compilation, and non-empty regex match; `env_var` checks each named variable is set and non-empty in `os.environ`; `browser_autofill` requires a resolved browser profile and valid `origin_hint` URL.
+- **Browser profile precedence:**
+  `credential_ref.browser_profile` > `provider.browser_profile` > `preferences.default_browser_profile`.
+  `resolve` outputs `resolved_browser_profile` and `browser_profile_source`.
+
+---
+
+## Order-Bound Recovery Receipts (`receipts/<slug>.json`)
+
+Persist immediately after generating or reissuing a QR code so a fresh session
+can verify exact credit arrival before running downstream recovery:
+
+```bash
+# Save after generating QR:
+python3 <skill-dir>/scripts/provider_registry.py save-receipt \
+  --slug example-provider --account "user@example.com" --currency USD \
+  --opening-balance 4.00 --expected-credit 10.00 \
+  --order-id "ord_20261226_001" \
+  --order-evidence "Checkout order #ord_20261226_001 created for $10.00" \
+  --qr-path "<qr-png-path>" --qr-pixel-sha256 "<64-hex>"
+
+# Verify closing balance before calling run-hook:
+python3 <skill-dir>/scripts/provider_registry.py verify-settlement \
+  --slug example-provider --closing-balance 14.00 \
+  --order-paid-confirmed --mark-confirmed
+```
+
+- `verify-settlement` checks `closing_balance - opening_balance >= expected_credit`
+  (within `1e-6` float epsilon). If the delta is short (e.g., `$4 -> $5` on a
+  `$10` top-up), it exits `3` (`status: "reconciliation_needed"`) with exact
+  `shortfall` so unrelated balance changes never trigger gateway recovery.
+- Inspect with `show-receipt --slug <slug>`; delete after full recovery via
+  `clear-receipt --slug <slug> --confirm`.
 
 ---
 
 ## Supported `credential_ref` Kinds
 
-Never store raw credentials in `providers/<slug>.json`. Choose one typed
-pointer below and read the secret strictly inside in-memory browser execution:
+Never store raw secrets in `providers/<slug>.json`. Every URL field
+(`console_url`, `topup_url`, `origin_hint`, `login_url`, `url`, `verify_url`)
+is validated structurally for `http`/`https` scheme, valid hostname, numeric
+TCP port (`1..65535`), and zero embedded URL userinfo (`user:pass@host`).
 
 | `kind` | Required Fields | Optional Fields | Safe In-Memory Reading Recipe |
 |---|---|---|---|
-| `markdown_file` | `path` | `email_pattern`, `password_pattern`, `section_hint` | Read `path` directly inside the browser automation script's memory using the regex patterns; fill form fields directly without printing or writing passwords to temporary files. |
-| `browser_autofill` | `origin_hint` | `browser_profile`, `login_data_path` | Open the login page in the bound `browser_profile` so the browser fills saved credentials. If verifying whether an account exists locally first, copy `Login Data` read-only and query ONLY `origin_url, username_value` (never decrypt stored password blobs). |
-| `env_var` | At least one of `username_env`, `password_env` | — | Store environment variable NAMES (`^[A-Za-z_][A-Za-z0-9_]*$`), never values. Read `os.environ` in-memory during form fill. |
-| `keychain` | `service`, `account` | — | Query the OS keychain directly into memory when filling login inputs; never echo output to logs. |
-| `password_manager_cli` | `tool`, `item_ref` | `vault` | Invoke the user's installed password manager CLI (such as `op` or `bw`) directly into memory with output suppression; never write to scratch files. |
-| `manual_handoff` | — | `login_url`, `instructions` | Open `console_url` (or `login_url`) in the TaskSpace and hand control to the user for manual login, SSO, 2FA, or CAPTCHA; resume only after confirming live logged-in account identity. |
+| `markdown_file` | `path` | `section_hint`, `email_pattern`, `password_pattern` | In multi-account docs, set `section_hint` to the exact Markdown heading for that account (e.g., `"Example Provider (Primary)"`). Read `path` in memory inside the browser script, isolate the matching heading subsection, extract via regex, and fill form inputs without echoing or writing temp files. |
+| `browser_autofill` | `origin_hint` (valid HTTP(S) URL) | `browser_profile`, `login_data_path` | Open `origin_hint` in `resolved_browser_profile` so the browser populates saved credentials. Optional read-only `Login Data` checks inspect ONLY `origin_url, username_value`. |
+| `env_var` | `username_env` and/or `password_env` | — | Store environment variable NAMES (`^[A-Za-z_][A-Za-z0-9_]*$`) only; read `os.environ` in memory. |
+| `keychain` | `service`, `account` | — | Query OS keychain directly into memory when filling login inputs; never echo output. |
+| `password_manager_cli` | `tool`, `item_ref` | `vault` | Invoke installed CLI (`op`, `bw`, etc.) directly into memory with output suppression. |
+| `manual_handoff` | — | `login_url`, `instructions` | Hand the TaskSpace to the user for manual login, SSO, 2FA, or CAPTCHA; verify signed-in account on return. |
 
 ---
 
@@ -128,94 +181,73 @@ pointer below and read the secret strictly inside in-memory browser execution:
 
 ### 1. `none`
 
-No downstream gateway reset needed:
-
 ```json
 { "kind": "none" }
 ```
 
 ### 2. `http_post_json`
 
-Sends a JSON request to a local/private API router or circuit-breaker endpoint
-after balance arrival is verified, then optionally reads back a verification
-endpoint:
-
 | Field | Required | Default | Rules |
 |---|---|---|---|
 | `kind` | yes | — | `"http_post_json"` |
-| `url` | yes | — | `http` or `https` scheme only; query string must not carry secret params. |
-| `method` | no | `"POST"` | One of `POST`, `PUT`, `PATCH`. |
-| `body` | no | `{}` | JSON object (scanned by the Anti-Secret Gate). |
-| `auth_config_path` + `auth_token_json_path` | no | — | Both required together. Reads JSON file at runtime and walks dotted keys (e.g. `listen.service_token`) in memory. |
-| `auth_env_var` | no | — | Mutually exclusive with `auth_config_path`. Valid env var name holding the runtime token. |
+| `url` | yes | — | Valid `http` or `https` URL (optional numeric port `1..65535`); no userinfo or secret query params. |
+| `method` | no | `"POST"` | `POST`, `PUT`, or `PATCH`. |
+| `body` | no | `{}` | JSON object. |
+| `auth_config_path` + `auth_token_json_path` | no | — | Both required together; resolves dotted JSON key path in memory. |
+| `auth_env_var` | no | — | Mutually exclusive with `auth_config_path`; valid env var name. |
 | `auth_header_name` / `auth_scheme` | no | `"Authorization"` / `"Bearer"` | Header name and scheme prefix. |
-| `verify_url` | no | — | Optional `GET` readback endpoint; subject to the same scheme and private-host guard as `url`. |
-| `verify_json_path` | no | — | Optional dotted JSON path extracted from `verify_url` response. |
-| `timeout_seconds` | no | `15` | Positive number, `<= 120`. |
-| `allow_non_private_host` | no | `false` | Fail-closed host guard: when `false`, `url`, `verify_url`, and any HTTP redirect target must be `localhost`, loopback (`127.0.0.0/8`, `::1`), RFC1918 private IPs, IPv6 ULA/link-local, or Tailscale CGNAT (`100.64.0.0/10`). Set `true` only when explicitly targeting an external webhook host. |
+| `verify_url` | no | — | Optional `GET` readback endpoint (passes the same URL + host policy). Auth header is sent ONLY if `verify_url` shares the exact `(scheme, host, port)` origin of `url`; distinct-origin `verify_url` receives NO mutation auth header. |
+| `verify_json_path` | no | — | Dotted JSON path extracted from `verify_url` response. |
+| `verify_expect_equals` | no | — | Strict JSON equality target (requires `verify_url` + `verify_json_path`; `true != 1`, `false != 0`). |
+| `verify_expect_non_null` | no | `false` | Require extracted value to be non-null (requires `verify_url` + `verify_json_path`). |
+| `timeout_seconds` | no | `15` | Finite number in `(0, 120]`. |
+| `allow_non_private_host` | no | `false` | **Exact default host policy:** allows ONLY exact `localhost` or numeric IPs in `127.0.0.0/8`, `::1/128`, `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `100.64.0.0/10` (RFC 6598 / Tailscale CGNAT), and `fc00::/7` (IPv6 ULA). RFC 5737/3849 doc ranges (`192.0.2.1`, `2001:db8::1`), link-local (`169.254/16`), and DNS/MagicDNS hostnames are rejected unless `allow_non_private_host: true` is explicitly persisted. |
 
-### Running & Verifying Hooks
+### Hook Transport, Exit Codes & Retry Semantics
 
-```bash
-# Always preview first (default is --dry-run; makes zero network requests):
-python3 <skill-dir>/scripts/provider_registry.py run-hook --slug example-provider --dry-run
-
-# Execute after balance_after > balance_before is confirmed:
-python3 <skill-dir>/scripts/provider_registry.py run-hook --slug example-provider --execute
-```
-
-`run-hook` bypasses system proxy variables for private/loopback hosts, rejects
-redirects to disallowed hosts, and scrubs resolved auth tokens from all output
-and error text.
+- **No redirects:** HTTP 3xx responses fail closed (`redirect_blocked`, exit `2`) so `Authorization` headers are never forwarded across redirects.
+- **Minimal safe output:** `run-hook` never dumps raw upstream HTTP bodies or raw Python exception strings; it outputs status codes, redacted/bounded extracted verification values, and typed error codes.
+- **`--dry-run` (default):** Validates configured auth resolution in memory and **exits `2`** if auth cannot be resolved; exits `0` with redacted plan when ready.
+- **`--execute`:** Sends mutation, then evaluates `verify_url`.
+  - Exit `0`: mutation succeeded and verification passed (`verified: true`, or `verified: null` if no `verify_url`).
+  - Exit `2`: mutation failed (`write_succeeded: false`) or invalid/blocked config.
+  - Exit `4`: mutation **already succeeded** (`write_succeeded: true`), but verification failed (`verification_failed` / `verify_path_missing`). Do **not** blindly repeat POST — retry readback safely with:
+    ```bash
+    python3 <skill-dir>/scripts/provider_registry.py run-hook --slug example-provider --verify-only
+    ```
 
 ---
 
-## Anti-Secret Gate
+## Secondary Defense-in-Depth Anti-Secret Guardrail
 
-Both `preferences.json` and `providers/<slug>.json` are recursively validated
-on every write AND read:
-
-- **Forbidden keys:** raw secret keys (`password`, `passwd`, `secret`,
-  `api_key`, `apikey`, `token`, `access_token`, `refresh_token`,
-  `service_token`, `cookie`, `cookies`, `private_key`, `authorization`,
-  `auth_header`, `client_secret`, and `*_secret` / `*_token` / `*_api_key` /
-  `*_password` variants) are rejected with exit `2`.
-- **Allowed pointer metadata keys:** `credential_ref`, `password_pattern`,
-  `email_pattern`, `username_env`, `password_env`, `token_json_path`,
-  `auth_token_json_path`, `auth_env_var`, `auth_config_path`,
-  `auth_header_name`, `auth_scheme`, `post_topup_hook`, `login_data_path`,
-  `item_ref`.
-- **Blocked value patterns:** secret-shaped strings (`sk-<token>`, GitHub PATs,
-  AWS access keys, Stripe checkout/API prefixes such as `cs_live_<session>`,
-  `Bearer <token>`, JWTs, PEM headers, cookie assignments, or URL query params
-  like `?token=` / `?secret=` / `?apikey=`) are rejected everywhere, including
-  inside allowed keys and hook bodies.
+`provider_registry.py` and `render_qr_card.py` run a secondary defense-in-depth
+scan blocking forbidden secret key names, secret-shaped tokens (`sk-<token>`,
+GitHub PATs, AWS access keys, Stripe prefixes like `cs_live_<session>`,
+`Bearer <token>`, JWTs, PEM headers, cookie values), embedded URL userinfo, and
+secret query/fragment params. Because pattern scanning cannot mathematically
+prove arbitrary free-form notes or encoded strings are secret-free, treat
+strict typed schemas, browser autofill, or manual handoff as the primary
+isolation boundary.
 
 ---
 
 ## Onboarding a New Provider (< 2 Minutes)
 
-1. Save non-secret profile metadata and pointers:
-   ```bash
-   python3 <skill-dir>/scripts/provider_registry.py save-provider \
-     --slug example-provider \
-     --display-name "Example API Provider" \
-     --alias example --alias ex-api \
-     --console-url "https://console.example-api.invalid/dashboard" \
-     --topup-url "https://console.example-api.invalid/billing/topup" \
-     --account-identifier "user@example.com" \
-     --browser-profile "profile-main" \
-     --preferred-channel "wechat_pay" \
-     --currency "USD" \
-     --fee-notes "WeChat Pay QR: 0% fee; card: 3% fee" \
-     --credential-ref-json '{"kind":"markdown_file","path":"~/.config/example-vault/creds.md","email_pattern":"\\*\\*Email\\*\\*:\\s*`([^`]+)`","password_pattern":"\\*\\*Password\\*\\*:\\s*`([^`]+)`"}' \
-     --post-topup-hook-json '{"kind":"http_post_json","url":"http://127.0.0.1:8787/internal/router/reset","body":{"provider":"example-provider"},"auth_config_path":"~/.config/example-gateway/config.json","auth_token_json_path":"listen.service_token","verify_url":"http://127.0.0.1:8787/internal/router/status","verify_json_path":"providers.example_provider.healthy"}'
-   ```
-2. Verify live pointer readability and mode readiness:
-   ```bash
-   python3 <skill-dir>/scripts/provider_registry.py resolve --provider example-provider --mode topup-qr
-   ```
-3. Dry-run the post-top-up hook to verify URL, host guard, and auth pointer resolution without making network calls:
-   ```bash
-   python3 <skill-dir>/scripts/provider_registry.py run-hook --slug example-provider --dry-run
-   ```
+```bash
+python3 <skill-dir>/scripts/provider_registry.py save-provider \
+  --slug example-provider \
+  --display-name "Example API Provider" \
+  --alias example --alias 示例供应商 \
+  --console-url "https://console.example-api.invalid/dashboard" \
+  --topup-url "https://console.example-api.invalid/billing/topup" \
+  --account-identifier "user@example.com" \
+  --browser-profile "profile-main" \
+  --preferred-channel "wechat_pay" \
+  --currency "USD" \
+  --fee-notes "WeChat Pay QR: 0% fee; card: 3% fee" \
+  --credential-ref-json '{"kind":"markdown_file","path":"~/.config/example-vault/creds.md","section_hint":"Example Provider","email_pattern":"\\*\\*Email\\*\\*:\\s*`([^`]+)`","password_pattern":"\\*\\*Password\\*\\*:\\s*`([^`]+)`"}' \
+  --post-topup-hook-json '{"kind":"http_post_json","url":"http://127.0.0.1:8787/internal/router/reset","body":{"provider":"example-provider"},"auth_config_path":"~/.config/example-gateway/config.json","auth_token_json_path":"listen.service_token","verify_url":"http://127.0.0.1:8787/internal/router/status","verify_json_path":"providers.example_provider.healthy","verify_expect_equals":true}'
+
+python3 <skill-dir>/scripts/provider_registry.py resolve --provider example-provider --mode topup-qr
+python3 <skill-dir>/scripts/provider_registry.py run-hook --slug example-provider --dry-run
+```

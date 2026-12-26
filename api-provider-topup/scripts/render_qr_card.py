@@ -1,17 +1,21 @@
 #!/usr/bin/env python3
-"""Crop, verify, and render a mobile payment QR code card (Python 3.9+ stdlib).
+"""Decode, crop, pixel-hash, and render a mobile payment QR card (Python 3.9+ stdlib).
 
 Features:
-- Validates input screenshot magic bytes (PNG/JPEG/WebP) and rejects symlinks.
-- Enforces strict output slug validation and output-directory containment.
-- Crops and nearest-neighbor scales QR regions via ffmpeg -> macOS sips ->
-  pure-stdlib 8-bit PNG fallback (zero third-party pip dependencies).
-- Computes SHA-256 and fails closed (exit 2) when --previous-qr matches the
-  newly rendered QR hash (prevents re-sending stale/expired QR images).
-- Scans metadata fields with the Anti-Secret Gate before writing any output.
-- Optionally emits an Orca-compliant inline HTML card (< 512 KB, no CDN, no
-  <script>, no base64, relative <img src>, theme variables with fallbacks, all
-  fields HTML-escaped) plus the exact `::orca-visual{...}` directive.
+- Fully decodes every input and output image pixel stream (rejecting truncated
+  PNG headers and corrupt IDAT payloads) before publishing any artifact.
+- Pure-stdlib PNG decoder supports 1/2/4/8-bit Grayscale, RGB, Indexed (PLTE +
+  tRNS), Grayscale+Alpha, and RGBA non-interlaced PNGs with exact nearest-neighbor
+  crop/scaling and ancillary-chunk-free output (strips tEXt/zTXt/iTXt chunks).
+- Chained backend fallback: ffmpeg -> pure-stdlib PNG -> macOS sips JPEG/WebP
+  conversion into pure-stdlib PNG cropping (guaranteeing identical crop geometry
+  and sharp nearest-neighbor pixels across all backends).
+- Computes both file_sha256 (artifact identity) and pixel_sha256 (normalized raw
+  RGBA pixels + dimensions) so --previous-qr rejects identical pixels even when
+  PNG metadata/comments or encoding differ (exit 2: duplicate_qr_pixels).
+- Enforces Orca's 8 MB image budget and 512 KB HTML budget, scans metadata
+  fields (including embedded URL userinfo), optionally masks account labels
+  (--mask-account), and commits PNG + HTML atomically only after ALL checks pass.
 """
 
 from __future__ import annotations
@@ -33,9 +37,11 @@ import zlib
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
-NAME_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}$")
+NAME_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,79}$")
 PNG_SIG = b"\x89PNG\r\n\x1a\n"
 MAX_ORCA_HTML_BYTES = 512 * 1024
+MAX_ORCA_IMAGE_BYTES = 8 * 1024 * 1024
+EMBEDDED_URL_RE = re.compile(r"https?://[^\s<>\"']+", re.IGNORECASE)
 
 SECRET_QUERY_PARAMS = frozenset({
     "token",
@@ -109,10 +115,25 @@ def validate_name(name: str) -> str:
     if not isinstance(name, str) or not NAME_RE.fullmatch(name) or ".." in name:
         raise RenderError(
             "invalid_name",
-            "Output --name must match ^[a-z0-9][a-z0-9._-]{0,63}$ without '..'.",
+            "Output --name must match ^[a-z0-9][a-z0-9._-]{0,79}$ without '..'.",
             {"name": name},
         )
     return name
+
+
+def mask_account_identifier(account: str) -> str:
+    """Mask an email or username for shareable QR cards without exposing full identity."""
+    text = account.strip()
+    if "@" in text:
+        local, domain = text.split("@", 1)
+        if len(local) <= 2:
+            masked_local = local[:1] + "***"
+        else:
+            masked_local = f"{local[0]}***{local[-1]}"
+        return f"{masked_local}@{domain}"
+    if len(text) <= 2:
+        return text[:1] + "***"
+    return f"{text[0]}***{text[-1]}"
 
 
 def _looks_like_auth_secret(value: str) -> bool:
@@ -147,6 +168,15 @@ def check_metadata_for_secrets(metadata: Dict[str, Optional[str]]) -> None:
                     "secret_in_metadata",
                     f"Secret-like token ({rule_name}) rejected in metadata field '{field}'.",
                     {"field": field, "rule": rule_name},
+                )
+        for url_match in EMBEDDED_URL_RE.finditer(value):
+            raw_url = url_match.group(0).rstrip(".,;)")
+            parsed_url = urllib.parse.urlsplit(raw_url)
+            if parsed_url.username is not None or parsed_url.password is not None:
+                raise RenderError(
+                    "secret_in_metadata",
+                    f"Embedded URL userinfo rejected in metadata field '{field}'.",
+                    {"field": field, "rule": "url_userinfo"},
                 )
         if "?" in value or ("#" in value and "=" in value):
             parsed = urllib.parse.urlsplit(value)
@@ -204,13 +234,6 @@ def _ensure_regular_input(path: Path, label: str) -> None:
         raise RenderError("unreadable_input", f"{label} is not readable: {path}", {"path": str(path)})
 
 
-def _png_dimensions(data: bytes) -> Optional[Tuple[int, int]]:
-    if len(data) < 24 or not data.startswith(PNG_SIG) or data[12:16] != b"IHDR":
-        return None
-    w, h = struct.unpack(">II", data[16:24])
-    return w, h
-
-
 def _paeth_predictor(a: int, b: int, c: int) -> int:
     p = a + b - c
     pa = abs(p - a)
@@ -228,52 +251,80 @@ def _png_chunk(chunk_type: bytes, data: bytes) -> bytes:
     return struct.pack(">I", len(data)) + chunk_type + data + struct.pack(">I", crc)
 
 
-def _stdlib_crop_and_scale_png(
-    src_bytes: bytes, crop: Optional[Tuple[int, int, int, int]], scale: int
-) -> bytes:
-    """Pure-stdlib 8-bit non-interlaced PNG crop + nearest-neighbor scale."""
+def _stdlib_decode_png_rgba(src_bytes: bytes) -> Tuple[int, int, bytes]:
+    """Strictly decode a non-interlaced PNG (color types 0/2/3/4/6, bit depth 1/2/4/8) to canonical RGBA."""
     if not src_bytes.startswith(PNG_SIG):
-        raise RenderError("unsupported_format", "Pure-stdlib crop supports PNG inputs only.")
+        raise RenderError("invalid_png", "Data does not start with a PNG signature.")
 
     pos = 8
     ihdr_data: Optional[bytes] = None
+    plte_data: Optional[bytes] = None
+    trns_data: Optional[bytes] = None
     idat_parts: List[bytes] = []
+    saw_iend = False
+
     while pos + 8 <= len(src_bytes):
         length, ctype = struct.unpack(">I4s", src_bytes[pos : pos + 8])
         pos += 8
+        if pos + length + 4 > len(src_bytes):
+            raise RenderError("invalid_png", "PNG chunk is truncated.")
         chunk_data = src_bytes[pos : pos + length]
-        pos += length + 4  # skip CRC
+        crc_expected = struct.unpack(">I", src_bytes[pos + length : pos + length + 4])[0]
+        crc_actual = zlib.crc32(ctype + chunk_data) & 0xFFFFFFFF
+        if crc_actual != crc_expected:
+            raise RenderError("invalid_png", f"PNG chunk {ctype.decode('ascii', errors='replace')} CRC mismatch.")
+        pos += length + 4
         if ctype == b"IHDR":
             ihdr_data = chunk_data
+        elif ctype == b"PLTE":
+            plte_data = chunk_data
+        elif ctype == b"tRNS":
+            trns_data = chunk_data
         elif ctype == b"IDAT":
             idat_parts.append(chunk_data)
         elif ctype == b"IEND":
+            saw_iend = True
             break
 
-    if ihdr_data is None or len(ihdr_data) != 13 or not idat_parts:
-        raise RenderError("invalid_png", "PNG is missing valid IHDR or IDAT chunks.")
+    if ihdr_data is None or len(ihdr_data) != 13 or not idat_parts or not saw_iend:
+        raise RenderError("invalid_png", "PNG is incomplete (missing valid IHDR, IDAT, or IEND).")
 
     width, height, bit_depth, color_type, compression, filter_method, interlace = struct.unpack(
         ">IIBBBBB", ihdr_data
     )
-    channels_map = {0: 1, 2: 3, 4: 2, 6: 4}
-    if bit_depth != 8 or color_type not in channels_map or compression != 0 or filter_method != 0 or interlace != 0:
+    if width <= 0 or height <= 0:
+        raise RenderError("invalid_png", "PNG has invalid zero dimensions.")
+    if compression != 0 or filter_method != 0 or interlace != 0:
+        raise RenderError("unsupported_png_mode", "Interlaced or non-standard PNG compression is unsupported.")
+
+    allowed_depths = {
+        0: (1, 2, 4, 8),
+        2: (8,),
+        3: (1, 2, 4, 8),
+        4: (8,),
+        6: (8,),
+    }
+    if color_type not in allowed_depths or bit_depth not in allowed_depths[color_type]:
         raise RenderError(
             "unsupported_png_mode",
-            "Pure-stdlib crop supports 8-bit non-interlaced Gray/RGB/GrayA/RGBA PNGs; install ffmpeg for other modes.",
+            f"Unsupported PNG color_type={color_type}, bit_depth={bit_depth}.",
         )
 
-    bpp = channels_map[color_type]
-    stride = width * bpp
+    samples_per_pixel = {0: 1, 2: 3, 3: 1, 4: 2, 6: 4}[color_type]
+    bits_per_row = width * samples_per_pixel * bit_depth
+    stride = (bits_per_row + 7) // 8
+    filter_bpp = max(1, (samples_per_pixel * bit_depth + 7) // 8)
+
     try:
         raw = zlib.decompress(b"".join(idat_parts))
     except zlib.error as exc:
         raise RenderError("invalid_png", f"Failed to decompress PNG IDAT: {exc}") from exc
 
     expected_len = height * (stride + 1)
-    if len(raw) < expected_len:
-        raise RenderError("invalid_png", "PNG image data is truncated.")
+    if len(raw) != expected_len:
+        raise RenderError("invalid_png", "Decompressed PNG scanline length does not match IHDR.")
 
+    # Unfilter scanlines
     rows: List[bytearray] = []
     prev = bytearray(stride)
     offset = 0
@@ -285,27 +336,128 @@ def _stdlib_crop_and_scale_png(
         if ftype == 0:
             pass
         elif ftype == 1:
-            for i in range(bpp, stride):
-                scan[i] = (scan[i] + scan[i - bpp]) & 0xFF
+            for i in range(filter_bpp, stride):
+                scan[i] = (scan[i] + scan[i - filter_bpp]) & 0xFF
         elif ftype == 2:
             for i in range(stride):
                 scan[i] = (scan[i] + prev[i]) & 0xFF
         elif ftype == 3:
             for i in range(stride):
-                left = scan[i - bpp] if i >= bpp else 0
+                left = scan[i - filter_bpp] if i >= filter_bpp else 0
                 up = prev[i]
                 scan[i] = (scan[i] + ((left + up) >> 1)) & 0xFF
         elif ftype == 4:
             for i in range(stride):
-                left = scan[i - bpp] if i >= bpp else 0
+                left = scan[i - filter_bpp] if i >= filter_bpp else 0
                 up = prev[i]
-                up_left = prev[i - bpp] if i >= bpp else 0
+                up_left = prev[i - filter_bpp] if i >= filter_bpp else 0
                 scan[i] = (scan[i] + _paeth_predictor(left, up, up_left)) & 0xFF
         else:
             raise RenderError("invalid_png", f"Unknown PNG scanline filter type: {ftype}")
         rows.append(scan)
         prev = scan
 
+    # Convert to canonical RGBA
+    rgba = bytearray(width * height * 4)
+    out_pos = 0
+
+    if color_type == 6:
+        rgba = bytearray(b"".join(rows))
+    elif color_type == 2:
+        if trns_data is not None and len(trns_data) == 6:
+            r_t, g_t, b_t = struct.unpack(">HHH", trns_data)
+            trns_rgb = (r_t & 0xFF, g_t & 0xFF, b_t & 0xFF)
+            for scan in rows:
+                for i in range(0, stride, 3):
+                    r, g, b = scan[i], scan[i + 1], scan[i + 2]
+                    a = 0 if (r, g, b) == trns_rgb else 255
+                    rgba[out_pos] = r
+                    rgba[out_pos + 1] = g
+                    rgba[out_pos + 2] = b
+                    rgba[out_pos + 3] = a
+                    out_pos += 4
+        else:
+            rgb_all = b"".join(rows)
+            rgba[0::4] = rgb_all[0::3]
+            rgba[1::4] = rgb_all[1::3]
+            rgba[2::4] = rgb_all[2::3]
+            rgba[3::4] = b"\xff" * (width * height)
+    elif color_type == 4:
+        ga_all = b"".join(rows)
+        g_chan = ga_all[0::2]
+        rgba[0::4] = g_chan
+        rgba[1::4] = g_chan
+        rgba[2::4] = g_chan
+        rgba[3::4] = ga_all[1::2]
+    elif color_type == 0:
+        max_val = (1 << bit_depth) - 1
+        trns_gray: Optional[int] = None
+        if trns_data is not None and len(trns_data) == 2:
+            trns_gray = struct.unpack(">H", trns_data)[0] & max_val
+        if bit_depth == 8 and trns_gray is None:
+            g_all = b"".join(rows)
+            rgba[0::4] = g_all
+            rgba[1::4] = g_all
+            rgba[2::4] = g_all
+            rgba[3::4] = b"\xff" * (width * height)
+        else:
+            mask = max_val
+            for scan in rows:
+                for x in range(width):
+                    if bit_depth == 8:
+                        sample = scan[x]
+                    else:
+                        bit_pos = x * bit_depth
+                        byte_val = scan[bit_pos >> 3]
+                        shift = 8 - bit_depth - (bit_pos & 7)
+                        sample = (byte_val >> shift) & mask
+                    g = (sample * 255) // max_val
+                    a = 0 if (trns_gray is not None and sample == trns_gray) else 255
+                    rgba[out_pos] = g
+                    rgba[out_pos + 1] = g
+                    rgba[out_pos + 2] = g
+                    rgba[out_pos + 3] = a
+                    out_pos += 4
+    elif color_type == 3:
+        if plte_data is None or len(plte_data) < 3 or len(plte_data) % 3 != 0:
+            raise RenderError("invalid_png", "Indexed PNG is missing a valid PLTE chunk.")
+        palette_len = len(plte_data) // 3
+        palette: List[Tuple[int, int, int, int]] = []
+        for idx in range(palette_len):
+            r = plte_data[idx * 3]
+            g = plte_data[idx * 3 + 1]
+            b = plte_data[idx * 3 + 2]
+            a = trns_data[idx] if (trns_data is not None and idx < len(trns_data)) else 255
+            palette.append((r, g, b, a))
+        mask = (1 << bit_depth) - 1
+        for scan in rows:
+            for x in range(width):
+                if bit_depth == 8:
+                    p_idx = scan[x]
+                else:
+                    bit_pos = x * bit_depth
+                    byte_val = scan[bit_pos >> 3]
+                    shift = 8 - bit_depth - (bit_pos & 7)
+                    p_idx = (byte_val >> shift) & mask
+                if p_idx >= palette_len:
+                    raise RenderError("invalid_png", "Indexed PNG pixel references out-of-range PLTE entry.")
+                r, g, b, a = palette[p_idx]
+                rgba[out_pos] = r
+                rgba[out_pos + 1] = g
+                rgba[out_pos + 2] = b
+                rgba[out_pos + 3] = a
+                out_pos += 4
+
+    return width, height, bytes(rgba)
+
+
+def _crop_and_scale_rgba(
+    width: int,
+    height: int,
+    rgba: bytes,
+    crop: Optional[Tuple[int, int, int, int]],
+    scale: int,
+) -> Tuple[int, int, bytes]:
     if crop is not None:
         x, y, w, h = crop
         if x + w > width or y + h > height:
@@ -317,105 +469,228 @@ def _stdlib_crop_and_scale_png(
     else:
         x, y, w, h = 0, 0, width, height
 
+    if x == 0 and y == 0 and w == width and h == height and scale == 1:
+        return width, height, rgba
+
     out_w = w * scale
     out_h = h * scale
-    out_raw = bytearray()
+    out = bytearray(out_w * out_h * 4)
+    src_stride = width * 4
+    dst_pos = 0
     for row_idx in range(y, y + h):
-        src_row = rows[row_idx]
+        row_start = row_idx * src_stride + x * 4
+        row_slice = rgba[row_start : row_start + w * 4]
         if scale == 1:
-            sliced = bytes(src_row[x * bpp : (x + w) * bpp])
-            out_raw.append(0)
-            out_raw.extend(sliced)
+            out[dst_pos : dst_pos + w * 4] = row_slice
+            dst_pos += w * 4
         else:
-            scaled_row = bytearray()
-            for col in range(x, x + w):
-                pixel = src_row[col * bpp : (col + 1) * bpp]
-                scaled_row.extend(pixel * scale)
+            scaled_row = bytearray(out_w * 4)
+            s_pos = 0
+            for col in range(w):
+                pix = row_slice[col * 4 : col * 4 + 4]
+                for _ in range(scale):
+                    scaled_row[s_pos : s_pos + 4] = pix
+                    s_pos += 4
             for _ in range(scale):
-                out_raw.append(0)
-                out_raw.extend(scaled_row)
-
-    new_ihdr = struct.pack(">IIBBBBB", out_w, out_h, 8, color_type, 0, 0, 0)
-    compressed = zlib.compress(bytes(out_raw), level=6)
-    return PNG_SIG + _png_chunk(b"IHDR", new_ihdr) + _png_chunk(b"IDAT", compressed) + _png_chunk(b"IEND", b"")
+                out[dst_pos : dst_pos + out_w * 4] = scaled_row
+                dst_pos += out_w * 4
+    return out_w, out_h, bytes(out)
 
 
-def _crop_via_ffmpeg(
+def _encode_clean_png_from_rgba(width: int, height: int, rgba: bytes) -> bytes:
+    """Encode clean ancillary-chunk-free PNG (IHDR + IDAT + IEND only)."""
+    all_opaque = rgba[3::4] == (b"\xff" * (width * height))
+
+    raw = bytearray()
+    if all_opaque:
+        color_type = 2
+        rgb = bytearray(width * height * 3)
+        rgb[0::3] = rgba[0::4]
+        rgb[1::3] = rgba[1::4]
+        rgb[2::3] = rgba[2::4]
+        row_bytes = width * 3
+        for y in range(height):
+            raw.append(0)
+            row_start = y * row_bytes
+            raw.extend(rgb[row_start : row_start + row_bytes])
+    else:
+        color_type = 6
+        row_bytes = width * 4
+        for y in range(height):
+            raw.append(0)
+            row_start = y * row_bytes
+            raw.extend(rgba[row_start : row_start + row_bytes])
+
+    ihdr = struct.pack(">IIBBBBB", width, height, 8, color_type, 0, 0, 0)
+    compressed = zlib.compress(bytes(raw), level=6)
+    return PNG_SIG + _png_chunk(b"IHDR", ihdr) + _png_chunk(b"IDAT", compressed) + _png_chunk(b"IEND", b"")
+
+
+def _pixel_sha256(width: int, height: int, rgba: bytes) -> str:
+    hasher = hashlib.sha256()
+    hasher.update(struct.pack(">II", width, height))
+    hasher.update(rgba)
+    return hasher.hexdigest()
+
+
+def _convert_to_png_via_ffmpeg(ffmpeg_bin: str, src_path: Path) -> Optional[bytes]:
+    with tempfile.TemporaryDirectory(prefix="qr-ff-") as tmp_dir:
+        out_path = Path(tmp_dir) / "decoded.png"
+        cmd = [
+            ffmpeg_bin,
+            "-y",
+            "-v",
+            "error",
+            "-xerror",
+            "-i",
+            str(src_path),
+            "-map_metadata",
+            "-1",
+            "-pix_fmt",
+            "rgba",
+            "-frames:v",
+            "1",
+            str(out_path),
+        ]
+        try:
+            proc = subprocess.run(cmd, capture_output=True, text=True, check=False, timeout=60)
+        except (OSError, subprocess.SubprocessError):
+            return None
+        if proc.returncode != 0 or not out_path.is_file():
+            return None
+        return out_path.read_bytes()
+
+
+def _convert_to_png_via_sips(sips_bin: str, src_path: Path) -> Optional[bytes]:
+    with tempfile.TemporaryDirectory(prefix="qr-sips-") as tmp_dir:
+        out_path = Path(tmp_dir) / "decoded.png"
+        cmd = [sips_bin, "-s", "format", "png", str(src_path), "--out", str(out_path)]
+        try:
+            proc = subprocess.run(cmd, capture_output=True, text=True, check=False, timeout=60)
+        except (OSError, subprocess.SubprocessError):
+            return None
+        if proc.returncode != 0 or not out_path.is_file():
+            return None
+        return out_path.read_bytes()
+
+
+def _decode_image_to_rgba(
+    src_path: Path, src_bytes: bytes, img_fmt: str
+) -> Tuple[int, int, bytes, str]:
+    """Decode any supported PNG/JPEG/WebP image into canonical RGBA with chained fallback."""
+    if img_fmt == "png":
+        try:
+            w, h, rgba = _stdlib_decode_png_rgba(src_bytes)
+            return w, h, rgba, "stdlib-png"
+        except RenderError as stdlib_err:
+            if stdlib_err.code != "unsupported_png_mode":
+                raise
+            # Exotic PNG (e.g. interlaced/16-bit): try ffmpeg, then macOS sips
+            ffmpeg_bin = shutil.which("ffmpeg")
+            if ffmpeg_bin:
+                converted = _convert_to_png_via_ffmpeg(ffmpeg_bin, src_path)
+                if converted:
+                    w, h, rgba = _stdlib_decode_png_rgba(converted)
+                    return w, h, rgba, "ffmpeg+stdlib-png"
+            sips_bin = shutil.which("sips") if sys.platform == "darwin" else None
+            if sips_bin:
+                converted = _convert_to_png_via_sips(sips_bin, src_path)
+                if converted:
+                    w, h, rgba = _stdlib_decode_png_rgba(converted)
+                    return w, h, rgba, "sips+stdlib-png"
+            raise stdlib_err
+
+    # JPEG / WebP: chained ffmpeg -> macOS sips -> pure-stdlib PNG decode
+    ffmpeg_bin = shutil.which("ffmpeg")
+    if ffmpeg_bin:
+        converted = _convert_to_png_via_ffmpeg(ffmpeg_bin, src_path)
+        if converted:
+            w, h, rgba = _stdlib_decode_png_rgba(converted)
+            return w, h, rgba, "ffmpeg+stdlib-png"
+    sips_bin = shutil.which("sips") if sys.platform == "darwin" else None
+    if sips_bin:
+        converted = _convert_to_png_via_sips(sips_bin, src_path)
+        if converted:
+            w, h, rgba = _stdlib_decode_png_rgba(converted)
+            return w, h, rgba, "sips+stdlib-png"
+    raise RenderError(
+        "missing_image_tool",
+        f"Decoding {img_fmt.upper()} inputs requires ffmpeg (or sips on macOS).",
+    )
+
+
+def _crop_with_ffmpeg_optional(
     ffmpeg_bin: str,
     src_path: Path,
-    dst_path: Path,
     crop: Optional[Tuple[int, int, int, int]],
     scale: int,
-) -> None:
+    expected_w: int,
+    expected_h: int,
+) -> Optional[Tuple[bytes, int, int, bytes]]:
+    """Try ffmpeg crop/neighbor-scale with strict decoded geometry verification."""
     filters: List[str] = []
     if crop is not None:
         x, y, w, h = crop
         filters.append(f"crop={w}:{h}:{x}:{y}")
     if scale > 1:
         filters.append(f"scale=iw*{scale}:ih*{scale}:flags=neighbor")
-    cmd = [ffmpeg_bin, "-y", "-v", "error", "-i", str(src_path)]
-    if filters:
-        cmd.extend(["-vf", ",".join(filters)])
-    cmd.extend(["-frames:v", "1", str(dst_path)])
-    proc = subprocess.run(cmd, capture_output=True, text=True, check=False, timeout=60)
-    if proc.returncode != 0 or not dst_path.is_file():
-        raise RenderError(
-            "crop_failed",
-            f"ffmpeg image processing failed: {proc.stderr.strip() or 'unknown error'}",
-        )
-
-
-def _crop_via_sips(
-    sips_bin: str,
-    src_path: Path,
-    dst_path: Path,
-    crop: Optional[Tuple[int, int, int, int]],
-    scale: int,
-) -> None:
-    cmd = [sips_bin]
-    if crop is not None:
-        x, y, w, h = crop
-        cmd.extend(["--cropOffset", str(y), str(x), "-c", str(h), str(w)])
-        if scale > 1:
-            cmd.extend(["-z", str(h * scale), str(w * scale)])
-    elif scale > 1:
-        dims = _png_dimensions(src_path.read_bytes())
-        if dims is None:
-            raise RenderError("crop_failed", "sips scaling without --crop requires PNG dimensions or ffmpeg.")
-        cmd.extend(["-z", str(dims[1] * scale), str(dims[0] * scale)])
-    cmd.extend(["-s", "format", "png", str(src_path), "--out", str(dst_path)])
-    proc = subprocess.run(cmd, capture_output=True, text=True, check=False, timeout=60)
-    if proc.returncode != 0 or not dst_path.is_file():
-        raise RenderError(
-            "crop_failed",
-            f"sips image processing failed: {proc.stderr.strip() or 'unknown error'}",
-        )
-
-
-def _atomic_write_bytes(target: Path, output_dir: Path, payload: bytes) -> None:
-    if target.is_symlink():
-        raise RenderError("symlink_violation", f"Refusing to overwrite symlinked output: {target}")
-    resolved_root = output_dir.resolve()
-    resolved_target = target.resolve()
-    if not resolved_target.is_relative_to(resolved_root):
-        raise RenderError("path_traversal", "Resolved output path escapes output directory.")
-    fd, tmp_name = tempfile.mkstemp(prefix=".tmp-", suffix=target.suffix, dir=str(output_dir))
-    tmp_path = Path(tmp_name)
-    try:
-        os.fchmod(fd, 0o600)
-        with os.fdopen(fd, "wb") as handle:
-            handle.write(payload)
-            handle.flush()
-            os.fsync(handle.fileno())
-        if target.is_symlink():
-            raise RenderError("symlink_violation", f"Refusing to overwrite symlinked output: {target}")
-        os.replace(str(tmp_path), str(target))
-    except Exception:
+    with tempfile.TemporaryDirectory(prefix="qr-ffcrop-") as tmp_dir:
+        out_path = Path(tmp_dir) / "out.png"
+        cmd = [ffmpeg_bin, "-y", "-v", "error", "-xerror", "-i", str(src_path), "-map_metadata", "-1"]
+        if filters:
+            cmd.extend(["-vf", ",".join(filters)])
+        cmd.extend(["-frames:v", "1", str(out_path)])
         try:
-            if tmp_path.exists():
-                tmp_path.unlink()
-        except OSError:
-            pass
+            proc = subprocess.run(cmd, capture_output=True, text=True, check=False, timeout=60)
+        except (OSError, subprocess.SubprocessError):
+            return None
+        if proc.returncode != 0 or not out_path.is_file():
+            return None
+        out_bytes = out_path.read_bytes()
+        try:
+            w, h, rgba = _stdlib_decode_png_rgba(out_bytes)
+        except RenderError:
+            return None
+        if w != expected_w or h != expected_h:
+            return None
+        # Re-encode cleanly so zero ancillary chunks survive
+        clean_bytes = _encode_clean_png_from_rgba(w, h, rgba)
+        return clean_bytes, w, h, rgba
+
+
+def _stage_and_commit_files(output_dir: Path, items: List[Tuple[Path, bytes]]) -> None:
+    """Stage all outputs in temp files inside output_dir, then commit atomically."""
+    resolved_root = output_dir.resolve()
+    staged: List[Tuple[Path, Path]] = []
+    try:
+        for target, payload in items:
+            if target.is_symlink():
+                raise RenderError("symlink_violation", f"Refusing to overwrite symlinked output: {target}")
+            resolved_target = target.resolve()
+            if not resolved_target.is_relative_to(resolved_root):
+                raise RenderError("path_traversal", "Resolved output path escapes output directory.")
+            fd, tmp_name = tempfile.mkstemp(prefix=".tmp-", suffix=target.suffix, dir=str(output_dir))
+            tmp_path = Path(tmp_name)
+            os.fchmod(fd, 0o600)
+            with os.fdopen(fd, "wb") as handle:
+                handle.write(payload)
+                handle.flush()
+                os.fsync(handle.fileno())
+            staged.append((tmp_path, target))
+
+        # Re-verify symlink safety immediately before commit
+        for _, target in staged:
+            if target.is_symlink():
+                raise RenderError("symlink_violation", f"Refusing to overwrite symlinked output: {target}")
+        for tmp_path, target in staged:
+            os.replace(str(tmp_path), str(target))
+    except Exception:
+        for tmp_path, _ in staged:
+            try:
+                if tmp_path.exists():
+                    tmp_path.unlink()
+            except OSError:
+                pass
         raise
 
 
@@ -598,22 +873,27 @@ class _JsonArgumentParser(argparse.ArgumentParser):
 def build_parser() -> argparse.ArgumentParser:
     parser = _JsonArgumentParser(
         prog="render_qr_card.py",
-        description="Crop, hash-check, and render a mobile payment QR card.",
+        description="Decode, crop, pixel-hash, and render a mobile payment QR card.",
     )
     parser.add_argument("--screenshot", required=True, help="Input PNG/JPEG/WebP screenshot path.")
     parser.add_argument(
         "--output-dir",
         help="Output directory (defaults to ORCA_CHAT_SCRATCH_DIR when set).",
     )
-    parser.add_argument("--name", required=True, help="Safe output basename slug (a-z0-9._-).")
+    parser.add_argument("--name", required=True, help="Safe output basename slug (a-z0-9._-, max 80 chars).")
     parser.add_argument("--crop", help="Optional crop region 'x,y,w,h'.")
     parser.add_argument("--scale", type=int, default=1, help="Integer upscale factor 1..4 (default 1).")
     parser.add_argument(
         "--previous-qr",
-        help="Optional prior QR PNG path; exits 2 if the new QR SHA-256 matches it.",
+        help="Optional prior QR image path; exits 2 if normalized pixel_sha256 matches.",
     )
     parser.add_argument("--provider-name", help="Provider display name.")
-    parser.add_argument("--account", help="Non-secret account identifier.")
+    parser.add_argument("--account", help="Non-secret account identifier (omit or pass --mask-account for shareable cards).")
+    parser.add_argument(
+        "--mask-account",
+        action="store_true",
+        help="Mask --account (e.g. u***r@example.com) before embedding in HTML.",
+    )
     parser.add_argument("--current-balance", help="Observed balance before top-up.")
     parser.add_argument("--credit-amount", help="Target credit amount to add.")
     parser.add_argument("--payable-amount", help="Checkout payable amount including fees.")
@@ -623,7 +903,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--emit-orca-html",
         action="store_true",
-        help="Also emit <name>.html and an ::orca-visual directive.",
+        help="Also emit <name>.html (<= 512 KB, PNG <= 8 MB) and an ::orca-visual directive.",
     )
     return parser
 
@@ -657,16 +937,11 @@ def run(args: argparse.Namespace) -> int:
             "Input --screenshot must have valid PNG, JPEG, or WebP magic bytes.",
         )
 
-    prev_hash: Optional[str] = None
-    if args.previous_qr:
-        prev_path = Path(os.path.expanduser(args.previous_qr))
-        _ensure_regular_input(prev_path, "--previous-qr")
-        prev_hash = hashlib.sha256(prev_path.read_bytes()).hexdigest()
-
+    # Check raw metadata for secrets BEFORE masking or rendering
     generated_at = args.generated_at or datetime.datetime.now(datetime.timezone.utc).strftime(
         "%Y-%m-%dT%H:%M:%SZ"
     )
-    metadata: Dict[str, Optional[str]] = {
+    raw_metadata: Dict[str, Optional[str]] = {
         "provider_name": args.provider_name,
         "account": args.account,
         "current_balance": args.current_balance,
@@ -676,65 +951,78 @@ def run(args: argparse.Namespace) -> int:
         "payment_method": args.payment_method,
         "generated_at": generated_at,
     }
-    check_metadata_for_secrets(metadata)
+    check_metadata_for_secrets(raw_metadata)
 
-    # Pre-validate crop bounds when PNG header is readable
-    if crop is not None and img_fmt == "png":
-        dims = _png_dimensions(src_bytes)
-        if dims is not None:
-            img_w, img_h = dims
-            cx, cy, cw, ch = crop
-            if cx + cw > img_w or cy + ch > img_h:
-                raise RenderError(
-                    "crop_out_of_bounds",
-                    f"Crop ({cx},{cy},{cw},{ch}) exceeds screenshot dimensions ({img_w}x{img_h}).",
-                    {"width": img_w, "height": img_h, "crop": [cx, cy, cw, ch]},
-                )
+    display_metadata = dict(raw_metadata)
+    if args.mask_account and display_metadata.get("account"):
+        display_metadata["account"] = mask_account_identifier(display_metadata["account"] or "")
 
-    output_dir.mkdir(parents=True, mode=0o700, exist_ok=True)
-    png_filename = f"{name}.png"
-    out_png = output_dir / png_filename
-    if out_png.is_symlink():
-        raise RenderError("symlink_violation", f"Refusing symlinked target PNG: {out_png}")
+    # Decode previous QR pixels first (if provided)
+    prev_file_hash: Optional[str] = None
+    prev_pixel_hash: Optional[str] = None
+    if args.previous_qr:
+        prev_path = Path(os.path.expanduser(args.previous_qr))
+        _ensure_regular_input(prev_path, "--previous-qr")
+        prev_bytes = prev_path.read_bytes()
+        prev_fmt = detect_image_format(prev_bytes[:16])
+        if prev_fmt is None:
+            raise RenderError("invalid_image_format", "--previous-qr must be a valid PNG, JPEG, or WebP image.")
+        prev_file_hash = hashlib.sha256(prev_bytes).hexdigest()
+        pw, ph, p_rgba, _ = _decode_image_to_rgba(prev_path, prev_bytes, prev_fmt)
+        prev_pixel_hash = _pixel_sha256(pw, ph, p_rgba)
 
-    # Produce output PNG bytes in an isolated temp stage before hashing & committing
-    crop_backend = "copy"
-    if crop is None and args.scale == 1 and img_fmt == "png":
-        out_png_bytes = src_bytes
-        crop_backend = "copy"
-    else:
-        ffmpeg_bin = shutil.which("ffmpeg")
-        sips_bin = shutil.which("sips") if sys.platform == "darwin" else None
-        if ffmpeg_bin:
-            with tempfile.TemporaryDirectory(prefix="qr-crop-") as tmp_dir:
-                staged_out = Path(tmp_dir) / "out.png"
-                _crop_via_ffmpeg(ffmpeg_bin, src_path, staged_out, crop, args.scale)
-                out_png_bytes = staged_out.read_bytes()
-            crop_backend = "ffmpeg"
-        elif sips_bin:
-            with tempfile.TemporaryDirectory(prefix="qr-crop-") as tmp_dir:
-                staged_out = Path(tmp_dir) / "out.png"
-                _crop_via_sips(sips_bin, src_path, staged_out, crop, args.scale)
-                out_png_bytes = staged_out.read_bytes()
-            crop_backend = "sips"
-        elif img_fmt == "png":
-            out_png_bytes = _stdlib_crop_and_scale_png(src_bytes, crop, args.scale)
-            crop_backend = "stdlib-png"
-        else:
+    # Fully decode source image to validate stream integrity and exact bounds
+    src_w, src_h, src_rgba, decode_backend = _decode_image_to_rgba(src_path, src_bytes, img_fmt)
+    if crop is not None:
+        cx, cy, cw, ch = crop
+        if cx + cw > src_w or cy + ch > src_h:
             raise RenderError(
-                "missing_image_tool",
-                f"Processing {img_fmt.upper()} inputs requires ffmpeg (or sips on macOS).",
+                "crop_out_of_bounds",
+                f"Crop ({cx},{cy},{cw},{ch}) exceeds screenshot dimensions ({src_w}x{src_h}).",
+                {"width": src_w, "height": src_h, "crop": [cx, cy, cw, ch]},
             )
+        exp_w, exp_h = cw * args.scale, ch * args.scale
+    else:
+        exp_w, exp_h = src_w * args.scale, src_h * args.scale
 
-    qr_sha256 = hashlib.sha256(out_png_bytes).hexdigest()
-    if prev_hash is not None and qr_sha256 == prev_hash:
+    # Chained crop/encode: try ffmpeg when cropping/scaling, fall back cleanly to pure-stdlib RGBA crop/encode
+    out_png_bytes: Optional[bytes] = None
+    out_w, out_h, out_rgba = exp_w, exp_h, b""
+    crop_backend = decode_backend
+
+    if crop is not None or args.scale > 1:
+        ffmpeg_bin = shutil.which("ffmpeg")
+        if ffmpeg_bin:
+            ff_res = _crop_with_ffmpeg_optional(ffmpeg_bin, src_path, crop, args.scale, exp_w, exp_h)
+            if ff_res is not None:
+                out_png_bytes, out_w, out_h, out_rgba = ff_res
+                crop_backend = "ffmpeg"
+
+    if out_png_bytes is None:
+        out_w, out_h, out_rgba = _crop_and_scale_rgba(src_w, src_h, src_rgba, crop, args.scale)
+        out_png_bytes = _encode_clean_png_from_rgba(out_w, out_h, out_rgba)
+        if crop is None and args.scale == 1 and img_fmt == "png":
+            crop_backend = "stdlib-png-clean"
+        elif decode_backend == "sips+stdlib-png":
+            crop_backend = "sips+stdlib-png"
+        else:
+            crop_backend = "stdlib-png"
+
+    # Compute artifact and normalized pixel digests
+    file_sha256 = hashlib.sha256(out_png_bytes).hexdigest()
+    px_sha256 = _pixel_sha256(out_w, out_h, out_rgba)
+
+    if prev_pixel_hash is not None and px_sha256 == prev_pixel_hash:
         raise RenderError(
-            "duplicate_qr_hash",
-            "Rendered QR matches --previous-qr SHA-256; create a fresh payment order instead of reusing a stale QR.",
-            {"qr_sha256": qr_sha256},
+            "duplicate_qr_pixels",
+            "Rendered QR has identical pixel content to --previous-qr; create a fresh payment order instead of reusing a stale QR.",
+            {"pixel_sha256": px_sha256, "file_sha256": file_sha256},
         )
 
-    _atomic_write_bytes(out_png, output_dir, out_png_bytes)
+    # Enforce Orca 8 MB image budget AND prepare/validate HTML BEFORE publishing any file
+    png_filename = f"{name}.png"
+    out_png = output_dir / png_filename
+    items_to_commit: List[Tuple[Path, bytes]] = [(out_png, out_png_bytes)]
 
     html_path: Optional[Path] = None
     html_filename: Optional[str] = None
@@ -742,30 +1030,40 @@ def run(args: argparse.Namespace) -> int:
     directive: Optional[str] = None
 
     if args.emit_orca_html:
+        if len(out_png_bytes) > MAX_ORCA_IMAGE_BYTES:
+            raise RenderError(
+                "image_too_large",
+                f"Rendered PNG ({len(out_png_bytes)} bytes) exceeds Orca's 8 MB ({MAX_ORCA_IMAGE_BYTES} bytes) local-image limit.",
+                {"png_bytes": len(out_png_bytes), "max_bytes": MAX_ORCA_IMAGE_BYTES},
+            )
         html_filename = f"{name}.html"
         html_path = output_dir / html_filename
-        if html_path.is_symlink():
-            raise RenderError("symlink_violation", f"Refusing symlinked target HTML: {html_path}")
-        html_bytes = build_orca_html(png_filename, metadata)
-        _atomic_write_bytes(html_path, output_dir, html_bytes)
+        html_bytes = build_orca_html(png_filename, display_metadata)
         html_bytes_len = len(html_bytes)
+        items_to_commit.append((html_path, html_bytes))
         title_text = _sanitize_directive_title(
-            f"{metadata.get('provider_name') or 'API Top-Up'} — {metadata.get('payment_method') or 'Payment QR'}"
+            f"{display_metadata.get('provider_name') or 'API Top-Up'} — {display_metadata.get('payment_method') or 'Payment QR'}"
         )
         directive = f'::orca-visual{{file="{html_filename}" title="{title_text}"}}'
 
-    out_dims = _png_dimensions(out_png_bytes)
+    output_dir.mkdir(parents=True, mode=0o700, exist_ok=True)
+    _stage_and_commit_files(output_dir, items_to_commit)
+
     print(
         json.dumps(
             {
                 "status": "ok",
                 "qr_png_path": str(out_png),
                 "qr_png_filename": png_filename,
-                "qr_sha256": qr_sha256,
-                "dimensions": list(out_dims) if out_dims else None,
+                "png_bytes": len(out_png_bytes),
+                "qr_sha256": file_sha256,
+                "file_sha256": file_sha256,
+                "pixel_sha256": px_sha256,
+                "dimensions": [out_w, out_h],
                 "crop_backend": crop_backend,
-                "previous_qr_checked": prev_hash is not None,
-                "previous_qr_distinct": (prev_hash != qr_sha256) if prev_hash is not None else None,
+                "previous_qr_checked": prev_pixel_hash is not None,
+                "previous_qr_file_distinct": (prev_file_hash != file_sha256) if prev_file_hash is not None else None,
+                "previous_qr_distinct": (prev_pixel_hash != px_sha256) if prev_pixel_hash is not None else None,
                 "html_path": str(html_path) if html_path else None,
                 "html_filename": html_filename,
                 "html_bytes": html_bytes_len,
@@ -801,7 +1099,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 {
                     "status": "error",
                     "error": "unexpected_error",
-                    "message": str(exc),
+                    "message": f"Unexpected internal error ({type(exc).__name__}).",
                 },
                 indent=2,
                 ensure_ascii=False,

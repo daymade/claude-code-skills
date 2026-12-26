@@ -1,25 +1,34 @@
 #!/usr/bin/env python3
-"""Deterministic local registry, preferences store, and post-top-up hook runner.
+"""Deterministic local registry, preferences, receipts, and post-top-up hook runner.
 
 Implements Dependency Inversion for api-provider-topup:
-- Stores non-secret provider metadata and user preferences outside the Skill bundle
-  at `${API_PROVIDER_TOPUP_CONFIG_DIR:-${XDG_CONFIG_HOME:-~/.config}/api-provider-topup}`.
+- Stores non-secret provider metadata, preferences, and settlement receipts outside
+  the Skill bundle at
+  `${API_PROVIDER_TOPUP_CONFIG_DIR:-${XDG_CONFIG_HOME:-~/.config}/api-provider-topup}`.
 - Enforces strict slug allowlists, symlink rejection, atomic 0600/0700 writes,
-  fail-closed spend/payment defaults, recursive Anti-Secret Gate, live local
-  pointer checks, and fail-closed private-host post-top-up HTTP hooks.
+  immutable fail-closed payment invariants, structured URL/port/userinfo checks,
+  defense-in-depth Anti-Secret scanning, mode-scoped live prerequisite checks,
+  order-bound settlement verification, and origin-scoped private-host HTTP hooks.
 
 Exit codes:
-  0: Ready / operation succeeded.
+  0: Ready / operation succeeded (note: show-provider and list-providers also
+     return 0 on successful readback even when JSON `ready` is false).
   2: Invalid args, unsafe slug/path, symlink violation, malformed JSON,
-     secret-in-state violation, unconfirmed delete, or invalid/failed hook.
+     unsafe payment policy, secret-in-state violation, unconfirmed delete,
+     dry-run auth failure, or failed mutation/invalid hook config.
      Structured JSON error on stderr; zero unhandled tracebacks.
-  3: Valid execution needing context (`needs_context`) or disambiguation
-     (`ambiguous`). Structured JSON payload on stdout.
+  3: Valid execution needing context (`needs_context`), disambiguation
+     (`ambiguous`), or settlement reconciliation (`reconciliation_needed`).
+     Structured JSON payload on stdout.
+  4: Hook mutation (`--execute`) succeeded or `--verify-only` ran, but post-hook
+     verification readback failed or missed its expected value (retry safely
+     with `--verify-only` instead of repeating the write). Structured JSON on stdout.
 """
 
 from __future__ import annotations
 
 import argparse
+import datetime
 import ipaddress
 import json
 import math
@@ -31,7 +40,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Optional, Sequence, Set, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 
 SCHEMA_VERSION = 1
 
@@ -39,6 +48,8 @@ SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}$")
 ENV_VAR_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 JSON_PATH_RE = re.compile(r"^[A-Za-z0-9_.-]+$")
 HEADER_NAME_RE = re.compile(r"^[A-Za-z0-9-]+$")
+HEX64_RE = re.compile(r"^[0-9a-f]{64}$")
+EMBEDDED_URL_RE = re.compile(r"https?://[^\s<>\"']+", re.IGNORECASE)
 
 VALID_MODES = (
     "check-balance",
@@ -46,6 +57,13 @@ VALID_MODES = (
     "reissue-qr",
     "confirm-and-recover",
     "register",
+)
+
+VALID_RECEIPT_PHASES = (
+    "awaiting_payment",
+    "balance_confirmed",
+    "hook_executed",
+    "verified",
 )
 
 MODE_BLOCKING_SLOTS: Dict[str, Tuple[str, ...]] = {
@@ -87,8 +105,6 @@ CLEARABLE_PREF_FIELDS = frozenset({
     "preferred_payment_channels",
     "qr_output_mode",
     "max_autonomous_verification_probe_usd",
-    "require_explicit_user_payment_action",
-    "allow_auto_charge_saved_card",
 })
 
 ALLOWED_CREDENTIAL_KINDS = frozenset({
@@ -130,6 +146,7 @@ ALLOWED_POINTER_KEYS = frozenset({
     "post_topup_hook",
     "login_data_path",
     "item_ref",
+    "qr_pixel_sha256",
 })
 
 SAFE_POINTER_SUFFIXES = (
@@ -250,7 +267,23 @@ SECRET_VALUE_PATTERNS: Tuple[Tuple[str, re.Pattern], ...] = (
     ),
 )
 
-CGNAT_NET = ipaddress.ip_network("100.64.0.0/10")
+# Exact permitted destination networks under default allow_non_private_host=False.
+# Deliberately avoids Python's broader ip.is_private (which accepts RFC 5737/3849
+# documentation ranges such as 192.0.2.1 and 2001:db8::1) and link-local ranges.
+ALLOWED_PRIVATE_V4_NETS = (
+    ipaddress.ip_network("127.0.0.0/8"),
+    ipaddress.ip_network("10.0.0.0/8"),
+    ipaddress.ip_network("172.16.0.0/12"),
+    ipaddress.ip_network("192.168.0.0/16"),
+    ipaddress.ip_network("100.64.0.0/10"),  # RFC 6598 / Tailscale CGNAT
+)
+
+ALLOWED_PRIVATE_V6_NETS = (
+    ipaddress.ip_network("::1/128"),
+    ipaddress.ip_network("fc00::/7"),  # IPv6 ULA
+)
+
+SETTLEMENT_EPSILON = 1e-6
 
 
 class RegistryError(Exception):
@@ -271,6 +304,23 @@ def _is_num_not_bool(value: Any) -> bool:
     return isinstance(value, (int, float)) and not isinstance(value, bool)
 
 
+def _utc_now_iso() -> str:
+    return datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _json_equal(left: Any, right: Any) -> bool:
+    """Strict JSON equality: bool is never equal to int/float (False != 0, True != 1)."""
+    if isinstance(left, bool) or isinstance(right, bool):
+        return type(left) is type(right) and left == right
+    if isinstance(left, (int, float)) and isinstance(right, (int, float)):
+        return float(left) == float(right)
+    if isinstance(left, list) and isinstance(right, list):
+        return len(left) == len(right) and all(_json_equal(a, b) for a, b in zip(left, right))
+    if isinstance(left, dict) and isinstance(right, dict):
+        return left.keys() == right.keys() and all(_json_equal(left[k], right[k]) for k in left)
+    return type(left) is type(right) and left == right
+
+
 def validate_slug(slug: Any) -> str:
     if not isinstance(slug, str) or not SLUG_RE.fullmatch(slug) or ".." in slug:
         raise RegistryError(
@@ -282,20 +332,20 @@ def validate_slug(slug: Any) -> str:
 
 
 def resolve_config_dir() -> Path:
+    """Resolve config dir matching `${API_PROVIDER_TOPUP_CONFIG_DIR:-${XDG_CONFIG_HOME:-~/.config}/api-provider-topup}`."""
     override = os.environ.get("API_PROVIDER_TOPUP_CONFIG_DIR")
-    if override is not None:
-        if not override.strip():
-            raise RegistryError(
-                "invalid_config_dir",
-                "API_PROVIDER_TOPUP_CONFIG_DIR cannot be empty.",
-            )
-        return Path(os.path.expanduser(override))
+    if override and override.strip():
+        return Path(os.path.expanduser(override.strip()))
     xdg = os.environ.get("XDG_CONFIG_HOME")
     if xdg and xdg.strip():
-        base = Path(os.path.expanduser(xdg))
+        base = Path(os.path.expanduser(xdg.strip()))
     else:
         base = Path.home() / ".config"
     return base / "api-provider-topup"
+
+
+def _canonicalize_local_path(raw_path: str) -> str:
+    return str(Path(os.path.expanduser(raw_path.strip())).resolve())
 
 
 def _ensure_not_symlink(path: Path, label: str) -> None:
@@ -307,7 +357,9 @@ def _ensure_not_symlink(path: Path, label: str) -> None:
         )
 
 
-def _ensure_dir_safe(path: Path, label: str, create: bool = False) -> None:
+def _ensure_dir_safe(
+    path: Path, label: str, create: bool = False, enforce_mode: bool = False
+) -> None:
     _ensure_not_symlink(path, label)
     if path.exists():
         if not path.is_dir():
@@ -316,6 +368,8 @@ def _ensure_dir_safe(path: Path, label: str, create: bool = False) -> None:
                 f"Expected directory for {label}, found non-directory: {path}",
                 {"path": str(path), "label": label},
             )
+        if create or enforce_mode:
+            os.chmod(path, 0o700)
     elif create:
         path.mkdir(parents=True, mode=0o700, exist_ok=True)
         os.chmod(path, 0o700)
@@ -323,7 +377,7 @@ def _ensure_dir_safe(path: Path, label: str, create: bool = False) -> None:
 
 def _atomic_write_json(target: Path, payload: Dict[str, Any], label: str) -> None:
     parent = target.parent
-    _ensure_dir_safe(parent, f"{label} directory", create=True)
+    _ensure_dir_safe(parent, f"{label} directory", create=True, enforce_mode=True)
     _ensure_not_symlink(target, label)
     resolved_parent = parent.resolve()
     resolved_target = target.resolve()
@@ -361,13 +415,13 @@ def _read_json_file(path: Path, label: str) -> Dict[str, Any]:
     try:
         raw = path.read_bytes()
     except OSError as exc:
-        raise RegistryError("read_error", f"Failed to read {label}: {exc}", {"path": str(path)}) from exc
+        raise RegistryError("read_error", f"Failed to read {label}: {type(exc).__name__}", {"path": str(path)}) from exc
     try:
         text = raw.decode("utf-8")
     except UnicodeDecodeError as exc:
         raise RegistryError(
             "invalid_utf8",
-            f"{label} is not valid UTF-8: {exc}",
+            f"{label} is not valid UTF-8.",
             {"path": str(path)},
         ) from exc
     try:
@@ -375,7 +429,7 @@ def _read_json_file(path: Path, label: str) -> Dict[str, Any]:
     except json.JSONDecodeError as exc:
         raise RegistryError(
             "malformed_json",
-            f"{label} contains malformed JSON: {exc}",
+            f"{label} contains malformed JSON (line {exc.lineno}, col {exc.colno}).",
             {"path": str(path)},
         ) from exc
     if not isinstance(parsed, dict):
@@ -417,6 +471,16 @@ def _check_secret_string(value: str, field_path: str) -> None:
                 f"Secret-like value ({pattern_name}) is forbidden in persisted state at '{field_path}'.",
                 {"field": field_path, "rule": pattern_name},
             )
+    # Uniform embedded URL userinfo check across all string values
+    for url_match in EMBEDDED_URL_RE.finditer(value):
+        raw_url = url_match.group(0).rstrip(".,;)")
+        parsed = urllib.parse.urlsplit(raw_url)
+        if parsed.username is not None or parsed.password is not None:
+            raise RegistryError(
+                "secret_in_state",
+                f"Embedded URL userinfo is forbidden in persisted state at '{field_path}'.",
+                {"field": field_path, "rule": "url_userinfo"},
+            )
     if "?" in value or ("#" in value and "=" in value):
         parsed = urllib.parse.urlsplit(value)
         param_sources = []
@@ -449,7 +513,7 @@ def _is_forbidden_key(key: str) -> bool:
 
 
 def scan_for_secrets(obj: Any, path: str = "$") -> None:
-    """Recursively reject forbidden secret keys and secret-looking string values."""
+    """Secondary defense-in-depth scan rejecting forbidden keys and secret-shaped strings."""
     if isinstance(obj, dict):
         for key, value in obj.items():
             key_str = str(key)
@@ -468,31 +532,86 @@ def scan_for_secrets(obj: Any, path: str = "$") -> None:
         _check_secret_string(obj, path)
 
 
+def _validate_port(parsed: urllib.parse.SplitResult, field: str) -> Optional[int]:
+    netloc = parsed.netloc
+    hostport = netloc.rsplit("@", 1)[-1]
+    if hostport.startswith("["):
+        closing = hostport.find("]")
+        if closing == -1:
+            raise RegistryError("invalid_url", f"'{field}' has malformed IPv6 host syntax.", {"field": field})
+        rest = hostport[closing + 1 :]
+    else:
+        rest = hostport.partition(":")[1] + hostport.partition(":")[2] if ":" in hostport else ""
+    if rest:
+        if not rest.startswith(":") or not rest[1:].isdigit():
+            raise RegistryError(
+                "invalid_url",
+                f"'{field}' must specify a numeric TCP port in 1..65535.",
+                {"field": field},
+            )
+        port_num = int(rest[1:])
+        if port_num < 1 or port_num > 65535:
+            raise RegistryError(
+                "invalid_url",
+                f"'{field}' TCP port must be in 1..65535.",
+                {"field": field},
+            )
+        return port_num
+    try:
+        port_val = parsed.port
+    except ValueError as exc:
+        raise RegistryError(
+            "invalid_url",
+            f"'{field}' has an invalid TCP port.",
+            {"field": field},
+        ) from exc
+    if port_val is not None and (port_val < 1 or port_val > 65535):
+        raise RegistryError(
+            "invalid_url",
+            f"'{field}' TCP port must be in 1..65535.",
+            {"field": field},
+        )
+    return port_val
+
+
 def _validate_http_url(url: Any, field: str) -> str:
     if not isinstance(url, str) or not url.strip():
         raise RegistryError("invalid_schema", f"'{field}' must be a non-empty HTTP(S) URL.")
-    parsed = urllib.parse.urlsplit(url.strip())
+    cleaned = url.strip()
+    parsed = urllib.parse.urlsplit(cleaned)
     if parsed.scheme.lower() not in ("http", "https") or not parsed.hostname:
         raise RegistryError(
             "invalid_url",
             f"'{field}' must use an http or https URL with a valid hostname.",
             {"field": field, "scheme": parsed.scheme},
         )
-    if parsed.username or parsed.password:
+    if parsed.username is not None or parsed.password is not None:
         raise RegistryError(
             "secret_in_state",
             f"'{field}' must not contain embedded URL credentials.",
             {"field": field, "rule": "url_userinfo"},
         )
-    return url.strip()
+    _validate_port(parsed, field)
+    _check_secret_string(cleaned, field)
+    return cleaned
+
+
+def _url_origin(url: str) -> Tuple[str, str, int]:
+    parsed = urllib.parse.urlsplit(url)
+    scheme = parsed.scheme.lower()
+    host = (parsed.hostname or "").lower().rstrip(".")
+    port = parsed.port
+    if port is None:
+        port = 443 if scheme == "https" else 80
+    return scheme, host, port
 
 
 def is_private_or_loopback_host(hostname: str) -> bool:
-    """Return True only for localhost, loopback, RFC1918, ULA/link-local, or CGNAT 100.64.0.0/10."""
+    """Allow ONLY exact localhost or numeric IPs in Loopback, RFC1918, CGNAT 100.64/10, or IPv6 ULA."""
     host = hostname.strip().lower().rstrip(".")
     if not host:
         return False
-    if host in ("localhost", "localhost.localdomain"):
+    if host == "localhost":
         return True
     try:
         ip = ipaddress.ip_address(host)
@@ -500,13 +619,9 @@ def is_private_or_loopback_host(hostname: str) -> bool:
         return False
     if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
         ip = ip.ipv4_mapped
-    if ip.is_unspecified or ip.is_multicast:
-        return False
-    if ip.is_loopback or ip.is_private or ip.is_link_local:
-        return True
-    if isinstance(ip, ipaddress.IPv4Address) and ip in CGNAT_NET:
-        return True
-    return False
+    if isinstance(ip, ipaddress.IPv4Address):
+        return any(ip in net for net in ALLOWED_PRIVATE_V4_NETS)
+    return any(ip in net for net in ALLOWED_PRIVATE_V6_NETS)
 
 
 def _validate_hook_host_policy(url: str, allow_non_private: bool, field: str) -> None:
@@ -515,7 +630,7 @@ def _validate_hook_host_policy(url: str, allow_non_private: bool, field: str) ->
     if not allow_non_private and not is_private_or_loopback_host(hostname):
         raise RegistryError(
             "disallowed_hook_host",
-            f"Hook {field} host '{hostname}' is not private/loopback/CGNAT and allow_non_private_host is false.",
+            f"Hook {field} host '{hostname}' is outside allowed private/loopback/CGNAT CIDRs and allow_non_private_host is false.",
             {"field": field, "hostname": hostname},
         )
 
@@ -540,7 +655,7 @@ def _validate_str_list(value: Any, field: str) -> List[str]:
     return result
 
 
-def validate_credential_ref(ref: Any) -> Dict[str, Any]:
+def validate_credential_ref(ref: Any, normalize_paths: bool = False) -> Dict[str, Any]:
     if not isinstance(ref, dict):
         raise RegistryError("invalid_schema", "'credential_ref' must be an object.")
     kind = ref.get("kind")
@@ -551,20 +666,38 @@ def validate_credential_ref(ref: Any) -> Dict[str, Any]:
             {"kind": kind},
         )
     scan_for_secrets(ref, "$.credential_ref")
+    cleaned = dict(ref)
 
     if kind == "markdown_file":
-        _validate_non_empty_str(ref.get("path"), "credential_ref.path")
+        raw_path = _validate_non_empty_str(cleaned.get("path"), "credential_ref.path")
+        cleaned["path"] = _canonicalize_local_path(raw_path) if normalize_paths else raw_path
         for opt in ("email_pattern", "password_pattern", "section_hint"):
-            if opt in ref and ref[opt] is not None and not isinstance(ref[opt], str):
-                raise RegistryError("invalid_schema", f"'credential_ref.{opt}' must be a string.")
+            if opt in cleaned and cleaned[opt] is not None:
+                if not isinstance(cleaned[opt], str):
+                    raise RegistryError("invalid_schema", f"'credential_ref.{opt}' must be a string.")
+                if opt.endswith("_pattern") and cleaned[opt]:
+                    try:
+                        re.compile(cleaned[opt])
+                    except re.error as exc:
+                        raise RegistryError(
+                            "invalid_regex",
+                            f"'credential_ref.{opt}' is not a valid regex: {exc}",
+                            {"field": f"credential_ref.{opt}"},
+                        ) from exc
     elif kind == "browser_autofill":
-        _validate_non_empty_str(ref.get("origin_hint"), "credential_ref.origin_hint")
-        for opt in ("browser_profile", "login_data_path"):
-            if opt in ref and ref[opt] is not None:
-                _validate_non_empty_str(ref[opt], f"credential_ref.{opt}")
+        cleaned["origin_hint"] = _validate_http_url(
+            cleaned.get("origin_hint"), "credential_ref.origin_hint"
+        )
+        if "browser_profile" in cleaned and cleaned["browser_profile"] is not None:
+            cleaned["browser_profile"] = _validate_non_empty_str(
+                cleaned["browser_profile"], "credential_ref.browser_profile"
+            )
+        if "login_data_path" in cleaned and cleaned["login_data_path"] is not None:
+            ldp = _validate_non_empty_str(cleaned["login_data_path"], "credential_ref.login_data_path")
+            cleaned["login_data_path"] = _canonicalize_local_path(ldp) if normalize_paths else ldp
     elif kind == "env_var":
-        u_env = ref.get("username_env")
-        p_env = ref.get("password_env")
+        u_env = cleaned.get("username_env")
+        p_env = cleaned.get("password_env")
         if u_env is None and p_env is None:
             raise RegistryError(
                 "invalid_schema",
@@ -578,22 +711,24 @@ def validate_credential_ref(ref: Any) -> Dict[str, Any]:
                         f"'credential_ref.{opt}' must be a valid environment variable name.",
                     )
     elif kind == "keychain":
-        _validate_non_empty_str(ref.get("service"), "credential_ref.service")
-        _validate_non_empty_str(ref.get("account"), "credential_ref.account")
+        cleaned["service"] = _validate_non_empty_str(cleaned.get("service"), "credential_ref.service")
+        cleaned["account"] = _validate_non_empty_str(cleaned.get("account"), "credential_ref.account")
     elif kind == "password_manager_cli":
-        _validate_non_empty_str(ref.get("tool"), "credential_ref.tool")
-        _validate_non_empty_str(ref.get("item_ref"), "credential_ref.item_ref")
-        if "vault" in ref and ref["vault"] is not None:
-            _validate_non_empty_str(ref["vault"], "credential_ref.vault")
+        cleaned["tool"] = _validate_non_empty_str(cleaned.get("tool"), "credential_ref.tool")
+        cleaned["item_ref"] = _validate_non_empty_str(cleaned.get("item_ref"), "credential_ref.item_ref")
+        if "vault" in cleaned and cleaned["vault"] is not None:
+            cleaned["vault"] = _validate_non_empty_str(cleaned["vault"], "credential_ref.vault")
     elif kind == "manual_handoff":
-        if "login_url" in ref and ref["login_url"] is not None:
-            _validate_http_url(ref["login_url"], "credential_ref.login_url")
-        if "instructions" in ref and ref["instructions"] is not None and not isinstance(ref["instructions"], str):
+        if "login_url" in cleaned and cleaned["login_url"] is not None:
+            cleaned["login_url"] = _validate_http_url(cleaned["login_url"], "credential_ref.login_url")
+        if "instructions" in cleaned and cleaned["instructions"] is not None and not isinstance(
+            cleaned["instructions"], str
+        ):
             raise RegistryError("invalid_schema", "'credential_ref.instructions' must be a string.")
-    return ref
+    return cleaned
 
 
-def validate_post_topup_hook(hook: Any) -> Dict[str, Any]:
+def validate_post_topup_hook(hook: Any, normalize_paths: bool = False) -> Dict[str, Any]:
     if not isinstance(hook, dict):
         raise RegistryError("invalid_schema", "'post_topup_hook' must be an object.")
     kind = hook.get("kind")
@@ -607,26 +742,30 @@ def validate_post_topup_hook(hook: Any) -> Dict[str, Any]:
     if kind == "none":
         return {"kind": "none"}
 
-    url = _validate_http_url(hook.get("url"), "post_topup_hook.url")
-    method = hook.get("method", "POST")
+    cleaned = dict(hook)
+    url = _validate_http_url(cleaned.get("url"), "post_topup_hook.url")
+    cleaned["url"] = url
+    method = cleaned.get("method", "POST")
     if not isinstance(method, str) or method.upper() not in ALLOWED_HOOK_METHODS:
         raise RegistryError(
             "invalid_schema",
             f"'post_topup_hook.method' must be one of {sorted(ALLOWED_HOOK_METHODS)}.",
         )
-    body = hook.get("body", {})
+    cleaned["method"] = method.upper()
+
+    body = cleaned.get("body", {})
     if not isinstance(body, dict):
         raise RegistryError("invalid_schema", "'post_topup_hook.body' must be a JSON object.")
 
-    allow_non_private = hook.get("allow_non_private_host", False)
+    allow_non_private = cleaned.get("allow_non_private_host", False)
     if not isinstance(allow_non_private, bool):
         raise RegistryError("invalid_schema", "'post_topup_hook.allow_non_private_host' must be a boolean.")
 
     _validate_hook_host_policy(url, allow_non_private, "url")
 
-    has_cfg = hook.get("auth_config_path") is not None
-    has_path = hook.get("auth_token_json_path") is not None
-    has_env = hook.get("auth_env_var") is not None
+    has_cfg = cleaned.get("auth_config_path") is not None
+    has_path = cleaned.get("auth_token_json_path") is not None
+    has_env = cleaned.get("auth_env_var") is not None
     if has_cfg != has_path:
         raise RegistryError(
             "invalid_schema",
@@ -638,48 +777,72 @@ def validate_post_topup_hook(hook: Any) -> Dict[str, Any]:
             "Specify either auth_config_path+auth_token_json_path or auth_env_var, not both.",
         )
     if has_cfg:
-        _validate_non_empty_str(hook["auth_config_path"], "post_topup_hook.auth_config_path")
-        jp = _validate_non_empty_str(hook["auth_token_json_path"], "post_topup_hook.auth_token_json_path")
+        cfg_p = _validate_non_empty_str(cleaned["auth_config_path"], "post_topup_hook.auth_config_path")
+        cleaned["auth_config_path"] = _canonicalize_local_path(cfg_p) if normalize_paths else cfg_p
+        jp = _validate_non_empty_str(cleaned["auth_token_json_path"], "post_topup_hook.auth_token_json_path")
         if not JSON_PATH_RE.fullmatch(jp):
             raise RegistryError(
                 "invalid_schema",
                 "'post_topup_hook.auth_token_json_path' must be a dotted JSON key path.",
             )
     if has_env:
-        env_name = hook["auth_env_var"]
+        env_name = cleaned["auth_env_var"]
         if not isinstance(env_name, str) or not ENV_VAR_RE.fullmatch(env_name):
             raise RegistryError(
                 "invalid_schema",
                 "'post_topup_hook.auth_env_var' must be a valid environment variable name.",
             )
 
-    header_name = hook.get("auth_header_name", "Authorization")
+    header_name = cleaned.get("auth_header_name", "Authorization")
     if not isinstance(header_name, str) or not HEADER_NAME_RE.fullmatch(header_name):
         raise RegistryError("invalid_schema", "'post_topup_hook.auth_header_name' is invalid.")
-    auth_scheme = hook.get("auth_scheme", "Bearer")
+    auth_scheme = cleaned.get("auth_scheme", "Bearer")
     if auth_scheme is not None and (not isinstance(auth_scheme, str) or "\n" in auth_scheme or "\r" in auth_scheme):
         raise RegistryError("invalid_schema", "'post_topup_hook.auth_scheme' is invalid.")
 
-    if hook.get("verify_url") is not None:
-        v_url = _validate_http_url(hook["verify_url"], "post_topup_hook.verify_url")
+    if cleaned.get("verify_url") is not None:
+        v_url = _validate_http_url(cleaned["verify_url"], "post_topup_hook.verify_url")
+        cleaned["verify_url"] = v_url
         _validate_hook_host_policy(v_url, allow_non_private, "verify_url")
-    if hook.get("verify_json_path") is not None:
-        v_jp = _validate_non_empty_str(hook["verify_json_path"], "post_topup_hook.verify_json_path")
+    if cleaned.get("verify_json_path") is not None:
+        v_jp = _validate_non_empty_str(cleaned["verify_json_path"], "post_topup_hook.verify_json_path")
         if not JSON_PATH_RE.fullmatch(v_jp):
             raise RegistryError(
                 "invalid_schema",
                 "'post_topup_hook.verify_json_path' must be a dotted JSON key path.",
             )
 
-    if hook.get("timeout_seconds") is not None:
-        timeout = hook["timeout_seconds"]
-        if not _is_num_not_bool(timeout) or not math.isfinite(float(timeout)) or float(timeout) <= 0 or float(timeout) > 120:
+    if "verify_expect_non_null" in cleaned and cleaned["verify_expect_non_null"] is not None:
+        if not isinstance(cleaned["verify_expect_non_null"], bool):
+            raise RegistryError("invalid_schema", "'post_topup_hook.verify_expect_non_null' must be a boolean.")
+        if cleaned["verify_expect_non_null"] and (
+            not cleaned.get("verify_url") or not cleaned.get("verify_json_path")
+        ):
+            raise RegistryError(
+                "invalid_schema",
+                "'verify_expect_non_null' requires both 'verify_url' and 'verify_json_path'.",
+            )
+    if "verify_expect_equals" in cleaned:
+        if not cleaned.get("verify_url") or not cleaned.get("verify_json_path"):
+            raise RegistryError(
+                "invalid_schema",
+                "'verify_expect_equals' requires both 'verify_url' and 'verify_json_path'.",
+            )
+
+    if cleaned.get("timeout_seconds") is not None:
+        timeout = cleaned["timeout_seconds"]
+        if (
+            not _is_num_not_bool(timeout)
+            or not math.isfinite(float(timeout))
+            or float(timeout) <= 0
+            or float(timeout) > 120
+        ):
             raise RegistryError(
                 "invalid_schema",
                 "'post_topup_hook.timeout_seconds' must be a finite number in (0, 120].",
             )
 
-    return hook
+    return cleaned
 
 
 def validate_preferences(data: Dict[str, Any]) -> Dict[str, Any]:
@@ -694,10 +857,24 @@ def validate_preferences(data: Dict[str, Any]) -> Dict[str, Any]:
     for key, value in data.items():
         if key == "schema_version":
             continue
-        if key in ("require_explicit_user_payment_action", "allow_auto_charge_saved_card"):
+        if key == "require_explicit_user_payment_action":
             if not isinstance(value, bool):
-                raise RegistryError("invalid_schema", f"preferences.{key} must be a boolean.")
-            merged[key] = value
+                raise RegistryError("invalid_schema", "preferences.require_explicit_user_payment_action must be boolean.")
+            if value is not True:
+                raise RegistryError(
+                    "unsafe_payment_policy",
+                    "require_explicit_user_payment_action must remain true; this Skill requires human payment confirmation.",
+                )
+            merged[key] = True
+        elif key == "allow_auto_charge_saved_card":
+            if not isinstance(value, bool):
+                raise RegistryError("invalid_schema", "preferences.allow_auto_charge_saved_card must be boolean.")
+            if value is not False:
+                raise RegistryError(
+                    "unsafe_payment_policy",
+                    "allow_auto_charge_saved_card must remain false; this Skill never auto-charges saved bank cards.",
+                )
+            merged[key] = False
         elif key == "max_autonomous_verification_probe_usd":
             if not _is_num_not_bool(value) or not math.isfinite(float(value)) or float(value) < 0.0:
                 raise RegistryError(
@@ -728,7 +905,11 @@ def validate_preferences(data: Dict[str, Any]) -> Dict[str, Any]:
     return merged
 
 
-def validate_provider_profile(data: Dict[str, Any], expected_slug: Optional[str] = None) -> Dict[str, Any]:
+def validate_provider_profile(
+    data: Dict[str, Any],
+    expected_slug: Optional[str] = None,
+    normalize_paths: bool = False,
+) -> Dict[str, Any]:
     scan_for_secrets(data, "$.provider")
     ver = data.get("schema_version")
     if not _is_int_not_bool(ver) or ver != SCHEMA_VERSION:
@@ -780,15 +961,92 @@ def validate_provider_profile(data: Dict[str, Any], expected_slug: Optional[str]
         cleaned["aliases"] = []
 
     if "extra_doc_paths" in data and data["extra_doc_paths"] is not None:
-        cleaned["extra_doc_paths"] = _validate_str_list(data["extra_doc_paths"], "extra_doc_paths")
+        raw_docs = _validate_str_list(data["extra_doc_paths"], "extra_doc_paths")
+        cleaned["extra_doc_paths"] = (
+            [_canonicalize_local_path(p) for p in raw_docs] if normalize_paths else raw_docs
+        )
     else:
         cleaned["extra_doc_paths"] = []
 
     if "credential_ref" in data and data["credential_ref"] is not None:
-        cleaned["credential_ref"] = validate_credential_ref(data["credential_ref"])
+        cleaned["credential_ref"] = validate_credential_ref(
+            data["credential_ref"], normalize_paths=normalize_paths
+        )
 
     if "post_topup_hook" in data and data["post_topup_hook"] is not None:
-        cleaned["post_topup_hook"] = validate_post_topup_hook(data["post_topup_hook"])
+        cleaned["post_topup_hook"] = validate_post_topup_hook(
+            data["post_topup_hook"], normalize_paths=normalize_paths
+        )
+
+    return cleaned
+
+
+def validate_receipt(
+    data: Dict[str, Any],
+    expected_slug: Optional[str] = None,
+    normalize_paths: bool = False,
+) -> Dict[str, Any]:
+    scan_for_secrets(data, "$.receipt")
+    ver = data.get("schema_version")
+    if not _is_int_not_bool(ver) or ver != SCHEMA_VERSION:
+        raise RegistryError(
+            "invalid_schema",
+            f"Receipt 'schema_version' must be integer {SCHEMA_VERSION}.",
+        )
+    slug = validate_slug(data.get("slug"))
+    if expected_slug is not None and slug != expected_slug:
+        raise RegistryError(
+            "invalid_schema",
+            f"Receipt slug '{slug}' does not match filename '{expected_slug}'.",
+        )
+    account = _validate_non_empty_str(data.get("account_identifier"), "receipt.account_identifier")
+    currency = _validate_non_empty_str(data.get("currency"), "receipt.currency")
+
+    opening = data.get("opening_balance")
+    if not _is_num_not_bool(opening) or not math.isfinite(float(opening)):
+        raise RegistryError("invalid_schema", "'receipt.opening_balance' must be a finite number.")
+    expected = data.get("expected_credit")
+    if not _is_num_not_bool(expected) or not math.isfinite(float(expected)) or float(expected) <= 0.0:
+        raise RegistryError("invalid_schema", "'receipt.expected_credit' must be a finite number > 0.")
+
+    phase = data.get("phase", "awaiting_payment")
+    if phase not in VALID_RECEIPT_PHASES:
+        raise RegistryError(
+            "invalid_schema",
+            f"'receipt.phase' must be one of {list(VALID_RECEIPT_PHASES)}.",
+        )
+
+    cleaned: Dict[str, Any] = {
+        "schema_version": SCHEMA_VERSION,
+        "slug": slug,
+        "account_identifier": account,
+        "currency": currency,
+        "opening_balance": float(opening),
+        "expected_credit": float(expected),
+        "phase": phase,
+        "order_paid_confirmed": bool(data.get("order_paid_confirmed", False)),
+    }
+
+    for opt in ("order_id", "order_evidence", "created_at", "updated_at"):
+        if data.get(opt) is not None:
+            cleaned[opt] = _validate_non_empty_str(data[opt], f"receipt.{opt}")
+
+    if data.get("qr_path") is not None:
+        raw_qr = _validate_non_empty_str(data["qr_path"], "receipt.qr_path")
+        cleaned["qr_path"] = _canonicalize_local_path(raw_qr) if normalize_paths else raw_qr
+
+    if data.get("qr_pixel_sha256") is not None:
+        px = _validate_non_empty_str(data["qr_pixel_sha256"], "receipt.qr_pixel_sha256").lower()
+        if not HEX64_RE.fullmatch(px):
+            raise RegistryError("invalid_schema", "'receipt.qr_pixel_sha256' must be 64 hex characters.")
+        cleaned["qr_pixel_sha256"] = px
+
+    for num_opt in ("closing_balance", "observed_delta"):
+        if data.get(num_opt) is not None:
+            val = data[num_opt]
+            if not _is_num_not_bool(val) or not math.isfinite(float(val)):
+                raise RegistryError("invalid_schema", f"'receipt.{num_opt}' must be a finite number.")
+            cleaned[num_opt] = float(val)
 
     return cleaned
 
@@ -805,9 +1063,12 @@ def load_preferences(config_dir: Path) -> Tuple[Dict[str, Any], bool]:
 
 def provider_file_path(config_dir: Path, slug: str) -> Path:
     validate_slug(slug)
-    providers_dir = config_dir / "providers"
-    target = providers_dir / f"{slug}.json"
-    return target
+    return config_dir / "providers" / f"{slug}.json"
+
+
+def receipt_file_path(config_dir: Path, slug: str) -> Path:
+    validate_slug(slug)
+    return config_dir / "receipts" / f"{slug}.json"
 
 
 def load_provider(config_dir: Path, slug: str) -> Optional[Dict[str, Any]]:
@@ -820,6 +1081,18 @@ def load_provider(config_dir: Path, slug: str) -> Optional[Dict[str, Any]]:
         return None
     raw = _read_json_file(target, f"provider '{slug}'")
     return validate_provider_profile(raw, expected_slug=slug)
+
+
+def load_receipt(config_dir: Path, slug: str) -> Optional[Dict[str, Any]]:
+    _ensure_dir_safe(config_dir, "config directory", create=False)
+    receipts_dir = config_dir / "receipts"
+    _ensure_dir_safe(receipts_dir, "receipts directory", create=False)
+    target = receipt_file_path(config_dir, slug)
+    _ensure_not_symlink(target, f"receipt '{slug}'")
+    if not target.exists():
+        return None
+    raw = _read_json_file(target, f"receipt '{slug}'")
+    return validate_receipt(raw, expected_slug=slug)
 
 
 def load_all_providers(config_dir: Path) -> List[Dict[str, Any]]:
@@ -841,39 +1114,71 @@ def load_all_providers(config_dir: Path) -> List[Dict[str, Any]]:
     return profiles
 
 
-def collect_local_pointer_paths(profile: Dict[str, Any]) -> List[Tuple[str, str, bool]]:
-    """Return list of (field_name, raw_path, must_be_file)."""
-    pointers: List[Tuple[str, str, bool]] = []
+def resolve_browser_profile(
+    profile: Dict[str, Any], prefs: Dict[str, Any]
+) -> Tuple[Optional[str], Optional[str]]:
+    """Deterministic precedence: credential_ref.browser_profile > provider.browser_profile > preferences.default_browser_profile."""
     cred = profile.get("credential_ref")
-    if isinstance(cred, dict):
-        if cred.get("kind") == "markdown_file" and isinstance(cred.get("path"), str):
-            pointers.append(("credential_ref.path", cred["path"], True))
-        if cred.get("kind") == "browser_autofill" and isinstance(cred.get("login_data_path"), str):
-            pointers.append(("credential_ref.login_data_path", cred["login_data_path"], True))
-    hook = profile.get("post_topup_hook")
-    if isinstance(hook, dict) and hook.get("kind") == "http_post_json":
-        if isinstance(hook.get("auth_config_path"), str):
-            pointers.append(("post_topup_hook.auth_config_path", hook["auth_config_path"], True))
-    for idx, doc_path in enumerate(profile.get("extra_doc_paths") or []):
-        pointers.append((f"extra_doc_paths[{idx}]", doc_path, False))
-    return pointers
+    if isinstance(cred, dict) and isinstance(cred.get("browser_profile"), str) and cred["browser_profile"].strip():
+        return cred["browser_profile"].strip(), "credential_ref"
+    if isinstance(profile.get("browser_profile"), str) and profile["browser_profile"].strip():
+        return profile["browser_profile"].strip(), "provider"
+    if isinstance(prefs.get("default_browser_profile"), str) and prefs["default_browser_profile"].strip():
+        return prefs["default_browser_profile"].strip(), "preferences"
+    return None, None
 
 
-def check_local_paths_liveness(profile: Dict[str, Any]) -> List[Dict[str, str]]:
-    missing: List[Dict[str, str]] = []
-    for field_name, raw_path, must_be_file in collect_local_pointer_paths(profile):
-        expanded = Path(os.path.expanduser(raw_path))
-        if not expanded.exists():
-            missing.append({"field": field_name, "path": raw_path, "reason": "not_found"})
-        elif must_be_file and not expanded.is_file():
-            missing.append({"field": field_name, "path": raw_path, "reason": "not_a_file"})
-        elif not os.access(str(expanded), os.R_OK):
-            missing.append({"field": field_name, "path": raw_path, "reason": "not_readable"})
-    return missing
+def _extract_markdown_section(text: str, section_hint: str) -> Optional[str]:
+    """Locate a Markdown heading section matching section_hint (case-insensitive substring)."""
+    lines = text.splitlines()
+    hint_low = section_hint.strip().lower()
+    start_idx: Optional[int] = None
+    start_level = 0
+    for idx, line in enumerate(lines):
+        m = re.match(r"^(#{1,6})\s+(.*)$", line)
+        if m:
+            level = len(m.group(1))
+            heading_text = m.group(2).strip().lower()
+            if start_idx is None:
+                if hint_low in heading_text:
+                    start_idx = idx
+                    start_level = level
+            elif level <= start_level:
+                return "\n".join(lines[start_idx:idx])
+    if start_idx is not None:
+        return "\n".join(lines[start_idx:])
+    return None
 
 
-def evaluate_provider(profile: Dict[str, Any], mode: str) -> Dict[str, Any]:
-    """Single source of truth for readiness across resolve, show-provider, and list-providers."""
+def _check_path_readable(raw_path: str, must_be_file: bool) -> Optional[str]:
+    expanded = Path(os.path.expanduser(raw_path))
+    if not expanded.exists():
+        return "not_found"
+    if must_be_file and not expanded.is_file():
+        return "not_a_file"
+    if not os.access(str(expanded), os.R_OK):
+        return "not_readable"
+    return None
+
+
+def _extract_dotted_path(data: Any, dotted_path: str) -> Tuple[bool, Any]:
+    current = data
+    for segment in dotted_path.split("."):
+        if isinstance(current, dict) and segment in current:
+            current = current[segment]
+        else:
+            return False, None
+    return True, current
+
+
+def evaluate_provider(
+    profile: Dict[str, Any],
+    mode: str,
+    prefs: Dict[str, Any],
+    receipt: Optional[Dict[str, Any]] = None,
+    inline_receipt_override: bool = False,
+) -> Dict[str, Any]:
+    """Single source of truth for mode-scoped readiness across resolve, show-provider, and list-providers."""
     blocking = MODE_BLOCKING_SLOTS[mode]
     present: List[str] = []
     missing_blocking: List[str] = []
@@ -894,29 +1199,180 @@ def evaluate_provider(profile: Dict[str, Any], mode: str) -> Dict[str, Any]:
         else:
             present.append(slot)
 
-    missing_local_paths = check_local_paths_liveness(profile)
-    ready = (len(missing_blocking) == 0) and (len(missing_local_paths) == 0)
-    return {
+    resolved_bp, bp_source = resolve_browser_profile(profile, prefs)
+
+    missing_local_paths: List[Dict[str, str]] = []
+    missing_optional_paths: List[Dict[str, str]] = []
+    missing_env_vars: List[Dict[str, str]] = []
+    credential_issues: List[Dict[str, Any]] = []
+    hook_issues: List[Dict[str, str]] = []
+
+    # 1. Supplemental extra_doc_paths NEVER block ready
+    for idx, doc_path in enumerate(profile.get("extra_doc_paths") or []):
+        reason = _check_path_readable(doc_path, must_be_file=False)
+        if reason:
+            missing_optional_paths.append(
+                {"field": f"extra_doc_paths[{idx}]", "path": doc_path, "reason": reason}
+            )
+
+    # 2. Credential prerequisites (blocking only when credential_ref is required by mode)
+    cred = profile.get("credential_ref")
+    cred_is_blocking = "credential_ref" in blocking
+    if isinstance(cred, dict) and cred_is_blocking:
+        kind = cred.get("kind")
+        if kind == "markdown_file":
+            raw_path = cred.get("path", "")
+            reason = _check_path_readable(raw_path, must_be_file=True)
+            if reason:
+                missing_local_paths.append(
+                    {"field": "credential_ref.path", "path": raw_path, "reason": reason}
+                )
+            else:
+                try:
+                    content = Path(os.path.expanduser(raw_path)).read_text(encoding="utf-8")
+                except (OSError, UnicodeDecodeError):
+                    credential_issues.append(
+                        {"field": "credential_ref.path", "reason": "unreadable_utf8"}
+                    )
+                    content = None
+                if content is not None:
+                    scope_text = content
+                    if cred.get("section_hint"):
+                        section = _extract_markdown_section(content, cred["section_hint"])
+                        if section is None:
+                            credential_issues.append(
+                                {
+                                    "field": "credential_ref.section_hint",
+                                    "reason": "section_not_found",
+                                    "matched": False,
+                                }
+                            )
+                            scope_text = None
+                        else:
+                            scope_text = section
+                    if scope_text is not None:
+                        for pat_field in ("email_pattern", "password_pattern"):
+                            pat = cred.get(pat_field)
+                            if pat:
+                                try:
+                                    compiled = re.compile(pat)
+                                except re.error:
+                                    credential_issues.append(
+                                        {
+                                            "field": f"credential_ref.{pat_field}",
+                                            "reason": "invalid_regex",
+                                            "matched": False,
+                                        }
+                                    )
+                                else:
+                                    if compiled.search(scope_text) is None:
+                                        credential_issues.append(
+                                            {
+                                                "field": f"credential_ref.{pat_field}",
+                                                "reason": "pattern_no_match",
+                                                "matched": False,
+                                            }
+                                        )
+        elif kind == "env_var":
+            for env_field in ("username_env", "password_env"):
+                env_name = cred.get(env_field)
+                if env_name:
+                    if not os.environ.get(env_name, "").strip():
+                        missing_env_vars.append(
+                            {"field": f"credential_ref.{env_field}", "env_var": env_name}
+                        )
+        elif kind == "browser_autofill":
+            if resolved_bp is None:
+                credential_issues.append(
+                    {"field": "browser_profile", "reason": "missing_browser_profile"}
+                )
+            if isinstance(cred.get("login_data_path"), str):
+                reason = _check_path_readable(cred["login_data_path"], must_be_file=True)
+                if reason:
+                    missing_local_paths.append(
+                        {
+                            "field": "credential_ref.login_data_path",
+                            "path": cred["login_data_path"],
+                            "reason": reason,
+                        }
+                    )
+
+    # 3. Post-top-up hook prerequisites: blocking ONLY in confirm-and-recover mode
+    hook = profile.get("post_topup_hook")
+    hook_is_blocking = mode == "confirm-and-recover"
+    if isinstance(hook, dict) and hook.get("kind") == "http_post_json":
+        if isinstance(hook.get("auth_config_path"), str):
+            raw_cfg = hook["auth_config_path"]
+            reason = _check_path_readable(raw_cfg, must_be_file=True)
+            if reason:
+                target_list = missing_local_paths if hook_is_blocking else missing_optional_paths
+                target_list.append(
+                    {"field": "post_topup_hook.auth_config_path", "path": raw_cfg, "reason": reason}
+                )
+            elif hook_is_blocking:
+                try:
+                    cfg_data = json.loads(Path(os.path.expanduser(raw_cfg)).read_text(encoding="utf-8"))
+                    found, val = _extract_dotted_path(cfg_data, hook["auth_token_json_path"])
+                    if not found or not isinstance(val, str) or not val.strip():
+                        hook_issues.append(
+                            {
+                                "field": "post_topup_hook.auth_token_json_path",
+                                "reason": "auth_token_missing",
+                            }
+                        )
+                except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+                    hook_issues.append(
+                        {"field": "post_topup_hook.auth_config_path", "reason": "auth_config_invalid"}
+                    )
+        elif isinstance(hook.get("auth_env_var"), str) and hook_is_blocking:
+            env_name = hook["auth_env_var"]
+            if not os.environ.get(env_name, "").strip():
+                missing_env_vars.append({"field": "post_topup_hook.auth_env_var", "env_var": env_name})
+
+    # 4. Active recovery receipt check for confirm-and-recover
+    receipt_status: Optional[str] = None
+    if mode == "confirm-and-recover":
+        if receipt is not None:
+            receipt_status = "present"
+            present.append("active_receipt")
+        elif inline_receipt_override:
+            receipt_status = "inline_override"
+            present.append("active_receipt")
+        else:
+            receipt_status = "missing"
+            missing_blocking.append("active_receipt")
+    elif receipt is not None:
+        receipt_status = "present"
+
+    ready = (
+        len(missing_blocking) == 0
+        and len(missing_local_paths) == 0
+        and len(missing_env_vars) == 0
+        and len(credential_issues) == 0
+        and len(hook_issues) == 0
+    )
+
+    result: Dict[str, Any] = {
         "slug": profile["slug"],
         "display_name": profile.get("display_name") or profile["slug"],
         "mode": mode,
         "ready": ready,
+        "resolved_browser_profile": resolved_bp,
+        "browser_profile_source": bp_source,
         "present_slots": present,
         "missing_blocking": missing_blocking,
         "missing_optional": missing_optional,
         "missing_local_paths": missing_local_paths,
+        "missing_optional_paths": missing_optional_paths,
+        "missing_env_vars": missing_env_vars,
+        "credential_issues": credential_issues,
+        "hook_issues": hook_issues,
+        "receipt_status": receipt_status,
         "profile": profile,
     }
-
-
-def _extract_dotted_path(data: Any, dotted_path: str) -> Tuple[bool, Any]:
-    current = data
-    for segment in dotted_path.split("."):
-        if isinstance(current, dict) and segment in current:
-            current = current[segment]
-        else:
-            return False, None
-    return True, current
+    if receipt is not None:
+        result["receipt"] = receipt
+    return result
 
 
 def _resolve_hook_auth(hook: Dict[str, Any]) -> Tuple[Optional[str], Optional[str], Optional[str]]:
@@ -935,7 +1391,10 @@ def _resolve_hook_auth(hook: Dict[str, Any]) -> Tuple[Optional[str], Optional[st
         try:
             cfg_data = json.loads(cfg_path.read_text(encoding="utf-8"))
         except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
-            raise RegistryError("hook_auth_invalid", f"Unable to parse auth_config_path JSON: {exc}") from exc
+            raise RegistryError(
+                "hook_auth_invalid",
+                f"Unable to parse auth_config_path JSON ({type(exc).__name__}).",
+            ) from exc
         found, value = _extract_dotted_path(cfg_data, hook["auth_token_json_path"])
         if not found or not isinstance(value, str) or not value.strip():
             raise RegistryError(
@@ -959,81 +1418,156 @@ def _resolve_hook_auth(hook: Dict[str, Any]) -> Tuple[Optional[str], Optional[st
     return header_name, header_value, raw_token
 
 
-def _scrub_secret(text: str, secret: Optional[str]) -> str:
-    if not secret:
-        return text
-    return text.replace(secret, "[REDACTED]")
+def _scrub_and_bound_value(value: Any, secret: Optional[str]) -> Any:
+    if isinstance(value, str):
+        scrubbed = value.replace(secret, "[REDACTED]") if secret else value
+        return scrubbed[:200]
+    if isinstance(value, list):
+        return [_scrub_and_bound_value(item, secret) for item in value[:20]]
+    if isinstance(value, dict):
+        return {str(k): _scrub_and_bound_value(v, secret) for k, v in list(value.items())[:20]}
+    return value
 
 
-class _SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
-    """Fail-closed redirect guard re-enforcing scheme and private-host policy."""
-
-    def __init__(self, allow_non_private: bool) -> None:
-        super().__init__()
-        self.allow_non_private = allow_non_private
+class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Fail-closed transport guard: never auto-follow redirects (prevents auth header forwarding)."""
 
     def redirect_request(self, req, fp, code, msg, headers, newurl):  # type: ignore[override]
-        joined = urllib.parse.urljoin(req.full_url, newurl)
-        parsed = urllib.parse.urlsplit(joined)
-        if parsed.scheme.lower() not in ("http", "https") or not parsed.hostname:
-            raise RegistryError("disallowed_redirect", "Hook redirect used disallowed scheme or host.")
-        _validate_hook_host_policy(joined, self.allow_non_private, "redirect_target")
-        return super().redirect_request(req, fp, code, msg, headers, joined)
+        raise RegistryError(
+            "redirect_blocked",
+            f"Hook HTTP redirects are disabled for credential safety (received HTTP {code}).",
+            {"http_status": int(code)},
+        )
 
 
-def _build_opener(url: str, allow_non_private: bool) -> urllib.request.OpenerDirector:
-    handlers: List[Any] = [_SafeRedirectHandler(allow_non_private)]
+def _build_opener(url: str) -> urllib.request.OpenerDirector:
+    handlers: List[Any] = [_NoRedirectHandler()]
     hostname = urllib.parse.urlsplit(url).hostname or ""
     if is_private_or_loopback_host(hostname):
         handlers.append(urllib.request.ProxyHandler({}))
     return urllib.request.build_opener(*handlers)
 
 
-def _http_request_json(
+def _http_request_minimal(
     url: str,
     method: str,
     body: Optional[Dict[str, Any]],
     headers: Dict[str, str],
     timeout: float,
-    allow_non_private: bool,
-    secret_to_scrub: Optional[str],
+    parse_json_body: bool = False,
 ) -> Tuple[int, Any]:
+    """Execute HTTP request without redirects and without leaking raw error bodies."""
     payload_bytes: Optional[bytes] = None
     req_headers = dict(headers)
     if body is not None:
         payload_bytes = json.dumps(body, ensure_ascii=False).encode("utf-8")
         req_headers["Content-Type"] = "application/json"
     req = urllib.request.Request(url, data=payload_bytes, headers=req_headers, method=method)
-    opener = _build_opener(url, allow_non_private)
+    opener = _build_opener(url)
     try:
         with opener.open(req, timeout=timeout) as resp:
-            status = getattr(resp, "status", resp.getcode())
-            raw_body = resp.read(65536).decode("utf-8", errors="replace")
+            status = int(getattr(resp, "status", resp.getcode()))
+            raw_body = resp.read(65536) if parse_json_body else b""
     except RegistryError:
         raise
     except urllib.error.HTTPError as exc:
-        err_body = ""
-        try:
-            err_body = exc.read(4096).decode("utf-8", errors="replace")
-        except Exception:
-            pass
         raise RegistryError(
             "hook_http_error",
             f"Hook HTTP {method} returned status {exc.code}.",
-            {"status": exc.code, "body_excerpt": _scrub_secret(err_body[:300], secret_to_scrub)},
+            {"http_status": int(exc.code)},
         ) from exc
     except (urllib.error.URLError, OSError, TimeoutError) as exc:
         raise RegistryError(
             "hook_network_error",
-            _scrub_secret(f"Hook HTTP {method} failed: {exc}", secret_to_scrub),
+            f"Hook HTTP {method} network error ({type(exc).__name__}).",
         ) from exc
 
-    scrubbed = _scrub_secret(raw_body, secret_to_scrub)
+    if not parse_json_body:
+        return status, None
     try:
-        parsed_body: Any = json.loads(scrubbed) if scrubbed.strip() else None
+        parsed_body: Any = json.loads(raw_body.decode("utf-8", errors="replace")) if raw_body.strip() else None
     except json.JSONDecodeError:
-        parsed_body = scrubbed[:500]
-    return int(status), parsed_body
+        parsed_body = None
+    return status, parsed_body
+
+
+def _evaluate_verification_readback(
+    validated_hook: Dict[str, Any],
+    verify_headers: Dict[str, str],
+    same_origin: bool,
+    auth_sent: bool,
+    timeout: float,
+    raw_token: Optional[str],
+) -> Tuple[bool, str, Dict[str, Any]]:
+    verify_url = validated_hook["verify_url"]
+    verify_json_path = validated_hook.get("verify_json_path")
+    has_expect_eq = "verify_expect_equals" in validated_hook
+    expect_eq = validated_hook.get("verify_expect_equals")
+    expect_non_null = bool(validated_hook.get("verify_expect_non_null", False))
+
+    try:
+        v_status, v_body = _http_request_minimal(
+            url=verify_url,
+            method="GET",
+            body=None,
+            headers=verify_headers,
+            timeout=timeout,
+            parse_json_body=True,
+        )
+    except RegistryError as exc:
+        return (
+            False,
+            "verification_failed",
+            {
+                "verify_url": verify_url,
+                "same_origin": same_origin,
+                "auth_sent": auth_sent,
+                "error": exc.code,
+                "http_status": exc.details.get("http_status"),
+            },
+        )
+
+    extracted_found: Optional[bool] = None
+    extracted_value: Any = None
+    safe_extracted: Any = None
+    passed = True
+    failure_status = "verified"
+
+    if verify_json_path:
+        extracted_found, extracted_value = _extract_dotted_path(v_body, verify_json_path)
+        safe_extracted = _scrub_and_bound_value(extracted_value, raw_token) if extracted_found else None
+        if not extracted_found:
+            passed = False
+            failure_status = "verify_path_missing"
+        elif has_expect_eq:
+            if not _json_equal(extracted_value, expect_eq):
+                passed = False
+                failure_status = "verification_failed"
+        elif expect_non_null:
+            if extracted_value is None:
+                passed = False
+                failure_status = "verification_failed"
+        else:
+            # Fail-closed default when verify_json_path is set without an explicit expectation
+            if extracted_value is False or extracted_value is None:
+                passed = False
+                failure_status = "verification_failed"
+
+    info: Dict[str, Any] = {
+        "verify_url": verify_url,
+        "http_status": v_status,
+        "same_origin": same_origin,
+        "auth_sent": auth_sent,
+        "verify_json_path": verify_json_path,
+        "extracted_found": extracted_found,
+        "extracted_value": safe_extracted,
+        "expectation_passed": passed,
+    }
+    if has_expect_eq:
+        info["verify_expect_equals"] = expect_eq
+    if expect_non_null:
+        info["verify_expect_non_null"] = True
+    return passed, failure_status, info
 
 
 # ── Command Handlers ──────────────────────────────────────────────────────────
@@ -1045,25 +1579,36 @@ def cmd_resolve(args: argparse.Namespace) -> int:
     profiles = load_all_providers(config_dir)
     mode = args.mode
     query = args.provider.strip() if args.provider else None
+    inline_override = (
+        args.opening_balance is not None and args.expected_credit is not None
+    )
+
+    def _emit_profile(profile: Dict[str, Any], matched_by: str) -> int:
+        receipt = load_receipt(config_dir, profile["slug"])
+        eval_res = evaluate_provider(
+            profile,
+            mode,
+            prefs,
+            receipt=receipt,
+            inline_receipt_override=inline_override,
+        )
+        status = "ready" if eval_res["ready"] else "needs_context"
+        payload = {
+            "status": status,
+            "matched_by": matched_by,
+            "config_dir": str(config_dir),
+            "preferences_persisted": prefs_exists,
+            "preferences": prefs,
+            **eval_res,
+        }
+        print(json.dumps(payload, indent=2, ensure_ascii=False))
+        return 0 if eval_res["ready"] else 3
 
     if query:
-        # 1. Exact slug match takes precedence
         exact = [p for p in profiles if p["slug"] == query.lower()]
         if exact:
-            eval_res = evaluate_provider(exact[0], mode)
-            status = "ready" if eval_res["ready"] else "needs_context"
-            payload = {
-                "status": status,
-                "matched_by": "slug",
-                "config_dir": str(config_dir),
-                "preferences_persisted": prefs_exists,
-                "preferences": prefs,
-                **eval_res,
-            }
-            print(json.dumps(payload, indent=2, ensure_ascii=False))
-            return 0 if eval_res["ready"] else 3
+            return _emit_profile(exact[0], "slug")
 
-        # 2. Case-insensitive alias or display_name match
         q_low = query.lower()
         alias_matches = [
             p
@@ -1072,18 +1617,7 @@ def cmd_resolve(args: argparse.Namespace) -> int:
             or (p.get("display_name") or "").strip().lower() == q_low
         ]
         if len(alias_matches) == 1:
-            eval_res = evaluate_provider(alias_matches[0], mode)
-            status = "ready" if eval_res["ready"] else "needs_context"
-            payload = {
-                "status": status,
-                "matched_by": "alias",
-                "config_dir": str(config_dir),
-                "preferences_persisted": prefs_exists,
-                "preferences": prefs,
-                **eval_res,
-            }
-            print(json.dumps(payload, indent=2, ensure_ascii=False))
-            return 0 if eval_res["ready"] else 3
+            return _emit_profile(alias_matches[0], "alias")
         if len(alias_matches) > 1:
             payload = {
                 "status": "ambiguous",
@@ -1105,7 +1639,9 @@ def cmd_resolve(args: argparse.Namespace) -> int:
             print(json.dumps(payload, indent=2, ensure_ascii=False))
             return 3
 
-        # 3. Not found
+        missing = list(MODE_BLOCKING_SLOTS[mode])
+        if mode == "confirm-and-recover" and not inline_override:
+            missing.append("active_receipt")
         payload = {
             "status": "needs_context",
             "ready": False,
@@ -1114,7 +1650,7 @@ def cmd_resolve(args: argparse.Namespace) -> int:
             "query": query,
             "config_dir": str(config_dir),
             "available_providers": [p["slug"] for p in profiles],
-            "missing_blocking": list(MODE_BLOCKING_SLOTS[mode]),
+            "missing_blocking": missing,
             "missing_local_paths": [],
             "preferences_persisted": prefs_exists,
             "preferences": prefs,
@@ -1122,8 +1658,10 @@ def cmd_resolve(args: argparse.Namespace) -> int:
         print(json.dumps(payload, indent=2, ensure_ascii=False))
         return 3
 
-    # No --provider supplied
     if not profiles:
+        missing = list(MODE_BLOCKING_SLOTS[mode])
+        if mode == "confirm-and-recover" and not inline_override:
+            missing.append("active_receipt")
         payload = {
             "status": "needs_context",
             "ready": False,
@@ -1131,7 +1669,7 @@ def cmd_resolve(args: argparse.Namespace) -> int:
             "mode": mode,
             "config_dir": str(config_dir),
             "available_providers": [],
-            "missing_blocking": list(MODE_BLOCKING_SLOTS[mode]),
+            "missing_blocking": missing,
             "missing_local_paths": [],
             "preferences_persisted": prefs_exists,
             "preferences": prefs,
@@ -1140,18 +1678,7 @@ def cmd_resolve(args: argparse.Namespace) -> int:
         return 3
 
     if len(profiles) == 1:
-        eval_res = evaluate_provider(profiles[0], mode)
-        status = "ready" if eval_res["ready"] else "needs_context"
-        payload = {
-            "status": status,
-            "matched_by": "sole_provider",
-            "config_dir": str(config_dir),
-            "preferences_persisted": prefs_exists,
-            "preferences": prefs,
-            **eval_res,
-        }
-        print(json.dumps(payload, indent=2, ensure_ascii=False))
-        return 0 if eval_res["ready"] else 3
+        return _emit_profile(profiles[0], "sole_provider")
 
     payload = {
         "status": "ambiguous",
@@ -1176,11 +1703,13 @@ def cmd_resolve(args: argparse.Namespace) -> int:
 
 def cmd_show_provider(args: argparse.Namespace) -> int:
     config_dir = resolve_config_dir()
+    prefs, _ = load_preferences(config_dir)
     slug = validate_slug(args.slug)
     profile = load_provider(config_dir, slug)
     if profile is None:
         raise RegistryError("provider_not_found", f"Provider '{slug}' is not registered.", {"slug": slug})
-    eval_res = evaluate_provider(profile, args.mode)
+    receipt = load_receipt(config_dir, slug)
+    eval_res = evaluate_provider(profile, args.mode, prefs, receipt=receipt)
     payload = {
         "status": "ready" if eval_res["ready"] else "needs_context",
         "config_dir": str(config_dir),
@@ -1192,10 +1721,12 @@ def cmd_show_provider(args: argparse.Namespace) -> int:
 
 def cmd_list_providers(args: argparse.Namespace) -> int:
     config_dir = resolve_config_dir()
+    prefs, _ = load_preferences(config_dir)
     profiles = load_all_providers(config_dir)
     items = []
     for profile in profiles:
-        eval_res = evaluate_provider(profile, args.mode)
+        receipt = load_receipt(config_dir, profile["slug"])
+        eval_res = evaluate_provider(profile, args.mode, prefs, receipt=receipt)
         items.append(
             {
                 "slug": eval_res["slug"],
@@ -1203,8 +1734,15 @@ def cmd_list_providers(args: argparse.Namespace) -> int:
                 "aliases": profile.get("aliases") or [],
                 "mode": args.mode,
                 "ready": eval_res["ready"],
+                "resolved_browser_profile": eval_res["resolved_browser_profile"],
+                "browser_profile_source": eval_res["browser_profile_source"],
                 "missing_blocking": eval_res["missing_blocking"],
                 "missing_local_paths": eval_res["missing_local_paths"],
+                "missing_optional_paths": eval_res["missing_optional_paths"],
+                "missing_env_vars": eval_res["missing_env_vars"],
+                "credential_issues": eval_res["credential_issues"],
+                "hook_issues": eval_res["hook_issues"],
+                "receipt_status": eval_res["receipt_status"],
             }
         )
     print(
@@ -1238,6 +1776,7 @@ def _merge_unique_str_list(existing: Sequence[str], additions: Sequence[str], re
 
 def cmd_save_provider(args: argparse.Namespace) -> int:
     config_dir = resolve_config_dir()
+    prefs, _ = load_preferences(config_dir)
     slug = validate_slug(args.slug)
     existing = load_provider(config_dir, slug)
     merged: Dict[str, Any] = dict(existing) if existing is not None else {
@@ -1288,22 +1827,23 @@ def cmd_save_provider(args: argparse.Namespace) -> int:
         try:
             cred_obj = json.loads(args.credential_ref_json)
         except json.JSONDecodeError as exc:
-            raise RegistryError("malformed_json", f"Invalid --credential-ref-json: {exc}") from exc
+            raise RegistryError("malformed_json", f"Invalid --credential-ref-json: {exc.msg}") from exc
         merged["credential_ref"] = cred_obj
 
     if args.post_topup_hook_json is not None:
         try:
             hook_obj = json.loads(args.post_topup_hook_json)
         except json.JSONDecodeError as exc:
-            raise RegistryError("malformed_json", f"Invalid --post-topup-hook-json: {exc}") from exc
+            raise RegistryError("malformed_json", f"Invalid --post-topup-hook-json: {exc.msg}") from exc
         merged["post_topup_hook"] = hook_obj
 
-    validated = validate_provider_profile(merged, expected_slug=slug)
-    _ensure_dir_safe(config_dir, "config directory", create=True)
+    validated = validate_provider_profile(merged, expected_slug=slug, normalize_paths=True)
+    _ensure_dir_safe(config_dir, "config directory", create=True, enforce_mode=True)
     target = provider_file_path(config_dir, slug)
     _atomic_write_json(target, validated, f"provider '{slug}'")
 
-    eval_res = evaluate_provider(validated, args.mode)
+    receipt = load_receipt(config_dir, slug)
+    eval_res = evaluate_provider(validated, args.mode, prefs, receipt=receipt)
     print(
         json.dumps(
             {
@@ -1352,6 +1892,16 @@ def _parse_bool_arg(raw: str, flag: str) -> bool:
     raise RegistryError("invalid_argument", f"Flag {flag} expects 'true' or 'false', got {raw!r}.")
 
 
+def _parse_finite_float(raw: str, flag: str) -> float:
+    try:
+        val = float(raw)
+    except ValueError as exc:
+        raise RegistryError("invalid_argument", f"Flag {flag} must be a finite number.") from exc
+    if not math.isfinite(val):
+        raise RegistryError("invalid_argument", f"Flag {flag} must be a finite number.")
+    return val
+
+
 def cmd_show_preferences(args: argparse.Namespace) -> int:
     config_dir = resolve_config_dir()
     prefs, exists = load_preferences(config_dir)
@@ -1392,14 +1942,9 @@ def cmd_save_preferences(args: argparse.Namespace) -> int:
             args.allow_auto_charge_saved_card, "--allow-auto-charge-saved-card"
         )
     if args.max_autonomous_verification_probe_usd is not None:
-        try:
-            cap = float(args.max_autonomous_verification_probe_usd)
-        except ValueError as exc:
-            raise RegistryError(
-                "invalid_argument",
-                "--max-autonomous-verification-probe-usd must be a number.",
-            ) from exc
-        updated["max_autonomous_verification_probe_usd"] = cap
+        updated["max_autonomous_verification_probe_usd"] = _parse_finite_float(
+            args.max_autonomous_verification_probe_usd, "--max-autonomous-verification-probe-usd"
+        )
     if args.preferred_payment_channels is not None:
         channels = [c.strip() for c in args.preferred_payment_channels.split(",") if c.strip()]
         if not channels:
@@ -1413,7 +1958,7 @@ def cmd_save_preferences(args: argparse.Namespace) -> int:
         updated["notes"] = args.notes
 
     validated = validate_preferences(updated)
-    _ensure_dir_safe(config_dir, "config directory", create=True)
+    _ensure_dir_safe(config_dir, "config directory", create=True, enforce_mode=True)
     prefs_path = config_dir / "preferences.json"
     _atomic_write_json(prefs_path, validated, "preferences.json")
     print(
@@ -1422,6 +1967,162 @@ def cmd_save_preferences(args: argparse.Namespace) -> int:
                 "status": "saved",
                 "path": str(prefs_path),
                 "preferences": validated,
+            },
+            indent=2,
+            ensure_ascii=False,
+        )
+    )
+    return 0
+
+
+def cmd_save_receipt(args: argparse.Namespace) -> int:
+    config_dir = resolve_config_dir()
+    slug = validate_slug(args.slug)
+    existing = load_receipt(config_dir, slug)
+    now = _utc_now_iso()
+    payload: Dict[str, Any] = {
+        "schema_version": SCHEMA_VERSION,
+        "slug": slug,
+        "account_identifier": args.account,
+        "currency": args.currency,
+        "opening_balance": _parse_finite_float(args.opening_balance, "--opening-balance"),
+        "expected_credit": _parse_finite_float(args.expected_credit, "--expected-credit"),
+        "phase": args.phase,
+        "created_at": existing.get("created_at", now) if existing else now,
+        "updated_at": now,
+    }
+    if args.order_id is not None:
+        payload["order_id"] = args.order_id
+    if args.order_evidence is not None:
+        payload["order_evidence"] = args.order_evidence
+    if args.qr_path is not None:
+        payload["qr_path"] = args.qr_path
+    if args.qr_pixel_sha256 is not None:
+        payload["qr_pixel_sha256"] = args.qr_pixel_sha256
+
+    validated = validate_receipt(payload, expected_slug=slug, normalize_paths=True)
+    _ensure_dir_safe(config_dir, "config directory", create=True, enforce_mode=True)
+    target = receipt_file_path(config_dir, slug)
+    _atomic_write_json(target, validated, f"receipt '{slug}'")
+    print(
+        json.dumps(
+            {
+                "status": "saved",
+                "path": str(target),
+                "receipt": validated,
+            },
+            indent=2,
+            ensure_ascii=False,
+        )
+    )
+    return 0
+
+
+def cmd_show_receipt(args: argparse.Namespace) -> int:
+    config_dir = resolve_config_dir()
+    slug = validate_slug(args.slug)
+    receipt = load_receipt(config_dir, slug)
+    if receipt is None:
+        raise RegistryError("receipt_not_found", f"No active receipt for '{slug}'.", {"slug": slug})
+    print(json.dumps({"status": "ok", "receipt": receipt}, indent=2, ensure_ascii=False))
+    return 0
+
+
+def cmd_clear_receipt(args: argparse.Namespace) -> int:
+    config_dir = resolve_config_dir()
+    slug = validate_slug(args.slug)
+    if not args.confirm:
+        raise RegistryError(
+            "confirmation_required",
+            "Refusing to clear receipt without explicit --confirm flag.",
+            {"slug": slug},
+        )
+    _ensure_dir_safe(config_dir, "config directory", create=False)
+    receipts_dir = config_dir / "receipts"
+    _ensure_dir_safe(receipts_dir, "receipts directory", create=False)
+    target = receipt_file_path(config_dir, slug)
+    _ensure_not_symlink(target, f"receipt '{slug}'")
+    if not target.exists():
+        raise RegistryError("receipt_not_found", f"No active receipt for '{slug}'.", {"slug": slug})
+    resolved_receipts = receipts_dir.resolve()
+    resolved_target = target.resolve()
+    if not resolved_target.is_relative_to(resolved_receipts):
+        raise RegistryError("path_traversal", "Resolved receipt path escapes receipts directory.")
+    target.unlink()
+    print(json.dumps({"status": "cleared", "slug": slug}, indent=2, ensure_ascii=False))
+    return 0
+
+
+def cmd_verify_settlement(args: argparse.Namespace) -> int:
+    config_dir = resolve_config_dir()
+    slug = validate_slug(args.slug)
+    receipt = load_receipt(config_dir, slug)
+    if receipt is None:
+        raise RegistryError("receipt_not_found", f"No active receipt for '{slug}'.", {"slug": slug})
+
+    closing = _parse_finite_float(args.closing_balance, "--closing-balance")
+    opening = float(receipt["opening_balance"])
+    expected = float(receipt["expected_credit"])
+    delta = closing - opening
+    shortfall = max(0.0, expected - delta)
+    settled = (delta + SETTLEMENT_EPSILON) >= expected
+
+    if not settled:
+        print(
+            json.dumps(
+                {
+                    "status": "reconciliation_needed",
+                    "settled": False,
+                    "slug": slug,
+                    "account_identifier": receipt["account_identifier"],
+                    "currency": receipt["currency"],
+                    "order_id": receipt.get("order_id"),
+                    "opening_balance": opening,
+                    "closing_balance": closing,
+                    "observed_delta": round(delta, 6),
+                    "expected_credit": expected,
+                    "shortfall": round(shortfall, 6),
+                    "order_paid_confirmed": bool(args.order_paid_confirmed),
+                    "phase": receipt["phase"],
+                    "message": (
+                        "Observed balance delta is below expected_credit; stop for reconciliation "
+                        "and do not trigger post-top-up recovery hooks."
+                    ),
+                },
+                indent=2,
+                ensure_ascii=False,
+            )
+        )
+        return 3
+
+    updated_receipt = dict(receipt)
+    if args.mark_confirmed:
+        updated_receipt["phase"] = "balance_confirmed"
+        updated_receipt["closing_balance"] = closing
+        updated_receipt["observed_delta"] = round(delta, 6)
+        updated_receipt["order_paid_confirmed"] = bool(args.order_paid_confirmed)
+        updated_receipt["updated_at"] = _utc_now_iso()
+        validated = validate_receipt(updated_receipt, expected_slug=slug)
+        _atomic_write_json(receipt_file_path(config_dir, slug), validated, f"receipt '{slug}'")
+        updated_receipt = validated
+
+    print(
+        json.dumps(
+            {
+                "status": "settled",
+                "settled": True,
+                "slug": slug,
+                "account_identifier": updated_receipt["account_identifier"],
+                "currency": updated_receipt["currency"],
+                "order_id": updated_receipt.get("order_id"),
+                "opening_balance": opening,
+                "closing_balance": closing,
+                "observed_delta": round(delta, 6),
+                "expected_credit": expected,
+                "shortfall": 0.0,
+                "order_paid_confirmed": bool(args.order_paid_confirmed),
+                "phase": updated_receipt["phase"],
+                "receipt_updated": bool(args.mark_confirmed),
             },
             indent=2,
             ensure_ascii=False,
@@ -1439,6 +2140,12 @@ def cmd_run_hook(args: argparse.Namespace) -> int:
 
     hook = profile.get("post_topup_hook")
     if not hook or hook.get("kind") == "none":
+        if args.verify_only:
+            raise RegistryError(
+                "invalid_schema",
+                "Cannot run --verify-only when provider has no http_post_json hook.",
+                {"slug": slug},
+            )
         print(
             json.dumps(
                 {
@@ -1467,15 +2174,14 @@ def cmd_run_hook(args: argparse.Namespace) -> int:
     elif validated_hook.get("auth_env_var") is not None:
         auth_source = f"env:{validated_hook['auth_env_var']}"
 
-    if not args.execute:
-        auth_resolved = False
-        auth_error: Optional[str] = None
+    same_origin: Optional[bool] = None
+    if verify_url:
+        same_origin = _url_origin(verify_url) == _url_origin(url)
+
+    # Dry-run (default): fail closed when configured auth cannot be resolved
+    if not args.execute and not args.verify_only:
         if auth_source is not None:
-            try:
-                _resolve_hook_auth(validated_hook)
-                auth_resolved = True
-            except RegistryError as exc:
-                auth_error = exc.message
+            _resolve_hook_auth(validated_hook)
         plan = {
             "status": "dry_run",
             "slug": slug,
@@ -1486,72 +2192,118 @@ def cmd_run_hook(args: argparse.Namespace) -> int:
             "allow_non_private_host": allow_non_private,
             "auth_configured": auth_source is not None,
             "auth_source": auth_source,
-            "auth_resolved": auth_resolved if auth_source is not None else None,
-            "auth_error": auth_error,
+            "auth_resolved": True if auth_source is not None else None,
             "verify_url": verify_url,
+            "verify_same_origin": same_origin,
+            "verify_will_send_auth": bool(same_origin and auth_source is not None) if verify_url else None,
             "verify_json_path": verify_json_path,
+            "verify_expect_equals": validated_hook.get("verify_expect_equals")
+            if "verify_expect_equals" in validated_hook
+            else None,
+            "verify_expect_non_null": validated_hook.get("verify_expect_non_null"),
             "timeout_seconds": timeout,
         }
         print(json.dumps(plan, indent=2, ensure_ascii=False))
         return 0
 
-    # Execute live HTTP hook with in-memory secret resolution
-    header_name, header_value, raw_token = _resolve_hook_auth(validated_hook)
-    headers: Dict[str, str] = {"Accept": "application/json"}
-    if header_name and header_value:
-        headers[header_name] = header_value
+    if args.verify_only and not verify_url:
+        raise RegistryError(
+            "invalid_schema",
+            "Cannot run --verify-only because post_topup_hook has no verify_url configured.",
+            {"slug": slug},
+        )
 
-    http_status, resp_body = _http_request_json(
+    header_name, header_value, raw_token = _resolve_hook_auth(validated_hook)
+    mut_headers: Dict[str, str] = {"Accept": "application/json"}
+    if header_name and header_value:
+        mut_headers[header_name] = header_value
+
+    verify_headers: Dict[str, str] = {"Accept": "application/json"}
+    verify_auth_sent = False
+    if verify_url and same_origin and header_name and header_value:
+        verify_headers[header_name] = header_value
+        verify_auth_sent = True
+
+    if args.verify_only:
+        passed, v_status_label, v_info = _evaluate_verification_readback(
+            validated_hook=validated_hook,
+            verify_headers=verify_headers,
+            same_origin=bool(same_origin),
+            auth_sent=verify_auth_sent,
+            timeout=timeout,
+            raw_token=raw_token,
+        )
+        print(
+            json.dumps(
+                {
+                    "status": "verified" if passed else v_status_label,
+                    "slug": slug,
+                    "executed_mutation": False,
+                    "write_succeeded": None,
+                    "verified": passed,
+                    "verification": v_info,
+                },
+                indent=2,
+                ensure_ascii=False,
+            )
+        )
+        return 0 if passed else 4
+
+    # --execute: send mutation, then optional readback
+    http_status, _ = _http_request_minimal(
         url=url,
         method=method,
         body=body,
-        headers=headers,
+        headers=mut_headers,
         timeout=timeout,
-        allow_non_private=allow_non_private,
-        secret_to_scrub=raw_token,
+        parse_json_body=False,
     )
 
-    verification: Optional[Dict[str, Any]] = None
-    if verify_url:
-        v_status, v_body = _http_request_json(
-            url=verify_url,
-            method="GET",
-            body=None,
-            headers=headers,
-            timeout=timeout,
-            allow_non_private=allow_non_private,
-            secret_to_scrub=raw_token,
+    if not verify_url:
+        print(
+            json.dumps(
+                {
+                    "status": "ok",
+                    "slug": slug,
+                    "executed": True,
+                    "executed_mutation": True,
+                    "write_succeeded": True,
+                    "verified": None,
+                    "method": method,
+                    "url": url,
+                    "http_status": http_status,
+                    "verification": None,
+                },
+                indent=2,
+                ensure_ascii=False,
+            )
         )
-        extracted_found: Optional[bool] = None
-        extracted_value: Any = None
-        if verify_json_path:
-            extracted_found, extracted_value = _extract_dotted_path(v_body, verify_json_path)
-        verification = {
-            "verify_url": verify_url,
-            "http_status": v_status,
-            "verify_json_path": verify_json_path,
-            "extracted_found": extracted_found,
-            "extracted_value": extracted_value,
-            "response": v_body,
-        }
+        return 0
 
-    print(
-        json.dumps(
-            {
-                "status": "ok",
-                "slug": slug,
-                "executed": True,
-                "method": method,
-                "url": url,
-                "http_status": http_status,
-                "response": resp_body,
-                "verification": verification,
-            },
-            indent=2,
-            ensure_ascii=False,
-        )
+    passed, v_status_label, v_info = _evaluate_verification_readback(
+        validated_hook=validated_hook,
+        verify_headers=verify_headers,
+        same_origin=bool(same_origin),
+        auth_sent=verify_auth_sent,
+        timeout=timeout,
+        raw_token=raw_token,
     )
-    return 0
+    out_payload: Dict[str, Any] = {
+        "status": "verified" if passed else v_status_label,
+        "slug": slug,
+        "executed": True,
+        "executed_mutation": True,
+        "write_succeeded": True,
+        "verified": passed,
+        "method": method,
+        "url": url,
+        "http_status": http_status,
+        "verification": v_info,
+    }
+    if not passed:
+        out_payload["retry_hint"] = f"run-hook --slug {slug} --verify-only"
+    print(json.dumps(out_payload, indent=2, ensure_ascii=False))
+    return 0 if passed else 4
 
 
 class _JsonArgumentParser(argparse.ArgumentParser):
@@ -1564,26 +2316,43 @@ def build_parser() -> argparse.ArgumentParser:
         prog="provider_registry.py",
         description=(
             "Manage non-secret local provider profiles, fail-closed top-up "
-            "preferences, and post-top-up recovery hooks."
+            "preferences, order-bound settlement receipts, and post-top-up hooks."
         ),
     )
     sub = parser.add_subparsers(dest="command", required=True)
 
-    p_resolve = sub.add_parser("resolve", help="Resolve provider context and live pointer readiness.")
+    p_resolve = sub.add_parser("resolve", help="Resolve provider context and mode-scoped readiness.")
     p_resolve.add_argument("--provider", help="Provider slug, alias, or display name.")
     p_resolve.add_argument("--mode", choices=VALID_MODES, default="topup-qr", help="Execution mode.")
+    p_resolve.add_argument(
+        "--opening-balance",
+        help="Optional inline opening balance override for confirm-and-recover.",
+    )
+    p_resolve.add_argument(
+        "--expected-credit",
+        help="Optional inline expected credit override for confirm-and-recover.",
+    )
     p_resolve.set_defaults(func=cmd_resolve)
 
-    p_show = sub.add_parser("show-provider", help="Show one registered provider and its live readiness.")
+    p_show = sub.add_parser(
+        "show-provider",
+        help="Show one provider and mode readiness (exits 0 on readback; inspect JSON ready).",
+    )
     p_show.add_argument("--slug", required=True, help="Provider slug.")
     p_show.add_argument("--mode", choices=VALID_MODES, default="topup-qr", help="Execution mode.")
     p_show.set_defaults(func=cmd_show_provider)
 
-    p_list = sub.add_parser("list-providers", help="List all registered providers with live readiness.")
+    p_list = sub.add_parser(
+        "list-providers",
+        help="List all providers with mode readiness (exits 0 on readback; inspect JSON ready).",
+    )
     p_list.add_argument("--mode", choices=VALID_MODES, default="topup-qr", help="Execution mode.")
     p_list.set_defaults(func=cmd_list_providers)
 
-    p_save = sub.add_parser("save-provider", help="Create or partially update a provider profile.")
+    p_save = sub.add_parser(
+        "save-provider",
+        help="Create or merge top-level provider slots (replaces supplied credential_ref/post_topup_hook whole).",
+    )
     p_save.add_argument("--slug", required=True, help="Provider slug (a-z0-9._-).")
     p_save.add_argument("--mode", choices=VALID_MODES, default="topup-qr", help="Mode for readiness summary.")
     p_save.add_argument("--display-name", help="Human-readable provider name.")
@@ -1597,9 +2366,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_save.add_argument("--currency", help="Billing currency label (e.g. USD, CNY).")
     p_save.add_argument("--fee-notes", help="Channel fee comparison notes.")
     p_save.add_argument("--notes", help="Non-secret operational notes.")
-    p_save.add_argument("--credential-ref-json", help="JSON object describing typed credential_ref pointer.")
-    p_save.add_argument("--post-topup-hook-json", help="JSON object describing post_topup_hook.")
-    p_save.add_argument("--extra-doc-path", action="append", help="Local reference path to track (repeatable).")
+    p_save.add_argument("--credential-ref-json", help="JSON object replacing credential_ref.")
+    p_save.add_argument("--post-topup-hook-json", help="JSON object replacing post_topup_hook.")
+    p_save.add_argument("--extra-doc-path", action="append", help="Supplemental local doc path (repeatable).")
     p_save.add_argument(
         "--replace-extra-doc-paths",
         action="store_true",
@@ -1608,7 +2377,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_save.add_argument(
         "--clear-field",
         action="append",
-        help="Optional field name to clear before applying updates (repeatable).",
+        help="Replaceable field name to clear before applying updates (repeatable).",
     )
     p_save.set_defaults(func=cmd_save_provider)
 
@@ -1621,8 +2390,14 @@ def build_parser() -> argparse.ArgumentParser:
     p_sprefs.set_defaults(func=cmd_show_preferences)
 
     p_wprefs = sub.add_parser("save-preferences", help="Update user preferences outside the Skill bundle.")
-    p_wprefs.add_argument("--require-explicit-user-payment-action", help="Boolean: true or false.")
-    p_wprefs.add_argument("--allow-auto-charge-saved-card", help="Boolean: true or false.")
+    p_wprefs.add_argument(
+        "--require-explicit-user-payment-action",
+        help="Immutable safety invariant: only 'true' is accepted.",
+    )
+    p_wprefs.add_argument(
+        "--allow-auto-charge-saved-card",
+        help="Immutable safety invariant: only 'false' is accepted.",
+    )
     p_wprefs.add_argument(
         "--max-autonomous-verification-probe-usd",
         help="Non-negative USD cap for automated post-top-up smoke API calls (default 0.0).",
@@ -1637,18 +2412,71 @@ def build_parser() -> argparse.ArgumentParser:
     p_wprefs.add_argument("--clear-field", action="append", help="Reset preference field to default (repeatable).")
     p_wprefs.set_defaults(func=cmd_save_preferences)
 
-    p_hook = sub.add_parser("run-hook", help="Preview (--dry-run) or execute (--execute) post_topup_hook.")
+    p_srec = sub.add_parser("save-receipt", help="Persist an order-bound non-secret settlement receipt.")
+    p_srec.add_argument("--slug", required=True, help="Provider slug.")
+    p_srec.add_argument("--account", required=True, help="Target account identifier.")
+    p_srec.add_argument("--currency", required=True, help="Currency label (e.g. USD, CNY).")
+    p_srec.add_argument("--opening-balance", required=True, help="Observed live balance before payment.")
+    p_srec.add_argument("--expected-credit", required=True, help="Expected credit addition (> 0).")
+    p_srec.add_argument("--order-id", help="Provider order ID or invoice reference.")
+    p_srec.add_argument("--order-evidence", help="Short non-secret order creation evidence.")
+    p_srec.add_argument("--qr-path", help="Local path to the rendered QR PNG.")
+    p_srec.add_argument("--qr-pixel-sha256", help="64-hex normalized pixel SHA-256 of rendered QR.")
+    p_srec.add_argument(
+        "--phase",
+        choices=VALID_RECEIPT_PHASES,
+        default="awaiting_payment",
+        help="Recovery phase (default awaiting_payment).",
+    )
+    p_srec.set_defaults(func=cmd_save_receipt)
+
+    p_grec = sub.add_parser("show-receipt", help="Show the active recovery receipt for a provider.")
+    p_grec.add_argument("--slug", required=True, help="Provider slug.")
+    p_grec.set_defaults(func=cmd_show_receipt)
+
+    p_crec = sub.add_parser("clear-receipt", help="Delete the active receipt (requires --confirm).")
+    p_crec.add_argument("--slug", required=True, help="Provider slug.")
+    p_crec.add_argument("--confirm", action="store_true", help="Confirm permanent receipt removal.")
+    p_crec.set_defaults(func=cmd_clear_receipt)
+
+    p_vset = sub.add_parser(
+        "verify-settlement",
+        help="Verify closing_balance - opening_balance >= expected_credit against the persisted receipt.",
+    )
+    p_vset.add_argument("--slug", required=True, help="Provider slug.")
+    p_vset.add_argument("--closing-balance", required=True, help="Observed live balance after payment.")
+    p_vset.add_argument(
+        "--order-paid-confirmed",
+        action="store_true",
+        help="Record that provider billing history also shows the order as paid.",
+    )
+    p_vset.add_argument(
+        "--mark-confirmed",
+        action="store_true",
+        help="Advance persisted receipt phase to balance_confirmed when settled.",
+    )
+    p_vset.set_defaults(func=cmd_verify_settlement)
+
+    p_hook = sub.add_parser(
+        "run-hook",
+        help="Preview (--dry-run), execute (--execute), or re-check readback (--verify-only) for post_topup_hook.",
+    )
     p_hook.add_argument("--slug", required=True, help="Provider slug.")
     mode_grp = p_hook.add_mutually_exclusive_group()
     mode_grp.add_argument(
         "--dry-run",
         action="store_true",
-        help="Print redacted execution plan without making network calls (default).",
+        help="Validate auth and print redacted execution plan without network calls (default).",
     )
     mode_grp.add_argument(
         "--execute",
         action="store_true",
-        help="Execute the post_topup_hook HTTP request and optional verify_url readback.",
+        help="Execute post_topup_hook HTTP mutation and optional verify_url expectation check.",
+    )
+    mode_grp.add_argument(
+        "--verify-only",
+        action="store_true",
+        help="Run only the verify_url GET readback + expectation check without repeating POST.",
     )
     p_hook.set_defaults(func=cmd_run_hook)
 
@@ -1673,13 +2501,13 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     except SystemExit as exc:
         code = exc.code if isinstance(exc.code, int) else 2
         return code
-    except Exception as exc:  # fail-closed: zero unhandled tracebacks
+    except Exception as exc:  # fail-closed: minimal safe output, zero tracebacks or raw payloads
         print(
             json.dumps(
                 {
                     "status": "error",
                     "error": "unexpected_error",
-                    "message": str(exc),
+                    "message": f"Unexpected internal error ({type(exc).__name__}).",
                 },
                 indent=2,
                 ensure_ascii=False,

@@ -3905,9 +3905,13 @@ persist non-secret provider registries and fail-closed spend caps.
 Use api-provider-topup to check my balance and generate a WeChat Pay QR code to top up $10.
 ```
 
-**Requirements**: Python 3.9+ standard library (zero pip dependencies); optional
-`ffmpeg` or macOS `sips` for non-PNG screenshot cropping; an interactive browser
-Skill (such as `ego-browser`) for console login and checkout.
+**Requirements**: Python 3.9+ standard library (zero pip dependencies) handles
+full 1/2/4/8-bit PNG decoding (Grayscale, RGB, Indexed `PLTE`/`tRNS`, Gray+Alpha,
+RGBA), pixel-exact cropping, nearest-neighbor scaling, and clean metadata-free
+PNG output; `ffmpeg` (or macOS `sips` decoded into the pure-stdlib PNG cropper)
+is needed only for JPEG/WebP or interlaced/16-bit PNG inputs; an interactive
+browser Skill (such as `ego-browser`) or manual browser handoff is used for
+console checkout.
 
 📚 **Documentation**: [api-provider-topup](./api-provider-topup/SKILL.md).
 
@@ -4220,7 +4224,7 @@ Each skill includes:
 
 ## 🛠 Requirements
 
-- **api-provider-topup**: Python 3.9+ standard library (zero pip dependencies); interactive browser Skill for provider console checkout; optional `ffmpeg` / macOS `sips` for non-PNG cropping.
+- **api-provider-topup**: Python 3.9+ standard library (full 1/2/4/8-bit PNG decode/crop/scale with zero pip dependencies); `ffmpeg` (or macOS `sips`) for JPEG/WebP or interlaced/16-bit PNG inputs; interactive browser Skill or manual handoff for console checkout.
 
 - **floorplan-finder**: Authorized web retrieval and image viewing; interactive browser for sources requiring it. No bundled runtime dependencies.
 

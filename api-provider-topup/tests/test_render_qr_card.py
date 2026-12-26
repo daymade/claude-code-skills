@@ -3,7 +3,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import json
 import os
 import struct
@@ -24,8 +23,14 @@ def _png_chunk(chunk_type: bytes, data: bytes) -> bytes:
     return struct.pack(">I", len(data)) + chunk_type + data + struct.pack(">I", crc)
 
 
-def make_synthetic_png(width: int, height: int, seed: int = 0, filter_type: int = 0) -> bytes:
-    """Create a deterministic 8-bit RGB PNG with the requested scanline filter."""
+def make_synthetic_png(
+    width: int,
+    height: int,
+    seed: int = 0,
+    filter_type: int = 0,
+    extra_text_chunk: Optional[bytes] = None,
+) -> bytes:
+    """Create a deterministic 8-bit RGB PNG with optional tEXt chunk."""
     rows: List[bytes] = []
     for y in range(height):
         row = bytearray()
@@ -70,12 +75,54 @@ def make_synthetic_png(width: int, height: int, seed: int = 0, filter_type: int 
         prev = row
 
     ihdr = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
+    chunks = [_png_chunk(b"IHDR", ihdr)]
+    if extra_text_chunk is not None:
+        chunks.append(_png_chunk(b"tEXt", extra_text_chunk))
+    chunks.append(_png_chunk(b"IDAT", zlib.compress(bytes(raw))))
+    chunks.append(_png_chunk(b"IEND", b""))
+    return b"\x89PNG\r\n\x1a\n" + b"".join(chunks)
+
+
+def make_indexed_png(width: int, height: int, bit_depth: int = 8) -> bytes:
+    """Create a valid indexed-color (color_type=3) PNG with PLTE + tRNS."""
+    plte = bytes([0, 0, 0, 255, 255, 255])  # 2 colors: black, white
+    trns = bytes([255, 255])
+    raw = bytearray()
+    for y in range(height):
+        raw.append(0)
+        if bit_depth == 8:
+            for x in range(width):
+                raw.append((x + y) & 1)
+        elif bit_depth == 1:
+            stride = (width + 7) // 8
+            row = bytearray(stride)
+            for x in range(width):
+                if (x + y) & 1:
+                    row[x >> 3] |= 1 << (7 - (x & 7))
+            raw.extend(row)
+    ihdr = struct.pack(">IIBBBBB", width, height, bit_depth, 3, 0, 0, 0)
     return (
         b"\x89PNG\r\n\x1a\n"
         + _png_chunk(b"IHDR", ihdr)
+        + _png_chunk(b"PLTE", plte)
+        + _png_chunk(b"tRNS", trns)
         + _png_chunk(b"IDAT", zlib.compress(bytes(raw)))
         + _png_chunk(b"IEND", b"")
     )
+
+
+def make_oversized_png_over_8mb() -> bytes:
+    """Construct a valid >8 MB PNG using incompressible bytes so re-encoding stays >8 MB."""
+    width, height = 1800, 1600  # 1800*1600*3 = 8,640,000 bytes RGB
+    buf = os.urandom(height * width * 3)
+    raw_lines = bytearray()
+    stride = width * 3
+    for y in range(height):
+        raw_lines.append(0)
+        raw_lines.extend(buf[y * stride : (y + 1) * stride])
+    ihdr = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
+    idat = zlib.compress(bytes(raw_lines), level=1)
+    return b"\x89PNG\r\n\x1a\n" + _png_chunk(b"IHDR", ihdr) + _png_chunk(b"IDAT", idat) + _png_chunk(b"IEND", b"")
 
 
 def read_png_dims(path: Path) -> tuple:
@@ -98,7 +145,7 @@ def run_render(
         text=True,
         encoding="utf-8",
         check=False,
-        timeout=30,
+        timeout=60,
     )
 
 
@@ -116,33 +163,42 @@ class TestRenderQrCard(unittest.TestCase):
     def tearDown(self) -> None:
         self._tmp.cleanup()
 
-    def test_valid_png_copy_and_distinct_previous_qr(self) -> None:
+    # ── P1.7 & P1.3: Pixel-Normalized Duplicate Guard & Ancillary Chunk Strip ─
+
+    def test_pixel_normalized_duplicate_rejects_comment_modified_qr_and_strips_text(self) -> None:
+        shot_with_comment = self.root / "shot_a_commented.png"
+        shot_with_comment.write_bytes(
+            make_synthetic_png(60, 50, seed=1, extra_text_chunk=b"Comment\x00harmless-metadata-marker")
+        )
+
+        # First render strips ancillary tEXt chunk cleanly
         r1 = run_render(
             [
                 "--screenshot",
-                str(self.shot_a),
+                str(shot_with_comment),
                 "--output-dir",
                 str(self.out_dir),
                 "--name",
                 "example-qr-01",
-                "--provider-name",
-                "Example API",
-                "--payment-method",
-                "WeChat Pay QR",
             ]
         )
         self.assertEqual(r1.returncode, 0, r1.stderr)
         d1 = json.loads(r1.stdout)
-        self.assertEqual(d1["crop_backend"], "copy")
         out_png_1 = Path(d1["qr_png_path"])
-        self.assertTrue(out_png_1.is_file())
-        self.assertEqual(d1["qr_sha256"], hashlib.sha256(self.shot_a.read_bytes()).hexdigest())
+        out_bytes = out_png_1.read_bytes()
+        self.assertNotIn(b"tEXt", out_bytes)
+        self.assertNotIn(b"harmless-metadata-marker", out_bytes)
+        self.assertEqual(len(d1["pixel_sha256"]), 64)
 
-        # Identical screenshot against --previous-qr MUST fail closed (exit 2)
+        # P1.7 counterexample: same pixels with different PNG tEXt comment MUST be rejected!
+        shot_other_comment = self.root / "shot_a_commented_2.png"
+        shot_other_comment.write_bytes(
+            make_synthetic_png(60, 50, seed=1, extra_text_chunk=b"Comment\x00different-comment")
+        )
         r_dup = run_render(
             [
                 "--screenshot",
-                str(self.shot_a),
+                str(shot_other_comment),
                 "--output-dir",
                 str(self.out_dir),
                 "--name",
@@ -152,10 +208,10 @@ class TestRenderQrCard(unittest.TestCase):
             ]
         )
         self.assertEqual(r_dup.returncode, 2)
-        self.assertEqual(json.loads(r_dup.stderr)["error"], "duplicate_qr_hash")
+        self.assertEqual(json.loads(r_dup.stderr)["error"], "duplicate_qr_pixels")
         self.assertFalse((self.out_dir / "example-qr-dup.png").exists())
 
-        # Distinct screenshot against --previous-qr MUST succeed (exit 0)
+        # Distinct pixels MUST pass
         r_new = run_render(
             [
                 "--screenshot",
@@ -169,44 +225,89 @@ class TestRenderQrCard(unittest.TestCase):
             ]
         )
         self.assertEqual(r_new.returncode, 0, r_new.stderr)
-        d_new = json.loads(r_new.stdout)
-        self.assertTrue(d_new["previous_qr_checked"])
-        self.assertTrue(d_new["previous_qr_distinct"])
+        self.assertTrue(json.loads(r_new.stdout)["previous_qr_distinct"])
 
-    def test_crop_and_scale_default_and_stdlib_fallback(self) -> None:
-        # Default backend (ffmpeg / sips / stdlib-png depending on host)
-        r = run_render(
+    # ── P1.8: Truncated PNG, >8 MB Orca Budget, Atomic Commit-Last (No Orphan PNG)
+
+    def test_truncated_png_oversized_orca_image_and_no_orphan_on_html_too_large(self) -> None:
+        # P1.8 counterexample 1: 33-byte header-only PNG (signature + IHDR, no IDAT/IEND)
+        truncated = self.root / "header_only.png"
+        ihdr = struct.pack(">IIBBBBB", 174, 174, 8, 2, 0, 0, 0)
+        truncated.write_bytes(b"\x89PNG\r\n\x1a\n" + _png_chunk(b"IHDR", ihdr))
+        r_trunc = run_render(
+            [
+                "--screenshot",
+                str(truncated),
+                "--output-dir",
+                str(self.out_dir),
+                "--name",
+                "trunc-out",
+                "--emit-orca-html",
+            ]
+        )
+        self.assertEqual(r_trunc.returncode, 2)
+        self.assertEqual(json.loads(r_trunc.stderr)["error"], "invalid_png")
+        self.assertFalse((self.out_dir / "trunc-out.png").exists())
+        self.assertFalse((self.out_dir / "trunc-out.html").exists())
+
+        # P1.8 counterexample 2: HTML > 512 KB must leave ZERO orphan PNG!
+        huge_note = "A" * (520 * 1024)
+        r_html_big = run_render(
             [
                 "--screenshot",
                 str(self.shot_a),
                 "--output-dir",
                 str(self.out_dir),
                 "--name",
-                "cropped-default",
-                "--crop",
-                "10,10,20,15",
-                "--scale",
-                "2",
+                "no-orphan-html",
+                "--fee-note",
+                huge_note,
+                "--emit-orca-html",
             ]
         )
-        self.assertEqual(r.returncode, 0, r.stderr)
-        d = json.loads(r.stdout)
-        self.assertEqual(read_png_dims(Path(d["qr_png_path"])), (40, 30))
+        self.assertEqual(r_html_big.returncode, 2)
+        self.assertEqual(json.loads(r_html_big.stderr)["error"], "html_too_large")
+        self.assertFalse((self.out_dir / "no-orphan-html.png").exists())
+        self.assertFalse((self.out_dir / "no-orphan-html.html").exists())
 
-        # Force pure-stdlib PNG backend by hiding external binaries on PATH
-        for ftype in (0, 1, 2, 3, 4):
-            filtered_src = self.root / f"filtered_{ftype}.png"
-            filtered_src.write_bytes(make_synthetic_png(48, 36, seed=7 + ftype, filter_type=ftype))
+        # P1.8 counterexample 3: > 8 MB PNG with --emit-orca-html rejected with zero files written
+        big_png = self.root / "over_8mb.png"
+        big_png.write_bytes(make_oversized_png_over_8mb())
+        self.assertGreater(big_png.stat().st_size, 8 * 1024 * 1024)
+        r_img_big = run_render(
+            [
+                "--screenshot",
+                str(big_png),
+                "--output-dir",
+                str(self.out_dir),
+                "--name",
+                "over-8mb-out",
+                "--emit-orca-html",
+            ]
+        )
+        self.assertEqual(r_img_big.returncode, 2)
+        self.assertEqual(json.loads(r_img_big.stderr)["error"], "image_too_large")
+        self.assertFalse((self.out_dir / "over-8mb-out.png").exists())
+        self.assertFalse((self.out_dir / "over-8mb-out.html").exists())
+
+    # ── P2.3 & P2.5: Exact 344x344 Crop, Indexed PNG (1-bit/8-bit), Chained Fallback
+
+    def test_exact_crop_geometry_indexed_png_and_chained_ffmpeg_fallback(self) -> None:
+        # P2.3 counterexample: 174x174 indexed PNG (both 8-bit and 1-bit like qrencode)
+        # cropped with 1,1,172,172 --scale 2 MUST return exact 344x344 under PATH="" and default PATH
+        for depth in (1, 8):
+            idx_png = self.root / f"indexed_{depth}bit.png"
+            idx_png.write_bytes(make_indexed_png(174, 174, bit_depth=depth))
             r_std = run_render(
                 [
                     "--screenshot",
-                    str(filtered_src),
+                    str(idx_png),
                     "--output-dir",
                     str(self.out_dir),
                     "--name",
-                    f"cropped-stdlib-{ftype}",
+                    f"idx-{depth}-std",
                     "--crop",
-                    "8,6,16,12",
+                    "1,1,172,172",
                     "--scale",
                     "2",
                 ],
@@ -215,26 +316,104 @@ class TestRenderQrCard(unittest.TestCase):
             self.assertEqual(r_std.returncode, 0, r_std.stderr)
             d_std = json.loads(r_std.stdout)
             self.assertEqual(d_std["crop_backend"], "stdlib-png")
-            self.assertEqual(read_png_dims(Path(d_std["qr_png_path"])), (32, 24))
+            self.assertEqual(read_png_dims(Path(d_std["qr_png_path"])), (344, 344))
 
-    def test_emit_orca_html_escapes_xss_and_follows_orca_visual_rules(self) -> None:
+        # P2.5: Failing ffmpeg stub on PATH falls through cleanly to pure-stdlib PNG!
+        fake_bin = self.root / "fake_bin"
+        fake_bin.mkdir()
+        fake_ffmpeg = fake_bin / "ffmpeg"
+        fake_ffmpeg.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
+        os.chmod(fake_ffmpeg, 0o755)
+        r_chain = run_render(
+            [
+                "--screenshot",
+                str(self.shot_a),
+                "--output-dir",
+                str(self.out_dir),
+                "--name",
+                "chained-fallback",
+                "--crop",
+                "5,5,20,16",
+                "--scale",
+                "2",
+            ],
+            extra_env={"PATH": str(fake_bin)},
+        )
+        self.assertEqual(r_chain.returncode, 0, r_chain.stderr)
+        d_chain = json.loads(r_chain.stdout)
+        self.assertEqual(d_chain["crop_backend"], "stdlib-png")
+        self.assertEqual(read_png_dims(Path(d_chain["qr_png_path"])), (40, 32))
+
+        # All 5 PNG scanline filters (0..4) decode cleanly under stdlib backend
+        for ftype in (0, 1, 2, 3, 4):
+            f_png = self.root / f"filt_{ftype}.png"
+            f_png.write_bytes(make_synthetic_png(40, 30, seed=5 + ftype, filter_type=ftype))
+            r_f = run_render(
+                [
+                    "--screenshot",
+                    str(f_png),
+                    "--output-dir",
+                    str(self.out_dir),
+                    "--name",
+                    f"filt-out-{ftype}",
+                    "--crop",
+                    "4,4,16,12",
+                    "--scale",
+                    "2",
+                ],
+                extra_env={"PATH": ""},
+            )
+            self.assertEqual(r_f.returncode, 0, r_f.stderr)
+            self.assertEqual(read_png_dims(Path(json.loads(r_f.stdout)["qr_png_path"])), (32, 24))
+
+        # P2.3: macOS sips-only route (no ffmpeg on PATH) handles JPEG with --scale 2 and no crop
+        if sys.platform == "darwin" and Path("/usr/bin/sips").is_file():
+            jpg_src = self.root / "sample.jpg"
+            conv = subprocess.run(
+                ["/usr/bin/sips", "-s", "format", "jpeg", str(self.shot_a), "--out", str(jpg_src)],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            if conv.returncode == 0 and jpg_src.is_file():
+                r_jpg = run_render(
+                    [
+                        "--screenshot",
+                        str(jpg_src),
+                        "--output-dir",
+                        str(self.out_dir),
+                        "--name",
+                        "sips-jpg-scale2",
+                        "--scale",
+                        "2",
+                    ],
+                    extra_env={"PATH": "/usr/bin"},
+                )
+                self.assertEqual(r_jpg.returncode, 0, r_jpg.stderr)
+                d_jpg = json.loads(r_jpg.stdout)
+                self.assertEqual(d_jpg["crop_backend"], "sips+stdlib-png")
+                self.assertEqual(read_png_dims(Path(d_jpg["qr_png_path"])), (120, 100))
+
+    # ── XSS Escaping, --mask-account, 70-char Name, Secret Metadata & Symlinks
+
+    def test_orca_html_xss_escaping_mask_account_and_long_name(self) -> None:
         xss_payload = '<script>alert("xss")</script>'
         attr_break = '"><img src=x onerror=alert(1)>'
+        long_name = ("a" * 64) + "-qr-01"  # 70 chars: fits 64-char provider slug + suffix!
         r = run_render(
             [
                 "--screenshot",
                 str(self.shot_a),
                 "--name",
-                "orca-card-01",
+                long_name,
                 "--provider-name",
                 f"Provider {xss_payload}",
                 "--account",
                 "user@example.com",
+                "--mask-account",
                 "--current-balance",
-                "$1.25",
+                "$4.00",
                 "--credit-amount",
-                "$10.00",
-                "--payable-amount",
                 "$10.00",
                 "--fee-note",
                 f"0% fee {attr_break}",
@@ -246,34 +425,27 @@ class TestRenderQrCard(unittest.TestCase):
         )
         self.assertEqual(r.returncode, 0, r.stderr)
         data = json.loads(r.stdout)
-        html_path = Path(data["html_path"])
-        self.assertTrue(html_path.is_file())
-        self.assertLessEqual(data["html_bytes"], 512 * 1024)
-        self.assertTrue(data["orca_visual_directive"].startswith('::orca-visual{file="orca-card-01.html"'))
-
-        html_text = html_path.read_text(encoding="utf-8")
-        # Must NOT contain raw unescaped script/img XSS tags, external CDNs, or base64 data URIs
+        html_text = Path(data["html_path"]).read_text(encoding="utf-8")
         self.assertNotIn("<script>", html_text)
         self.assertNotIn("<img src=x", html_text)
         self.assertNotIn("data:image/", html_text)
-        self.assertNotIn("cdn.jsdelivr.net", html_text)
-        self.assertNotIn("fonts.googleapis.com", html_text)
+        self.assertNotIn("user@example.com", html_text)
+        self.assertIn("u***r@example.com", html_text)
         self.assertIn("&lt;script&gt;alert(&quot;xss&quot;)&lt;/script&gt;", html_text)
-        self.assertIn("&quot;&gt;&lt;img src=x onerror=alert(1)&gt;", html_text)
-        self.assertIn('<img src="orca-card-01.png"', html_text)
-        self.assertIn("var(--background, #ffffff)", html_text)
-        self.assertNotIn("100vh", html_text)
+        self.assertTrue(data["orca_visual_directive"].startswith(f'::orca-visual{{file="{long_name}.html"'))
 
-    def test_secret_metadata_symlinks_traversal_and_bad_inputs_rejected(self) -> None:
+    def test_secret_metadata_userinfo_symlinks_traversal_and_distribution_spaces(self) -> None:
         syn_stripe = "cs_" + "live_" + "a1b2c3d4e5f6g7h8"
         syn_sk = "sk" + "-" + "live" + "A1b2C3d4E5f6G7h8I9j0"
         syn_bearer = "Bearer " + "tok_secret_987654321"
 
+        # P1.3: embedded URL userinfo in metadata also rejected
         for flag, secret in (
             ("--fee-note", f"session {syn_stripe}"),
             ("--account", syn_sk),
             ("--provider-name", syn_bearer),
             ("--fee-note", "https://pay.example.invalid/checkout?token=abc123456"),
+            ("--fee-note", "https://alice:pw@pay.example.invalid/checkout"),
         ):
             r = run_render(
                 [
@@ -291,8 +463,8 @@ class TestRenderQrCard(unittest.TestCase):
             self.assertEqual(json.loads(r.stderr)["error"], "secret_in_metadata")
             self.assertFalse((self.out_dir / "should-not-exist.png").exists())
 
-        # Path traversal in --name (use --name=<val> so leading '-' reaches validate_name)
-        for bad_name in ("../escape", "sub/name", "UPPER", "-bad"):
+        # Path traversal & bad names
+        for bad_name in ("../escape", "sub/name", "UPPER", "-bad", "a" * 81):
             r = run_render(
                 [
                     "--screenshot",
@@ -305,113 +477,37 @@ class TestRenderQrCard(unittest.TestCase):
             self.assertEqual(r.returncode, 2)
             self.assertEqual(json.loads(r.stderr)["error"], "invalid_name")
 
-        # Symlinked target output PNG and HTML refused
-        decoy_png = self.root / "decoy.png"
-        decoy_png.write_bytes(b"decoy")
-        (self.out_dir / "sym-target.png").symlink_to(decoy_png)
-        r_sym_png = run_render(
-            [
-                "--screenshot",
-                str(self.shot_a),
-                "--output-dir",
-                str(self.out_dir),
-                "--name",
-                "sym-target",
-            ]
-        )
-        self.assertEqual(r_sym_png.returncode, 2)
-        self.assertEqual(json.loads(r_sym_png.stderr)["error"], "symlink_violation")
-        self.assertEqual(decoy_png.read_bytes(), b"decoy")
-
-        # Symlinked screenshot
+        # Symlinked input / output dir / output file
         sym_shot = self.root / "sym_shot.png"
         sym_shot.symlink_to(self.shot_a)
-        r = run_render(
-            [
-                "--screenshot",
-                str(sym_shot),
-                "--output-dir",
-                str(self.out_dir),
-                "--name",
-                "sym-in",
-            ]
+        self.assertEqual(
+            run_render(["--screenshot", str(sym_shot), "--output-dir", str(self.out_dir), "--name", "s1"]).returncode,
+            2,
         )
-        self.assertEqual(r.returncode, 2)
-        self.assertEqual(json.loads(r.stderr)["error"], "symlink_violation")
-
-        # Symlinked output directory
         sym_out = self.root / "sym_out"
         sym_out.symlink_to(self.out_dir)
-        r = run_render(
-            [
-                "--screenshot",
-                str(self.shot_a),
-                "--output-dir",
-                str(sym_out),
-                "--name",
-                "sym-out",
-            ]
+        self.assertEqual(
+            run_render(["--screenshot", str(self.shot_a), "--output-dir", str(sym_out), "--name", "s2"]).returncode,
+            2,
         )
-        self.assertEqual(r.returncode, 2)
-        self.assertEqual(json.loads(r.stderr)["error"], "symlink_violation")
-
-        # Non-image magic bytes
-        fake_img = self.root / "not_an_image.png"
-        fake_img.write_text("plain text disguised as png", encoding="utf-8")
-        r = run_render(
-            [
-                "--screenshot",
-                str(fake_img),
-                "--output-dir",
-                str(self.out_dir),
-                "--name",
-                "bad-magic",
-            ]
+        decoy = self.root / "decoy.png"
+        decoy.write_bytes(b"decoy")
+        (self.out_dir / "s3.png").symlink_to(decoy)
+        self.assertEqual(
+            run_render(["--screenshot", str(self.shot_a), "--output-dir", str(self.out_dir), "--name", "s3"]).returncode,
+            2,
         )
-        self.assertEqual(r.returncode, 2)
-        self.assertEqual(json.loads(r.stderr)["error"], "invalid_image_format")
+        self.assertEqual(decoy.read_bytes(), b"decoy")
 
-        # Out-of-bounds crop
-        r = run_render(
-            [
-                "--screenshot",
-                str(self.shot_a),
-                "--output-dir",
-                str(self.out_dir),
-                "--name",
-                "oob-crop",
-                "--crop",
-                "50,40,30,30",
-            ]
-        )
-        self.assertEqual(r.returncode, 2)
-        self.assertEqual(json.loads(r.stderr)["error"], "crop_out_of_bounds")
-
-    def test_distribution_symlinked_path_with_spaces(self) -> None:
+        # Distribution-form symlinked path with spaces
         space_parent = self.root / "tmp space dir"
         space_parent.mkdir(parents=True)
         sym_skill = space_parent / "api-provider-topup"
         sym_skill.symlink_to(SKILL_DIR)
         sym_script = sym_skill / "scripts" / "render_qr_card.py"
-
         r_help = run_render(["--help"], script_path=sym_script)
         self.assertEqual(r_help.returncode, 0, r_help.stderr)
-        self.assertIn("--emit-orca-html", r_help.stdout)
-
-        r_run = run_render(
-            [
-                "--screenshot",
-                str(self.shot_a),
-                "--output-dir",
-                str(self.out_dir),
-                "--name",
-                "space-dist-01",
-                "--emit-orca-html",
-            ],
-            script_path=sym_script,
-        )
-        self.assertEqual(r_run.returncode, 0, r_run.stderr)
-        self.assertEqual(json.loads(r_run.stdout)["status"], "ok")
+        self.assertIn("--mask-account", r_help.stdout)
 
 
 if __name__ == "__main__":

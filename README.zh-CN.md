@@ -3864,7 +3864,7 @@ Daymade Skill Evolver 组装已有 Skills，为指定现有 Skill 完成一轮�
 用 api-provider-topup 查一下当前余额，并生成 10 美元的微信扫码充值二维码。
 ```
 
-**要求**：Python 3.9+ 标准库（零第三方 pip 依赖）；非 PNG 截图裁剪可选 `ffmpeg` 或 macOS `sips`；控制台登录与结账需配合已安装的交互式浏览器 Skill（如 `ego-browser`）。
+**要求**：Python 3.9+ 标准库（零第三方 pip 依赖）内置 1/2/4/8-bit PNG 完整解码（灰度/RGB/索引色 `PLTE`+`tRNS`/灰+Alpha/RGBA）、像素级精确裁剪、最近邻放大与无文本元数据纯净 PNG 输出；仅 JPEG/WebP 或隔行/16-bit PNG 输入需要 `ffmpeg`（或 macOS `sips` 转 PNG 后走标准库裁剪）；控制台结账配合已安装的交互式浏览器 Skill（如 `ego-browser`）或人工浏览器接管。
 
 📚 **文档**：[api-provider-topup](./api-provider-topup/SKILL.md)。
 
@@ -4161,7 +4161,7 @@ rollout 身份、fork／compaction lineage 与 Codex-only 搜索使用
 
 ## 🛠 系统要求
 
-- **api-provider-topup**：Python 3.9+ 标准库（零第三方 pip 依赖）；控制台结账需交互式浏览器 Skill；非 PNG 裁剪可选 `ffmpeg` / macOS `sips`。
+- **api-provider-topup**：Python 3.9+ 标准库（零第三方 pip 依赖，原生支持 1/2/4/8-bit PNG 解码/裁剪/放大）；JPEG/WebP 或隔行/16-bit PNG 需 `ffmpeg`（或 macOS `sips`）；控制台结账需交互式浏览器 Skill 或人工接管。
 
 - **floorplan-finder**：获授权的网页读取和看图工具；来源需要交互时另需浏览器，无随包运行时依赖。
 
