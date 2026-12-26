@@ -7,6 +7,12 @@ shared-service interruption and external side effects retain their own boundarie
 
 ## Bind the failure before probing
 
+When the symptom is a reconnect timeout or the request's failure boundary is
+unclear, first [classify the failing client's local App Server path](shared-daemon-maintenance.md#classify-reconnect-failures-at-the-local-boundary).
+Continue here once the affected attempt is observed reaching the upstream
+transport or model endpoint. A successful local handshake alone leaves the
+upstream result unknown.
+
 Apply the [session identity gate](oauth-guide.md#check-existing-sessions-separately)
 to the exact SID and cwd. Record the failing turn's time, runtime/PID, actual
 executable and its version, endpoint, selected provider, model and configuration

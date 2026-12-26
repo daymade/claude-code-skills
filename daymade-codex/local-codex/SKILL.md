@@ -7,7 +7,8 @@ description: >-
   'delegate to codex'. Also route here for local Codex upgrades (including prereleases),
   shared app-server daemon lifecycle and fault recovery:
   daemon restart, Codex hooks or spawns failing with 'Too many open files', fd exhaustion
-  diagnostics; phrases like 'codex daemon', 'daemon 重启', 'Too many open files'.
+  diagnostics; phrases like 'codex daemon', 'daemon 重启', 'Too many open files',
+  'Automatic reconnect timed out', or multiple Codex tabs losing the server.
 ---
 
 # Local Codex
@@ -197,6 +198,9 @@ rather than a second parameter or output-field table.
   the scan or flood its output.
 
 ## Session Management
+
+For reconnect timeouts or several Codex clients losing their connection,
+start with [local App Server versus upstream failure](references/shared-daemon-maintenance.md#classify-reconnect-failures-at-the-local-boundary).
 
 For a session reporting `400 Bad Request` or another model-request failure, use
 [model-request diagnostics](references/model-request-diagnostics.md) before

@@ -184,7 +184,7 @@ When symptoms point at a component (proxy, VPN, route table, DNS), **don't commi
 | Routing for an IP | `route -n get <ip>` shows expected interface |
 | Per-resolver bisection (when DNS is suspect) | The `for ns in ...; do dig @$ns ...` loop in Step 2I |
 | All nodes of one proxy provider dead but subscription refresh works | Provider account dashboard (suspended / traffic limit / billing) — before ANY local repair action |
-| An agent CLI complaining "can't connect / keeps reconnecting" (Codex etc.) | The client's own runtime log, bucketed by error shape and by hour — for Codex: `logs` table in the newest `~/.codex/logs_*.sqlite`. Errors clustered in time windows = episodic transport (keep reading here); a single failing `process_uuid` among clean ones = per-process cause (e.g. stale token), not the network at all |
+| An agent CLI complaining "can't connect / keeps reconnecting" (Codex etc.) | Group the affected client's own runtime logs by failure stage, process and time. For Codex use the logs in its actual `CODEX_HOME` and [classify the local App Server boundary](https://github.com/daymade/claude-code-skills/blob/main/daymade-codex/local-codex/references/shared-daemon-maintenance.md#classify-reconnect-failures-at-the-local-boundary). Several simultaneous errors can share one failed daemon. Continue with the network checks below when upstream transport evidence warrants them. |
 
 For a Codex app-server that emits neither a handshake nor a useful log, read
 [startup before the local protocol](references/codex-startup-before-handshake.md)

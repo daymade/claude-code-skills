@@ -216,6 +216,26 @@ before retrying:
    failure and diagnose through `local-codex`; do not restart the daemon merely
    to see whether the error disappears.
 
+### Verify Codex reconnect in an open tab
+
+Keep the original tabs, editable input and recorded conversations. Use
+[local-codex's connection diagnosis](https://github.com/daymade/claude-code-skills/blob/main/daymade-codex/local-codex/references/shared-daemon-maintenance.md#classify-reconnect-failures-at-the-local-boundary)
+for the daemon and model route. Report three separately observed outcomes:
+
+1. The original Unix socket accepts the App Server handshake.
+2. The same endpoint delivers a complete model reply and successful turn end.
+3. The identified original tab shows the intended session and usable
+   continuation. Independently bind the terminal surface, current TTY and
+   recorded SID using the [existing identity checks](#locate-already-open-recovered-tabs).
+   Observe the intended tab through the authorized [Ghostty protocol](#the-working-protocol).
+   When continuity is requested, verify a new result on that original session.
+
+A probe or a newly started test tab can establish the first two outcomes.
+Record the third as unverified until the original tab is observed. If the host
+denies desktop access, apply the existing [host-denial boundary](#the-working-protocol),
+preserve the live tabs and report the safe backend evidence with the blocked
+observation. Verification belongs to the operator using authorized tools.
+
 ### Restore into one new window
 
 Use the exact archive chosen for recovery. Run the first command to inspect the
