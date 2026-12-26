@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **github-review-pr** (`github-review-pr` v1.4.15 → v1.4.16). Add a behavioral review example for optional query scopes that catches unexpectedly broad results in documented shell invocations.
+
 - **local-codex** (`daymade-codex` v2.4.36 → v2.4.37). Route reconnect errors through the bound local App Server before upstream diagnosis. Document native start for a confirmed stopped daemon, same-endpoint turn readback, the stop/start race in automatic recovery, and stable-channel defaults.
 
 - **ghostty-use** (`ghostty-use` v1.20.15 → v1.20.16). Separate socket and model checks from evidence of continuity in the bound original Ghostty tab.
