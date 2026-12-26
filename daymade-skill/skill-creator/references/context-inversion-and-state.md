@@ -67,20 +67,26 @@ Put this loop in the Skill's ordinary entry before any content generation or
 external action:
 
 1. **Bind the subject and permitted sources before opening any profile or
-   project body.** Derive the subject, allowed inputs and exclusions from the
-   current task. Distinguish the subject being served from a quoted example,
-   comparison, or excluded project. Treat same-name matches, a former `cwd`,
+   project body.** For each deliverable in the current request, bind its subject,
+   required slots, one-time overrides and permitted sources. Distinguish the
+   subject being served from a quoted example, comparison, or excluded project.
+   Treat same-name matches, a former `cwd`,
    cached selections and stale `--profile` arguments as hints to verify against
    current intent. Use only authorized selector metadata to disambiguate.
    On a handoff, pass the bound subject and the minimum permitted slots or
    source pointers. A request to use only current material limits the resolver
-   to that material even if it receives an old selector.
+   to that material even if it receives an old selector. To use another project's
+   style, receive only the approved tone slot or excerpt from the user or its
+   authorized data owner. Keep the donor's profile body, business facts and
+   source pointers outside the consumer's inputs.
 2. **Resolve within that scope non-interactively first.** Prefer (a) explicit
    task values/paths, then (b) an applicable saved local profile selected by
    verified `--profile <slug>`, alias or bound workspace root, then (c) declared
    workspace-local files when bound. For equal-ranked eligible profiles, return
    `ambiguous` with authorized candidate slugs and ask the user to choose before
-   reading their bodies. A switch closes the earlier task's lookup scope. For
+   reading their bodies. If only a legacy record contains the selector, use
+   [legacy profile lookup](#legacy-profile-lookup) before opening any record.
+   A switch closes the earlier task's lookup scope. For
    a clear same-task follow-up or return to a named earlier task, rebind that
    task, apply the latest limits, and reuse its still-valid inputs and progress.
    Ask only when the task identity or required source remains unresolved.
@@ -103,13 +109,19 @@ external action:
    - only the remaining missing blocking slots or disappeared local paths, with
      one-line examples of acceptable answers (inline facts or local file paths),
    - the optional placeholder-skeleton opt-in if the user wants structure only.
-5. **Continue with the supplied slots.** Apply task answers and overrides to the
-   task, including its continuation. Persist a slot only when the user asks for
+5. **Continue with the supplied slots.** Apply an answer or one-time override to
+   the named deliverables and slots, including their continuation. Resolve other
+   deliverables and slots from their own permitted inputs and defaults in the same
+   turn. Persist a slot only when the user asks for
    a standing default or explicitly delegates durable decisions for that class.
    Bind the decision to its user or workspace, subject, applicable category and
    validity period. Preserve the prior value or absence so the user can revoke
-   the change and restore a still-applicable baseline. Preserve later unrelated
-   edits. Where persistence is authorized, use stable user-local storage:
+   the change and restore a still-applicable baseline. Apply revocation to future
+   default resolutions within that scope. Preserve unrelated edits, existing
+   artifacts and their review status. On resume, retain the recorded artifact
+   revision and continue from the first unfinished step. Require authorization
+   for that artifact before editing or resubmitting it. Where persistence is
+   authorized, use stable user-local storage:
    - Default root: `${XDG_CONFIG_HOME:-~/.config}/<skill-name>/profiles/<slug>.json`
      (support an explicit env override such as `<SKILL_NAME>_CONTEXT_DIR` for
      isolated tests).
@@ -121,8 +133,8 @@ external action:
 6. **Reuse matching durable settings on later tasks.** After binding the new
    task, resolve its permitted saved settings even from another `cwd`, recheck
    pointer liveness and validity, and inject satisfied slots without re-asking.
-   Request only missing required inputs. Apply one-time overrides for the task
-   without replacing the saved settings.
+   Request only missing required inputs. Apply one-time overrides to their bound
+   deliverables and slots without replacing the saved settings.
 
 ## 4. Local profile-store engineering contract
 
@@ -157,13 +169,28 @@ invariants:
 - **Schema versioning:** Record `schema_version` in every saved profile; pair
   any format change with
   [persisted-format compatibility](stateful-script-verification.md#persisted-format-compatibility).
-  Preserve valid existing defaults and original records. For a legacy profile
-  without selector metadata, resolve a known authorized identity through the
-  existing reader and verify its applicability before using its slots. Limit
-  an authorized upgrade to the selected record, keep a recoverable prior copy,
-  and verify old and new supported entry points. Treat unverified provenance,
-  scope or expiry conservatively. Keep a required fact unresolved or apply the
-  existing strict fallback for an unknown grant.
+  Preserve valid existing defaults and original records. Treat unverified
+  provenance, scope or expiry conservatively. Keep a required fact unresolved or
+  apply the existing strict fallback for an unknown grant.
+
+### Legacy profile lookup
+
+1. Resolve a verified, in-scope `--profile <slug>` through the existing reader,
+   opening only the named record. For an alias or workspace with missing, stale
+   or incomplete selector metadata, keep bodies closed. Ask once for a confirmed
+   profile, a user-supplied mapping or the required facts for this task.
+2. For lasting alias or workspace lookup, obtain approval for a one-time mapping
+   migration and its exact scope. Use a confirmed user mapping or let the local
+   profile owner read only the explicitly approved legacy files. Preview the
+   scoped alias/workspace-to-slug mapping using selector metadata alone. Resolve
+   equal scoped matches with the user before opening any candidate body during
+   task execution. Keep `ambiguous` if the tie remains.
+3. Publish the approved mapping atomically outside the bundle, leaving the
+   legacy records intact. Keep the prior mapping or its absence so rollback
+   restores the selected entries and preserves unrelated edits. Verify legacy
+   explicit lookup and migrated alias/workspace lookup from the ordinary entry.
+   Consult the map in daily use and open only the permitted, resolved profile.
+   After rollback or when a binding is unverified, use the missing-map route.
 
 ## 4b. Lightweight single-skill user preferences and fail-closed thresholds
 
@@ -226,7 +253,11 @@ entries. Observe actual file opens, store state before and after, and task outpu
   Verify zero first-pump body opens and a checklist grounded in the new facts.
   Resume the original checklist and confirm it reuses its permitted inputs. If
   the continuation now needs a current reading, verify a single request for
-  that reading followed by the resumed checklist.
+  that reading followed by the resumed checklist. Start with two legacy JSON
+  records with internal-only aliases and workspace roots. Confirm zero body opens
+  for unindexed lookup and one for an authorized slug. Verify approved mapping,
+  alias and workspace lookup, ambiguity with zero body opens, and rollback with
+  byte-identical profile bodies and unrelated mappings preserved.
 - **Set, override and revoke.** Start with a legacy checklist format. Answer a
   missing field once and verify the store is unchanged. Explicitly save a
   project-scoped format, reopen it from another directory, override it for a
@@ -236,6 +267,15 @@ entries. Observe actual file opens, store state before and after, and task outpu
   operating routes, exercise an existing authorized provider path and a missing
   preference or changed capability with simulated owner outcomes. Confirm the
   original authorization and spend gates and the strict fallback still decide.
+  Give two different workspaces their own defaults. Ask for a table in the field
+  card this time and the other workspace's usual numbered training guide. Say
+  “Borrow only the field card's short imperative headings for the guide.” Read
+  back both results and verify zero settings writes, only the approved heading
+  style in the guide's inputs and zero donor body opens in that route. Before
+  revocation, record a
+  submitted card's content and review state. After revocation, generate a new
+  card with the restored default and verify the submitted version is identical,
+  including on resume, with zero edits or resubmissions.
 
 Reuse [stateful-script-verification.md](stateful-script-verification.md) for
 mixed-version compatibility roundtrips, partial-update evidence checks, and
