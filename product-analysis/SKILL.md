@@ -305,7 +305,7 @@ Delivery identity: <only when freshness/deployment is in scope; otherwise "not a
 - [ ] Write the three-line outcome contract before spawning agents
 - [ ] Run isolated positive/negative-controlled checks on decision-changing runtime claims before perspective fan-out, or record the specific physical/credential/authorization blocker
 - [ ] Narrow Phase 1 fan-out to dimensions with open decision-bearing questions after hands-on checks
-- [ ] Complete all verification yourself (never assign running scripts/commands to the user to verify your conclusions); lead the reply with the decision verdict and observed evidence, keeping `verify/` scripts as analyst-owned regression assets; reserve `report-with-html` dossiers for explicitly requested reports (clean lightweight static HTML result summaries remain welcome)
+- [ ] Complete all verification yourself (never assign running scripts or commands to the user to verify your conclusions); lead the reply with the decision verdict and observed evidence, keeping `verify/` scripts as analyst-owned regression assets; reserve `report-with-html` dossiers for explicitly requested reports (clean lightweight static HTML result summaries remain welcome)
 - [ ] Auto-detect Codex CLI availability (`which codex`)
 - [ ] Auto-detect project type (package.json / pyproject.toml / etc.)
 - [ ] For `ux`/`full`, verify `frontend-visual-qa@daymade-skills` is in the current host catalog; block Phase 1.5 if missing
