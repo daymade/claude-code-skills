@@ -495,23 +495,21 @@ the named result is decided; do not add a reviewer merely because a small fix la
        `SET of bullets equal? True` but `EXACT list equal? False`. Compare sets or
        sorted lines, never raw line order.
      - **Exit codes: `0` = no candidates, `1` = candidates to judge, `2` = tool
-       failure (not reconciled).** In `run_in_own_process_group`'s `finally`, an
-       `os.killpg` failure other than `ProcessLookupError` is re-raised when the
-       run body itself did not raise; `visible_text` catches `PermissionError`
-       under `except OSError`, prints the misleading line `❌ 无法创建临时浏览器副本`
-       (the failure is signal cleanup, not temp-file creation), and exits `2`.
-       On an affected macOS host this was **deterministic across runs** on
-       unmodified code (reproduced in repeated unit tests both inside and outside
-       a command sandbox, and not solved by retrying), although secondary
-       `communicate`/`kill()` cleanup still reaped the process (0 leftover
-       browser processes observed). Treat `2` — or any run whose output lacks
-       the `=== ... 抽到 N 个可见片段` header — as **not reconciled** for step 10
-       item 3, never as passed. Do not monkey-patch `os.killpg` to swallow
-       `PermissionError` just to obtain a clean exit: that hides a broken gate
-       dependency and bypasses cleanup intent. Record `not reconciled` with the
-       stderr (and mark item 3 `CANNOT-CHECK` rather than PASS), and route the
-       `killpg` cleanup defect to the skill owner to fix and test on macOS —
-       Linux-only CI does not exercise this failure shape.
+       failure (not reconciled).** Always check the exit code and the `=== ...
+       抽到 N 个可见片段` header, never just the candidate text. Historically on
+       macOS (fixed in v1.7.18), Chrome exiting right after printing a complete
+       DOM left an unreaped zombie leader; XNU `killpg` on a lone-zombie group
+       raises `PermissionError` (`EPERM`) instead of `ProcessLookupError`, which
+       `except OSError` misreported as `❌ 无法创建临时浏览器副本` with exit `2`.
+       `run_in_own_process_group` now calls non-blocking `process.poll()` before
+       `killpg` and retries `PermissionError` within a short bounded window
+       (persistent failures still raise; live-member groups are still killed
+       whole), and `visible_text` reports process/cleanup `OSError` under
+       `❌ 浏览器进程执行或进程组清理失败` (reserving `无法创建临时浏览器副本` for actual
+       temp-file errors). Whichever version you run, treat `2` as **not
+       reconciled** for step 10 item 3 (`CANNOT-CHECK`, never PASS), and never
+       monkey-patch `os.killpg` or wrap the script to swallow cleanup errors
+       just to force an exit `0`/`1`.
 
    - For generated long-lived pages, run the page generator and then its `--check`
      mode. Missing/duplicate anchors or stale output are failures.
