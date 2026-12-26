@@ -104,3 +104,4 @@ python-unittest  sol-orchestrator/tests
 python-unittest  varun-reset-antigravity/tests
 python-unittest  github-repo-rescue/tests
 python-unittest  api-provider-topup/tests
+python-unittest  spa-to-edge-ssr/tests

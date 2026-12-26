@@ -300,6 +300,9 @@ claude plugin install cli-demo-generator@daymade-skills
 # Cloudflare diagnostics
 claude plugin install cloudflare-troubleshooting@daymade-skills
 
+# Public SPA to Cloudflare Workers Edge SSR migration & verification gate
+claude plugin install spa-to-edge-ssr@daymade-skills
+
 # UI design system extraction
 claude plugin install ui-designer@daymade-skills
 
@@ -681,6 +684,22 @@ Investigate and resolve Cloudflare configuration issues using API-driven evidenc
 - SSL/TLS mode troubleshooting (Flexible, Full, Strict)
 - DNS, cache, and firewall diagnostics
 - Agentic approach with optional helper scripts
+
+---
+
+### **spa-to-edge-ssr** - Public SPA to Cloudflare Workers Edge SSR
+
+Migrate public, read-heavy SPAs (Vite, CRA, or Lovable + Supabase/REST) onto Cloudflare Workers Edge SSR + Native Static Assets while keeping DB and Auth untouched.
+
+**When to use:**
+- Public catalog, registry, directory, docs, or marketing SPAs with slow cold opens, `"Loading..."` spinners, or uncached `no-cache` HTML
+- Dead build-time prerendering (`vite-plugin-prerender`), duplicate `<link rel="canonical">`, HTTP 200 soft-404s, broken OG/Twitter cards, or blank `#root` for `curl`/crawlers/AI agents
+- Zero-downtime decoupling from static SPA hosting onto Cloudflare Workers with dual-gate preview verification, paginated DNS backup, and verified two-step rollback
+
+**Key features:**
+- Step 0 HTTP shell clues + browser-waterfall confirmation preventing client-JS micro-patching and synthetic loopback benchmark theater
+- 7 causal invariants: first-paint content/CTA + sync hydration, Cache API hard-TTL SWR + auth bypass, deploy-safe asset-hash HTML cache keys, fail-closed `POST /_edge/revalidate` (with explicit single-PoP vs global invalidation boundaries), same-origin edge read API + idle preload, direct 404+`noindex`/canonical/Markdown+`Vary: Accept` parity, and preview-first cutover with `error 100117` recovery
+- Bundled Python 3.9+ stdlib gate (`scripts/verify_edge_delivery.py --mode diagnose|gate`, `--bypass-route`, TTFB/total split, bounded GET asset checks) and hermetic bidirectional regression tests
 
 ---
 

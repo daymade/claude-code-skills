@@ -1,11 +1,17 @@
 ---
 name: cloudflare-troubleshooting
-description: Investigate and resolve Cloudflare configuration issues using API-driven evidence gathering. Use when troubleshooting ERR_TOO_MANY_REDIRECTS, SSL errors, DNS issues, or any Cloudflare-related problems. Focus on systematic investigation using Cloudflare API to examine actual configuration rather than making assumptions.
+description: >-
+  Investigate and resolve Cloudflare configuration issues using API-driven
+  evidence gathering. Use when troubleshooting ERR_TOO_MANY_REDIRECTS, SSL
+  errors, DNS issues, Workers Custom Domain binding conflicts (error 100117),
+  or any Cloudflare-related problems. Focus on systematic investigation using
+  Cloudflare API to examine actual configuration rather than making assumptions.
 ---
 
 # Cloudflare Troubleshooting
 
 > **Methodology base:** the general evidence-driven network-diagnosis discipline (falsification, layered isolation, counter-review) lives in the **debugging-network-issues** skill. This skill is the Cloudflare *domain* layer on top of it.
+> **Scope boundary:** Not for migrating public SPAs to Cloudflare Workers Edge SSR → use **spa-to-edge-ssr**, and official **cloudflare/skills** for general Wrangler/Workers authoring.
 
 ## Core Principle
 
@@ -105,6 +111,8 @@ For alias delivery, destination verification, catch-all behavior, forwarding MX 
 ### DNS Issues
 
 For a working `pages.dev` site with an unreachable custom hostname, missing Pages binding, or a nameserver/DNSSEC move, load [Pages custom domains and DNSSEC migration](references/pages-custom-domain.md) before changing DNS. It separates registrar identity, parent publication, recursive caches and normal-hostname acceptance.
+
+For a Cloudflare Workers Custom Domain attachment blocked by `error 100117` over any externally managed conflicting record (`A`, `AAAA`, `CNAME`, etc.), follow [Workers Custom Domain Cutover Conflict (Error 100117)](references/common_issues.md#4-workers-custom-domain-cutover-conflict-error-100117): identify the conflicting record's type/owner, take a paginated full DNS backup, prefer conflict-free attachment paths where available, check HTTP + `.success` on every write, and keep an immediate restore branch so mail and verification TXT records stay intact.
 
 **Evidence gathering:**
 
@@ -270,11 +278,11 @@ Consult `references/common_issues.md` for:
 1. Reuse the configured domain and authorized API connection; obtain only missing values
 2. Get zone_id via zones API
 3. Investigate:
-   - Query relevant APIs for evidence
-   - Check multiple related settings
+   - Query relevant APIs for evidence (paginate DNS records across all `result_info.total_pages`)
+   - Check multiple related settings (for Workers Custom Domain `error 100117`, identify conflicting external `A`/`AAAA`/`CNAME` owner and type first)
    - Verify with external tools (dig, curl)
 4. Analyze evidence to determine root cause
-5. Apply fix via appropriate API endpoint
+5. Apply fix via appropriate API endpoint (check both HTTP status and JSON `.success == true`, with an immediate backup-restore branch if a DNS cutover write fails)
 6. Purge HTTP cache only if stale HTTP content is implicated
 7. Verify fix via API query and normal-hostname external testing; provider or forced-IP success alone is partial
 8. Inform user of resolution and any required actions
