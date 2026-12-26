@@ -262,7 +262,7 @@ source estimate.
 
 Produce a layered optimization report:
 
-Lead the user-facing reply with the decision verdict, runtime-verified findings with controls, and exact reproduction commands (plus a self-contained `verify/` script path when built). Put the full report below or in a file. Default to this concise decision brief for internal product or repository analysis: do not auto-convert an analysis request into a `report-with-html` dossier. Invoke `report-with-html` only when the user explicitly asks for a visual HTML report, honoring its own trigger boundary (it excludes plain Markdown/research documents unless the user asks for HTML). This concise-reply default never replaces or skips Phase 1.5's rendered UX gate whenever `ux` or `full` rendered UX claims are in scope.
+Lead the user-facing reply in plain business language with the decision verdict, runtime-verified findings with controls, and the observed results already produced by you. Complete all verification yourself: never instruct or ask the user to run scripts or terminal commands to verify your work. Treat self-contained `verify/` scripts and reproduction commands as internal regression assets for you and authorized workers/reviewers to execute and re-run on demand, not as steps the user must perform. When presenting measured results visually, a clean static light-theme local HTML summary page opened for the user (`open`) is welcome and is separate from a heavy `report-with-html` dossier. Put the full report below or in a file. Default to this concise decision brief for internal product or repository analysis: do not auto-convert an analysis request into a `report-with-html` dossier. Invoke `report-with-html` only when the user explicitly asks for a visual HTML report, honoring its own trigger boundary (it excludes plain Markdown/research documents unless the user asks for HTML). This concise-reply default never replaces or skips Phase 1.5's rendered UX gate whenever `ux` or `full` rendered UX claims are in scope.
 
 ```markdown
 ## Product Analysis Report
@@ -305,7 +305,7 @@ Delivery identity: <only when freshness/deployment is in scope; otherwise "not a
 - [ ] Write the three-line outcome contract before spawning agents
 - [ ] Run isolated positive/negative-controlled checks on decision-changing runtime claims before perspective fan-out, or record the specific physical/credential/authorization blocker
 - [ ] Narrow Phase 1 fan-out to dimensions with open decision-bearing questions after hands-on checks
-- [ ] Lead the reply with the decision verdict and exact reproduction commands (or self-contained verify script); reserve `report-with-html` for explicitly requested visual HTML reports
+- [ ] Complete all verification yourself (never assign running scripts/commands to the user to verify your conclusions); lead the reply with the decision verdict and observed evidence, keeping `verify/` scripts as analyst-owned regression assets; reserve `report-with-html` dossiers for explicitly requested reports (clean lightweight static HTML result summaries remain welcome)
 - [ ] Auto-detect Codex CLI availability (`which codex`)
 - [ ] Auto-detect project type (package.json / pyproject.toml / etc.)
 - [ ] For `ux`/`full`, verify `frontend-visual-qa@daymade-skills` is in the current host catalog; block Phase 1.5 if missing
