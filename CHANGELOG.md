@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **github-ops** (`github-ops` v1.20.43 → v1.20.44). Verify post-merge validation by shard and retain unresolved performance failures against the original timing threshold.
+
 - **local-codex** (`daymade-codex` v2.4.36 → v2.4.37). Route reconnect errors through the bound local App Server before upstream diagnosis. Document native start for a confirmed stopped daemon, same-endpoint turn readback, the stop/start race in automatic recovery, and stable-channel defaults.
 
 - **ghostty-use** (`ghostty-use` v1.20.15 → v1.20.16). Separate socket and model checks from evidence of continuity in the bound original Ghostty tab.

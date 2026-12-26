@@ -637,6 +637,29 @@ fixtures and workflow inputs. Check which groups the successor selected and
 which actually ran or reused verified results. Report a passing successor
 against its own SHA and preserve the earlier failure in the record.
 
+#### Verify post-merge shard and timing evidence
+
+Read the merge run's plan and summary, then trace each reuse decision to the
+source run attempt, shard job, and test-step log or report. Verify that the
+source shard ran and meets the [PR-to-merge reuse checks](ci-demand-and-notifications.md#3-remove-unnecessary-demand-before-moving-execution).
+Record the shard as **reused** with its source. Report **executed** only when
+the merge attempt's own evidence shows the shard ran. Leave unsupported shard
+coverage unresolved even when both the plan and summary pass.
+
+Keep the earlier performance failure and its original threshold in the record.
+Resolve the failure only when comparable evidence shows the same case ran and
+met the original threshold. Record the evidence gap when the shard passes
+without the case's execution or duration, or when a later PR passes under a
+looser threshold. If more evidence is needed, use the smallest authorized
+check for that case and follow the workflow's existing required checks.
+
+- **Reuse:** The source attempt's test log confirms a shard ran with matching
+  inputs, tested tree, and environment. The merge plan carries it forward.
+  Report that shard as reused and cite the source attempt.
+- **Keep open:** A successor shard passes with aggregate timing only, and a
+  later run passes with a higher case limit. Keep the original failure open
+  and record the missing case duration against the original limit.
+
 #### Multi-host self-hosted runner fleet straggler drift
 
 When a PR job on a self-hosted runner fails with a hook, allowlist, or runner-config
