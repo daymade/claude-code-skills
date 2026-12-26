@@ -204,6 +204,10 @@ session. A lost override's cause remains unknown unless its change is traced.
   threads/services. Compare target and non-target helpers before/after; an
   unchanged master PID does not prove that other helpers were unaffected.
 
+For a slow or hot desktop where appearance changes are proposed, use the
+[desktop workload comparison](references/incident-playbook.md#compare-the-affected-desktop-workload)
+to test the reported symptom with the user's preferred appearance as the baseline.
+
 ## Memory evidence
 
 For a memory complaint, measure pressure and activity alongside process counts:
