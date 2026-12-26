@@ -79,21 +79,23 @@ Keep `REVALIDATE_SECRET` in Workers Secrets (`wrangler secret put REVALIDATE_SEC
 
 Cloudflare rejects Workers Custom Domain attachment (`PUT /accounts/${CF_ACCOUNT_ID}/workers/domains`) with **`error 100117`** whenever **any** externally managed conflicting DNS record (`A`, `AAAA`, `CNAME`, etc. — not only apex `A`) already occupies the target hostname.
 
-### Reusable Strict API Helper (No `-L`, Rejects HTTP 302 + Checks `.success == true`)
+### Reusable Strict API Helper (`curl -q` First, No `-L`, Rejects HTTP 302 + Checks `.success == true`)
 
-Never rely on `curl -f` alone: `curl -f` exits `0` on HTTP `302` redirects! Always capture the status code without `-L`, require `^2[0-9]{2}$`, AND require `.success == true`:
+Never rely on `curl -f` alone: `curl -f` exits `0` on HTTP `302` redirects, and a user's `~/.curlrc` / `$CURL_HOME/.curlrc` containing `location` can silently re-enable redirects unless **`-q` is the first argument to `curl`**. Always pass `curl -q -sS --max-redirs 0`, capture the status code, require `^2[0-9]{2}$`, AND require a JSON object with `.success == true`:
 
 ```bash
+set -euo pipefail
+
 cf_api_call() {
   local method="$1" url="$2" payload="${3:-}"
   local raw body code
   if [[ -n "$payload" ]]; then
-    raw=$(curl -sS --max-time 30 -w $'\n%{http_code}' -X "$method" "$url" \
+    raw=$(curl -q -sS --max-redirs 0 --max-time 30 -w $'\n%{http_code}' -X "$method" "$url" \
       -H "Authorization: Bearer ${CF_API_TOKEN}" \
       -H "Content-Type: application/json" \
       --data "$payload") || return 1
   else
-    raw=$(curl -sS --max-time 30 -w $'\n%{http_code}' -X "$method" "$url" \
+    raw=$(curl -q -sS --max-redirs 0 --max-time 30 -w $'\n%{http_code}' -X "$method" "$url" \
       -H "Authorization: Bearer ${CF_API_TOKEN}") || return 1
   fi
   code="${raw##*$'\n'}"
@@ -102,7 +104,7 @@ cf_api_call() {
     printf 'ERROR: %s %s returned HTTP %s (expected 2xx): %s\n' "$method" "$url" "$code" "$body" >&2
     return 1
   fi
-  if ! printf '%s' "$body" | jq -e '.success == true' >/dev/null 2>&1; then
+  if ! printf '%s' "$body" | jq -e 'type == "object" and .success == true' >/dev/null 2>&1; then
     printf 'ERROR: %s %s returned non-success JSON: %s\n' "$method" "$url" "$body" >&2
     return 1
   fi
@@ -112,24 +114,24 @@ cf_api_call() {
 
 ### Safe Cutover Procedure
 
-1. **Paginated full DNS backup with hard completeness, unique-ID, and target-record assertions:**
+1. **Paginated full DNS backup with hard completeness, unique-ID, and dual-stack conflict-set assertions:**
    - Reject missing/malformed `result_info.total_pages` (must be integer `>= 1`) or `result_info.total_count` (must be integer `>= 0`).
-   - Require every record to have a non-empty unique `id` and verify `len(unique_ids) == total_count`.
-   - Preserve full record objects (including type-specific writable fields such as `settings` / `flatten_cname` on CNAME, `data` on SRV/CAA/TLSA, `priority`, `comment`, `tags`, `proxied`, `ttl`, `content`, `name`, `type`).
-   - Before any delete, re-read the backup file and assert the exact target record(s) (`TARGET_HOSTNAME`, `TARGET_TYPE`, `EXPECTED_TARGET_COUNT`) exist and parse cleanly:
+   - Require every record to be a JSON object with a non-empty unique `id` and verify `len(unique_ids) == total_count`.
+   - Save the complete `GET /dns_records` objects (capturing all type-specific writable fields such as `settings` / `flatten_cname` on CNAME, `data` on SRV/CAA/TLSA, `priority`, `comment`, `tags`, `proxied`, `ttl`, `content`, `name`, `type`); restoration later projects through an **explicit writable-field allowlist** so read-only fields (`comment_modified_on`, `tags_modified_on`, `id`, `zone_id`, `meta`, etc.) are never sent to `POST`.
+   - Before any delete, re-read the backup file and assert the exact conflicting record set for `TARGET_HOSTNAME` across all conflicting address/alias types (`A`, `AAAA`, `CNAME` — covering dual-stack `A` + `AAAA` hosts) matches `EXPECTED_CONFLICT_COUNT`:
    ```bash
    python3 - <<'PY'
-   import json, os, sys, urllib.request
+   import json, os, sys, urllib.error, urllib.request
 
    zone_id = os.environ["ZONE_ID"]
    token = os.environ["CF_API_TOKEN"]
    backup_path = os.environ["DNS_BACKUP_JSON"]  # store outside the repo
    target_name = os.environ["TARGET_HOSTNAME"]
-   target_type = os.environ["TARGET_TYPE"]
-   expected_count = int(os.environ["EXPECTED_TARGET_COUNT"])
+   expected_count = int(os.environ["EXPECTED_CONFLICT_COUNT"])
    api_base = os.environ.get("CF_API_BASE", "https://api.cloudflare.com/client/v4").rstrip("/")
+   CONFLICT_TYPES = {"A", "AAAA", "CNAME"}
    if expected_count < 1:
-       sys.exit("EXPECTED_TARGET_COUNT must be >= 1")
+       sys.exit("EXPECTED_CONFLICT_COUNT must be >= 1")
 
    class NoRedirect(urllib.request.HTTPRedirectHandler):
        def http_error_302(self, req, fp, code, msg, headers):
@@ -147,12 +149,15 @@ cf_api_call() {
 
    while True:
        url = f"{api_base}/zones/{zone_id}/dns_records?per_page=100&page={page}"
-       with opener.open(urllib.request.Request(url, headers=headers), timeout=20) as resp:
-           if not (200 <= resp.status < 300):
-               sys.exit(f"Unexpected HTTP {resp.status} on page {page}")
-           data = json.loads(resp.read().decode("utf-8"))
-       if data.get("success") is not True:
-           sys.exit(f"Cloudflare API error on page {page}: {data.get('errors')}")
+       try:
+           with opener.open(urllib.request.Request(url, headers=headers), timeout=20) as resp:
+               if not (200 <= resp.status < 300):
+                   sys.exit(f"Unexpected HTTP {resp.status} on page {page}")
+               data = json.loads(resp.read().decode("utf-8"))
+       except urllib.error.HTTPError as exc:
+           sys.exit(f"Unexpected HTTP {exc.code} on page {page}")
+       if not isinstance(data, dict) or data.get("success") is not True:
+           sys.exit(f"Cloudflare API error on page {page}: {data!r}")
        info = data.get("result_info")
        if not isinstance(info, dict):
            sys.exit(f"Missing result_info on page {page}")
@@ -171,6 +176,8 @@ cf_api_call() {
        if not isinstance(page_records, list):
            sys.exit(f"Missing/invalid result list on page {page}")
        for rec in page_records:
+           if not isinstance(rec, dict):
+               sys.exit(f"Non-object DNS record on page {page}: {rec!r}")
            rec_id = rec.get("id")
            if not isinstance(rec_id, str) or not rec_id.strip():
                sys.exit(f"Record missing non-empty id on page {page}: {rec!r}")
@@ -188,15 +195,20 @@ cf_api_call() {
    with open(backup_path, "w", encoding="utf-8") as fh:
        json.dump(records, fh, indent=2)
 
-   # Re-read backup and verify exact target record(s) exist before any delete
+   # Re-read backup and verify exact conflicting A/AAAA/CNAME set exists before any delete
    verified = json.loads(open(backup_path, "r", encoding="utf-8").read())
-   matches = [r for r in verified if r.get("name") == target_name and r.get("type") == target_type]
+   if not isinstance(verified, list) or not all(isinstance(r, dict) for r in verified):
+       sys.exit(f"Backup verification failed: {backup_path} is not a JSON array of objects")
+   matches = [
+       r for r in verified
+       if r.get("name") == target_name and r.get("type") in CONFLICT_TYPES
+   ]
    if len(matches) != expected_count:
        sys.exit(
            f"Target assertion failed in {backup_path}: found {len(matches)} "
-           f"{target_type} record(s) for {target_name}, expected {expected_count}"
+           f"A/AAAA/CNAME record(s) for {target_name}, expected {expected_count}"
        )
-   print(f"Backed up {len(verified)}/{expected_total_count} unique DNS records; verified {len(matches)} target record(s).")
+   print(f"Backed up {len(verified)}/{expected_total_count} unique DNS records; verified {len(matches)} conflicting record(s).")
    PY
    ```
 
@@ -206,53 +218,157 @@ cf_api_call() {
    - Prefer non-destructive paths first when feasible:
      * **Workers Routes** (when the hostname can stay proxied under Cloudflare and fits your routing architecture without deleting the existing record), or
      * Validating end-to-end on a transition/preview hostname first.
-   - Preserve untouched: all `MX`, `NS`, `SPF` (`v=spf1`), `DKIM`, `DMARC`, and **old-host verification `TXT` records** (retain verification TXT for your rollback retention window, such as `7+ days` as an illustrative team policy).
+   - Preserve untouched: all `MX`, `NS`, `SPF` (`v=spf1`), `DKIM`, `DMARC`, `SRV`, and **old-host verification `TXT` records** (retain verification TXT for your rollback retention window, such as `7+ days` as an illustrative team policy).
 
-3. **Last-resort delete-then-attach (explicit brief outage window + mandatory stateful recovery):**
-   Deleting external conflicting record(s) before `PUT /workers/domains` introduces a **brief DNS/cutover interruption window** between `DELETE` and Custom Domain/TLS activation. Always run both writes through `cf_api_call` (checking HTTP `2xx` AND `.success == true`) and arm the stateful recovery helper immediately:
+3. **Last-resort delete-then-attach (explicit brief outage window + backup-locked `DELETE_SET` + stateful dual-stack recovery):**
+   Deleting external conflicting record(s) before `PUT /workers/domains` introduces a **brief DNS/cutover interruption window** between `DELETE` and Custom Domain/TLS activation. Never accept an unconstrained operator-supplied record ID; derive `DELETE_SET` strictly from `${DNS_BACKUP_JSON}` (`name == $TARGET_HOSTNAME` and `type in ["A", "AAAA", "CNAME"]`), abort before `PUT` if any `DELETE` fails, query Workers Domains with server-side filters (`?hostname=...&zone_id=...`) + pagination + `.result | type == "array"`, and recreate missing records using an **explicit writable-field allowlist** (`type`, `name`, `content`, `ttl`, `proxied`, `comment`, `tags`, `priority`, `settings`, `data`):
 
    ```bash
+   set -euo pipefail
    CF_API_BASE="${CF_API_BASE:-https://api.cloudflare.com/client/v4}"
 
-   # Helper: strip only read-only Cloudflare metadata, preserving all writable fields
-   # (type, name, content, ttl, proxied, comment, tags, priority, settings, data, etc.)
-   restore_dns_from_backup() {
-     # Step 1: Query existing Workers Custom Domain bindings for TARGET_HOSTNAME + ZONE_ID
-     local domains_json existing_ids domain_id verify_json remaining_ids
-     domains_json=$(cf_api_call GET "${CF_API_BASE}/accounts/${CF_ACCOUNT_ID}/workers/domains") || return 1
-     existing_ids=$(printf '%s' "$domains_json" | jq -r \
-       --arg host "$TARGET_HOSTNAME" --arg zid "$ZONE_ID" \
-       '.result[] | select(.hostname == $host and .zone_id == $zid) | .id')
+   # Server-side filtered, paginated Workers Domains lookup; aborts non-zero on non-array .result
+   cf_list_worker_domains_for_host() {
+     local host="$1" zid="$2"
+     local host_q zid_q page=1 total_pages=1 resp page_ids all_ids=""
+     host_q=$(jq -rn --arg v "$host" '$v | @uri') || return 1
+     zid_q=$(jq -rn --arg v "$zid" '$v | @uri') || return 1
 
-     # Step 2: If any binding exists (e.g. TLS stalled or timed-out PUT succeeded), unbind first and verify cleared
+     while true; do
+       resp=$(cf_api_call GET "${CF_API_BASE}/accounts/${CF_ACCOUNT_ID}/workers/domains?hostname=${host_q}&zone_id=${zid_q}&per_page=100&page=${page}") || return 1
+       if ! printf '%s' "$resp" | jq -e \
+         --arg host "$host" --arg zid "$zid" \
+         '(.result | type == "array")
+          and all(.result[]; type == "object")
+          and all(.result[]; if (.hostname == $host and .zone_id == $zid) then (.id | type == "string" and length > 0) else true end)' \
+         >/dev/null 2>&1; then
+         printf 'ERROR: workers/domains page %s returned malformed or null .result: %s\n' "$page" "$resp" >&2
+         return 1
+       fi
+       if printf '%s' "$resp" | jq -e 'has("result_info") and .result_info != null' >/dev/null 2>&1; then
+         if ! printf '%s' "$resp" | jq -e \
+           '(.result_info | type == "object")
+            and ((.result_info.total_pages == null)
+              or ((.result_info.total_pages | type == "number")
+                and (.result_info.total_pages == (.result_info.total_pages | floor))
+                and ((.result_info.total_pages >= 1) or (.result_info.total_pages == 0 and (.result | length) == 0))))' \
+           >/dev/null 2>&1; then
+           printf 'ERROR: workers/domains page %s returned invalid result_info: %s\n' "$page" "$resp" >&2
+           return 1
+         fi
+         total_pages=$(printf '%s' "$resp" | jq -r 'if (.result_info.total_pages // 1) == 0 then 1 else (.result_info.total_pages // 1) end') || return 1
+       else
+         total_pages=1
+       fi
+       page_ids=$(printf '%s' "$resp" | jq -r \
+         --arg host "$host" --arg zid "$zid" \
+         '.result[] | select(.hostname == $host and .zone_id == $zid) | .id') || return 1
+       if [[ -n "$page_ids" ]]; then
+         all_ids="${all_ids:+${all_ids}$'\n'}${page_ids}"
+       fi
+       if [[ "$page" -ge "$total_pages" ]]; then
+         break
+       fi
+       page=$((page + 1))
+     done
+
+     if [[ -n "$all_ids" ]]; then
+       printf '%s\n' "$all_ids" | awk '!seen[$0]++'
+     fi
+   }
+
+   # Paginated live DNS lookup for TARGET_HOSTNAME; aborts non-zero on non-array .result
+   cf_list_dns_for_host() {
+     local host="$1"
+     local host_q page=1 total_pages=1 resp page_records merged="[]"
+     host_q=$(jq -rn --arg v "$host" '$v | @uri') || return 1
+
+     while true; do
+       resp=$(cf_api_call GET "${CF_API_BASE}/zones/${ZONE_ID}/dns_records?name=${host_q}&per_page=100&page=${page}") || return 1
+       if ! printf '%s' "$resp" | jq -e '(.result | type == "array") and all(.result[]; type == "object")' >/dev/null 2>&1; then
+         printf 'ERROR: dns_records page %s returned malformed or null .result: %s\n' "$page" "$resp" >&2
+         return 1
+       fi
+       if printf '%s' "$resp" | jq -e 'has("result_info") and .result_info != null' >/dev/null 2>&1; then
+         if ! printf '%s' "$resp" | jq -e \
+           '(.result_info | type == "object")
+            and ((.result_info.total_pages == null)
+              or ((.result_info.total_pages | type == "number")
+                and (.result_info.total_pages == (.result_info.total_pages | floor))
+                and ((.result_info.total_pages >= 1) or (.result_info.total_pages == 0 and (.result | length) == 0))))' \
+           >/dev/null 2>&1; then
+           printf 'ERROR: dns_records page %s returned invalid result_info: %s\n' "$page" "$resp" >&2
+           return 1
+         fi
+         total_pages=$(printf '%s' "$resp" | jq -r 'if (.result_info.total_pages // 1) == 0 then 1 else (.result_info.total_pages // 1) end') || return 1
+       else
+         total_pages=1
+       fi
+       page_records=$(printf '%s' "$resp" | jq -c '.result') || return 1
+       merged=$(jq -cn --argjson a "$merged" --argjson b "$page_records" '$a + $b') || return 1
+       if [[ "$page" -ge "$total_pages" ]]; then
+         break
+       fi
+       page=$((page + 1))
+     done
+
+     printf '%s\n' "$merged"
+   }
+
+   # Stateful rollback: validate backup, unbind any Workers Custom Domain, then recreate ALL missing
+   # A/AAAA/CNAME records for TARGET_HOSTNAME using an explicit writable-field allowlist only
+   restore_dns_from_backup() {
+     if [[ ! -f "${DNS_BACKUP_JSON:-}" ]] || ! jq -e 'type == "array" and length > 0 and all(.[]; type == "object")' "${DNS_BACKUP_JSON}" >/dev/null 2>&1; then
+       printf 'ERROR: Backup %s is missing, unreadable, or not a valid non-empty JSON array of records\n' "${DNS_BACKUP_JSON:-<unset>}" >&2
+       return 1
+     fi
+
+     local restore_payloads_json restore_lines
+     restore_payloads_json=$(jq -ce \
+       --arg host "$TARGET_HOSTNAME" \
+       '[.[]
+         | select(.name == $host and (.type == "A" or .type == "AAAA" or .type == "CNAME"))
+         | {type, name, content, ttl, proxied, comment, tags, priority, settings, data}
+         | with_entries(select(.value != null))]' \
+       "${DNS_BACKUP_JSON}") || {
+       printf 'ERROR: Failed to project restore payloads from %s\n' "${DNS_BACKUP_JSON}" >&2
+       return 1
+     }
+     if ! printf '%s' "$restore_payloads_json" | jq -e \
+       'length > 0 and all(.[]; (.type | type == "string" and length > 0) and (.name | type == "string" and length > 0) and (.content | type == "string" and length > 0))' \
+       >/dev/null 2>&1; then
+       printf 'ERROR: Backup %s contains no valid A/AAAA/CNAME records for %s\n' "${DNS_BACKUP_JSON}" "$TARGET_HOSTNAME" >&2
+       return 1
+     fi
+     restore_lines=$(printf '%s' "$restore_payloads_json" | jq -c '.[]') || return 1
+
+     # Step 1 & 2: Server-side filtered Workers Domains check; unbind if present and confirm cleared
+     local existing_ids domain_id remaining_ids
+     existing_ids=$(cf_list_worker_domains_for_host "$TARGET_HOSTNAME" "$ZONE_ID") || return 1
      if [[ -n "$existing_ids" ]]; then
        while IFS= read -r domain_id; do
          [[ -z "$domain_id" ]] && continue
          cf_api_call DELETE "${CF_API_BASE}/accounts/${CF_ACCOUNT_ID}/workers/domains/${domain_id}" >/dev/null || return 1
        done <<< "$existing_ids"
-       verify_json=$(cf_api_call GET "${CF_API_BASE}/accounts/${CF_ACCOUNT_ID}/workers/domains") || return 1
-       remaining_ids=$(printf '%s' "$verify_json" | jq -r \
-         --arg host "$TARGET_HOSTNAME" --arg zid "$ZONE_ID" \
-         '.result[] | select(.hostname == $host and .zone_id == $zid) | .id')
+       remaining_ids=$(cf_list_worker_domains_for_host "$TARGET_HOSTNAME" "$ZONE_ID") || return 1
        if [[ -n "$remaining_ids" ]]; then
          printf 'ERROR: Workers Custom Domain binding still present for %s after DELETE\n' "$TARGET_HOSTNAME" >&2
          return 1
        fi
      fi
 
-     # Step 3: Check current zone records for TARGET_HOSTNAME — fail on unexpected residual conflicts,
-     # and recreate ONLY missing backed-up records preserving all writable fields
+     # Step 3: Check current live DNS records for residual conflicts, then recreate ALL missing A/AAAA/CNAME records
      local current_dns unexpected_conflicts payload rtype rcontent already_present
-     current_dns=$(cf_api_call GET "${CF_API_BASE}/zones/${ZONE_ID}/dns_records?name=${TARGET_HOSTNAME}&per_page=100") || return 1
+     current_dns=$(cf_list_dns_for_host "$TARGET_HOSTNAME") || return 1
      unexpected_conflicts=$(jq -rn \
        --argjson cur "$current_dns" \
-       --slurpfile bak "${DNS_BACKUP_JSON}" \
+       --argjson expected "$restore_payloads_json" \
        --arg host "$TARGET_HOSTNAME" \
-       '($bak[0] | map(select(.name == $host) | "\(.type)|\(.content)")) as $allowed
-        | $cur.result[]
+       '($expected | map("\(.type)|\(.content)")) as $allowed
+        | $cur[]
         | select(.name == $host and (.type == "A" or .type == "AAAA" or .type == "CNAME"))
-        | select(("\(.type)|\(.content)" | IN($allowed[])) | not)
-        | "\(.id) \(.type) \(.content)"')
+        | select(("\(.type)|\(.content // "")" | IN($allowed[])) | not)
+        | "\(.id // "<no-id>") \(.type) \(.content // "")"') || return 1
      if [[ -n "$unexpected_conflicts" ]]; then
        printf 'ERROR: Residual conflicting DNS record(s) still exist for %s:\n%s\n' "$TARGET_HOSTNAME" "$unexpected_conflicts" >&2
        return 1
@@ -260,48 +376,101 @@ cf_api_call() {
 
      while IFS= read -r payload; do
        [[ -z "$payload" ]] && continue
-       rtype=$(printf '%s' "$payload" | jq -r '.type')
-       rcontent=$(printf '%s' "$payload" | jq -r '.content // ""')
+       rtype=$(printf '%s' "$payload" | jq -r '.type') || return 1
+       rcontent=$(printf '%s' "$payload" | jq -r '.content') || return 1
        already_present=$(printf '%s' "$current_dns" | jq -r \
          --arg host "$TARGET_HOSTNAME" --arg t "$rtype" --arg c "$rcontent" \
-         '[.result[] | select(.name == $host and .type == $t and (.content // "") == $c)] | length')
+         '[.[] | select(.name == $host and .type == $t and (.content // "") == $c)] | length') || return 1
        if [[ "$already_present" -eq 0 ]]; then
          cf_api_call POST "${CF_API_BASE}/zones/${ZONE_ID}/dns_records" "$payload" >/dev/null || return 1
        fi
-     done < <(jq -c \
-       --arg host "$TARGET_HOSTNAME" --arg rtype "$TARGET_TYPE" \
-       '.[] | select(.name == $host and .type == $rtype)
-        | del(.id, .zone_id, .zone_name, .created_on, .modified_on, .meta, .proxiable, .locked)' \
-       "${DNS_BACKUP_JSON}")
+     done <<< "$restore_lines"
    }
 
-   # Delete ONLY the verified conflicting record ID(s) with strict HTTP 2xx + .success check
-   cf_api_call DELETE "${CF_API_BASE}/zones/${ZONE_ID}/dns_records/${CONFLICT_RECORD_ID}" >/dev/null
+   # Cutover locked to verified backup DELETE_SET (A/AAAA/CNAME for TARGET_HOSTNAME only)
+   cutover_dns_to_worker_domain() {
+     if [[ ! -f "${DNS_BACKUP_JSON:-}" ]] || ! jq -e 'type == "array" and length > 0 and all(.[]; type == "object")' "${DNS_BACKUP_JSON}" >/dev/null 2>&1; then
+       printf 'ERROR: Backup %s is missing or not a valid non-empty JSON array\n' "${DNS_BACKUP_JSON:-<unset>}" >&2
+       return 1
+     fi
 
-   # Attach Workers Custom Domain; on failure, timeout, or stalled TLS, run stateful recovery
-   put_payload=$(jq -nc \
-     --arg host "$TARGET_HOSTNAME" --arg svc "$WORKER_NAME" --arg zid "$ZONE_ID" \
-     '{environment:"production",hostname:$host,service:$svc,zone_id:$zid}')
-   if ! cf_api_call PUT "${CF_API_BASE}/accounts/${CF_ACCOUNT_ID}/workers/domains" "$put_payload" >/dev/null; then
-     restore_dns_from_backup
-     exit 1
-   fi
+     local delete_set_json conflict_count unique_conflict_count
+     delete_set_json=$(jq -ce \
+       --arg host "$TARGET_HOSTNAME" \
+       '[.[] | select(.name == $host and (.type == "A" or .type == "AAAA" or .type == "CNAME"))]' \
+       "${DNS_BACKUP_JSON}") || return 1
+     conflict_count=$(printf '%s' "$delete_set_json" | jq -r 'length') || return 1
+     unique_conflict_count=$(printf '%s' "$delete_set_json" | jq -r '[.[] | .id | select(type == "string" and length > 0)] | unique | length') || return 1
+     if [[ "$conflict_count" -lt 1 || "$conflict_count" -ne "$unique_conflict_count" ]]; then
+       printf 'ERROR: Verified backup DELETE_SET invalid for %s (count=%s unique_ids=%s)\n' \
+         "$TARGET_HOSTNAME" "$conflict_count" "$unique_conflict_count" >&2
+       return 1
+     fi
+     if [[ -n "${EXPECTED_CONFLICT_COUNT:-}" && "$conflict_count" -ne "${EXPECTED_CONFLICT_COUNT}" ]]; then
+       printf 'ERROR: Verified backup DELETE_SET count %s != EXPECTED_CONFLICT_COUNT %s for %s\n' \
+         "$conflict_count" "${EXPECTED_CONFLICT_COUNT}" "$TARGET_HOSTNAME" >&2
+       return 1
+     fi
+
+     # Optional operator-supplied IDs MUST strictly match DELETE_SET (rejects unrelated SRV/MX/TXT, wrong-host IDs, or globs)
+     local requested_ids="${CONFLICT_RECORD_IDS:-${CONFLICT_RECORD_ID:-}}"
+     if [[ -n "$requested_ids" ]]; then
+       local id_check_err
+       id_check_err=$(jq -rn --arg raw "$requested_ids" --argjson ds "$delete_set_json" '
+         ($ds | map(.id)) as $allowed
+         | ($raw | gsub("[,\n\r\t]"; " ") | split(" ") | map(select(length > 0))) as $req
+         | ($req | map(select(. as $id | ($allowed | index($id)) == null))) as $bad
+         | if ($bad | length) > 0 then "not in verified DELETE_SET: \($bad | join(","))"
+           elif (($req | unique | length) != ($allowed | length)) then "count mismatch (\($req | unique | length) != \($allowed | length))"
+           else "" end
+       ') || return 1
+       if [[ -n "$id_check_err" ]]; then
+         printf 'ERROR: Refusing external conflict IDs for %s (%s)\n' "$TARGET_HOSTNAME" "$id_check_err" >&2
+         return 1
+       fi
+     fi
+
+     # Delete ONLY DELETE_SET records; abort immediately before PUT on ANY DELETE failure and roll back
+     local delete_ids_lines rec_id deleted_ids=""
+     delete_ids_lines=$(printf '%s' "$delete_set_json" | jq -r '.[].id') || return 1
+     while IFS= read -r rec_id; do
+       [[ -z "$rec_id" ]] && continue
+       if ! cf_api_call DELETE "${CF_API_BASE}/zones/${ZONE_ID}/dns_records/${rec_id}" >/dev/null; then
+         printf 'ERROR: DELETE failed for %s (already deleted: %s); aborting before PUT /workers/domains\n' \
+           "$rec_id" "${deleted_ids:-none}" >&2
+         restore_dns_from_backup || printf 'CRITICAL: Rollback after DELETE failure also failed; inspect %s\n' "${DNS_BACKUP_JSON}" >&2
+         return 1
+       fi
+       deleted_ids="${deleted_ids:+${deleted_ids} }${rec_id}"
+     done <<< "$delete_ids_lines"
+
+     # Attach Workers Custom Domain; on failure, timeout, or stalled TLS, run stateful recovery
+     local put_payload
+     put_payload=$(jq -nc \
+       --arg host "$TARGET_HOSTNAME" --arg svc "$WORKER_NAME" --arg zid "$ZONE_ID" \
+       '{environment:"production",hostname:$host,service:$svc,zone_id:$zid}') || return 1
+     if ! cf_api_call PUT "${CF_API_BASE}/accounts/${CF_ACCOUNT_ID}/workers/domains" "$put_payload" >/dev/null; then
+       printf 'ERROR: PUT /workers/domains failed or timed out for %s; running stateful recovery\n' "$TARGET_HOSTNAME" >&2
+       restore_dns_from_backup || printf 'CRITICAL: Stateful recovery failed; inspect %s\n' "${DNS_BACKUP_JSON}" >&2
+       return 1
+     fi
+   }
    ```
 
    - **Cloudflare Pages origin special case:** If the previous host was **Cloudflare Pages** (per Cloudflare's `migrate-from-pages` guide), rollback requires **both** running `restore_dns_from_backup` **and** re-attaching the custom domain to the original Pages project (`POST /accounts/${CF_ACCOUNT_ID}/pages/projects/${PAGES_PROJECT}/domains` via `cf_api_call`)!
 
 4. **Official acceptance verification on the live hostname:**
-   - Verify the active Cloudflare Workers Custom Domain binding (`GET /accounts/${CF_ACCOUNT_ID}/workers/domains`) and active SSL/TLS certificate status (`GET /zones/${ZONE_ID}/ssl/certificate_packs`) — rely on Cloudflare's official Custom Domain and certificate status rather than assuming an undocumented internal record shape.
-   - Re-list DNS records to confirm all preserved `MX`/`NS`/`SPF`/`DKIM`/`TXT` records remain untouched.
+   - Verify the active Cloudflare Workers Custom Domain binding (`cf_list_worker_domains_for_host "$TARGET_HOSTNAME" "$ZONE_ID"`) and active SSL/TLS certificate status (`GET /zones/${ZONE_ID}/ssl/certificate_packs`) — rely on Cloudflare's official Custom Domain and certificate status rather than assuming an undocumented internal record shape.
+   - Re-list DNS records to confirm all preserved `MX`/`NS`/`SPF`/`DKIM`/`SRV`/`TXT` records remain untouched.
    - Verify external resolution, TLS, and HTTP body via `dig example.com` + `curl -sSI https://example.com`, then run **read-only Gate A** (`--url https://example.com --route ... --missing-route ... --bypass-route /auth --check-markdown --check-assets --warm-probe --mode gate --json`) plus **production browser core CTA and auth login checks** on the live hostname. (Run mutating authenticated `POST /_edge/revalidate` checks only in authorized preview/staging or a specifically authorized production window.)
 
 ---
 
 ## 6. Two-Step Rollback (Honest Convergence Timing)
 
-Rollback is a **stateful multi-step operation** (check/unbind Custom Domain → verify cleared → recreate saved RRset → re-attach Pages custom domain if prior host was Pages), NOT an instantaneous single-line switch — allow for DNS resolver TTL and TLS convergence and confirm externally:
+Rollback is a **stateful multi-step operation** (validate backup → check/unbind Custom Domain via server-side filtered/paginated query → verify cleared → recreate ALL missing backed-up `A`/`AAAA`/`CNAME` records via explicit writable-field allowlist → re-attach Pages custom domain if prior host was Pages), NOT an instantaneous single-line switch — allow for DNS resolver TTL and TLS convergence and confirm externally:
 
-1. Run `restore_dns_from_backup` above (it checks `GET /accounts/${CF_ACCOUNT_ID}/workers/domains`, unbinds any active Workers Custom Domain and confirms clearance, then recreates the exact backed-up RRset(s) preserving `type`, `name`, `content`, `ttl`, `proxied`, `comment`, `tags`, `priority`, `settings`, and `data`).
+1. Run `restore_dns_from_backup` above (it validates the backup JSON first, checks `GET /accounts/${CF_ACCOUNT_ID}/workers/domains?hostname=...&zone_id=...` with pagination and `.result | type == "array"`, unbinds any active Workers Custom Domain and confirms clearance, then recreates every missing backed-up `A`/`AAAA`/`CNAME` record projecting only writable fields `type`, `name`, `content`, `ttl`, `proxied`, `comment`, `tags`, `priority`, `settings`, and `data` — excluding `comment_modified_on`, `tags_modified_on`, and all other read-only metadata).
 2. If the prior origin was **Cloudflare Pages**, also re-attach the custom domain in the Pages project (`cf_api_call POST "${CF_API_BASE}/accounts/${CF_ACCOUNT_ID}/pages/projects/${PAGES_PROJECT}/domains" '{"name":"example.com"}'`).
 3. **Confirm external convergence:** Verify DNS resolution (`dig example.com` and `dig @1.1.1.1 example.com`), TLS certificate validity (`curl -sSI https://example.com`), and real origin HTTP body content (`curl -sS https://example.com | head`) until the prior host serves cleanly.
 
