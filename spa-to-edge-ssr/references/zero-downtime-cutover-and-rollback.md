@@ -118,10 +118,10 @@ cf_api_call() {
    - Reject missing/malformed `result_info.total_pages` (must be integer `>= 1`) or `result_info.total_count` (must be integer `>= 0`).
    - Require every record to be a JSON object with a non-empty unique `id` and verify `len(unique_ids) == total_count`.
    - Save the complete `GET /dns_records` objects (capturing all type-specific writable fields such as `settings` / `flatten_cname` on CNAME, `data` on SRV/CAA/TLSA, `priority`, `comment`, `tags`, `proxied`, `ttl`, `content`, `name`, `type`); restoration later projects through an **explicit writable-field allowlist** so read-only fields (`comment_modified_on`, `tags_modified_on`, `id`, `zone_id`, `meta`, etc.) are never sent to `POST`.
-   - Before any delete, re-read the backup file and assert the exact conflicting record set for `TARGET_HOSTNAME` across all conflicting address/alias types (`A`, `AAAA`, `CNAME` — covering dual-stack `A` + `AAAA` hosts) matches `EXPECTED_CONFLICT_COUNT`:
+   - Before any delete, re-read the backup file, assert the exact conflicting record set for `TARGET_HOSTNAME` across all conflicting address/alias types (`A`, `AAAA`, `CNAME` — covering dual-stack `A` + `AAAA` hosts) matches `EXPECTED_CONFLICT_COUNT`, and write its SHA-256 checksum to `${DNS_BACKUP_JSON}.sha256` (so cutover and rollback fail closed if the backup file is truncated or tampered with):
    ```bash
    python3 - <<'PY'
-   import json, os, sys, urllib.error, urllib.request
+   import hashlib, json, os, sys, urllib.error, urllib.request
 
    zone_id = os.environ["ZONE_ID"]
    token = os.environ["CF_API_TOKEN"]
@@ -195,8 +195,9 @@ cf_api_call() {
    with open(backup_path, "w", encoding="utf-8") as fh:
        json.dump(records, fh, indent=2)
 
-   # Re-read backup and verify exact conflicting A/AAAA/CNAME set exists before any delete
-   verified = json.loads(open(backup_path, "r", encoding="utf-8").read())
+   # Re-read backup, verify exact conflicting A/AAAA/CNAME set, and write SHA-256 sidecar
+   raw_bytes = open(backup_path, "rb").read()
+   verified = json.loads(raw_bytes.decode("utf-8"))
    if not isinstance(verified, list) or not all(isinstance(r, dict) for r in verified):
        sys.exit(f"Backup verification failed: {backup_path} is not a JSON array of objects")
    matches = [
@@ -208,7 +209,10 @@ cf_api_call() {
            f"Target assertion failed in {backup_path}: found {len(matches)} "
            f"A/AAAA/CNAME record(s) for {target_name}, expected {expected_count}"
        )
-   print(f"Backed up {len(verified)}/{expected_total_count} unique DNS records; verified {len(matches)} conflicting record(s).")
+   digest = hashlib.sha256(raw_bytes).hexdigest()
+   with open(f"{backup_path}.sha256", "w", encoding="utf-8") as fh:
+       fh.write(f"{digest}  {os.path.basename(backup_path)}\n")
+   print(f"Backed up {len(verified)}/{expected_total_count} unique DNS records; verified {len(matches)} conflicting record(s); sha256={digest}.")
    PY
    ```
 
@@ -221,44 +225,136 @@ cf_api_call() {
    - Preserve untouched: all `MX`, `NS`, `SPF` (`v=spf1`), `DKIM`, `DMARC`, `SRV`, and **old-host verification `TXT` records** (retain verification TXT for your rollback retention window, such as `7+ days` as an illustrative team policy).
 
 3. **Last-resort delete-then-attach (explicit brief outage window + backup-locked `DELETE_SET` + stateful dual-stack recovery):**
-   Deleting external conflicting record(s) before `PUT /workers/domains` introduces a **brief DNS/cutover interruption window** between `DELETE` and Custom Domain/TLS activation. Never accept an unconstrained operator-supplied record ID; derive `DELETE_SET` strictly from `${DNS_BACKUP_JSON}` (`name == $TARGET_HOSTNAME` and `type in ["A", "AAAA", "CNAME"]`), abort before `PUT` if any `DELETE` fails, query Workers Domains with server-side filters (`?hostname=...&zone_id=...`) + pagination + `.result | type == "array"`, and recreate missing records using an **explicit writable-field allowlist** (`type`, `name`, `content`, `ttl`, `proxied`, `comment`, `tags`, `priority`, `settings`, `data`):
+   Deleting external conflicting record(s) before `PUT /workers/domains` introduces a **brief DNS/cutover interruption window** between `DELETE` and Custom Domain/TLS activation. Never accept an unconstrained operator-supplied record ID; verify backup SHA-256 and exact `EXPECTED_CONFLICT_COUNT` before any write, derive `DELETE_SET` strictly from `${DNS_BACKUP_JSON}` (`name == $TARGET_HOSTNAME` and `type in ["A", "AAAA", "CNAME"]`), abort before `PUT` if any `DELETE` fails, query Workers Domains with server-side filters (`?hostname=...&zone_id=...`) + strict pagination/element-field readback (both initially and on post-unbind clearance), and recreate missing records using an **explicit writable-field allowlist** (`type`, `name`, `content`, `ttl`, `proxied`, `comment`, `tags`, `priority`, `settings`, `data`):
 
    ```bash
    set -euo pipefail
    CF_API_BASE="${CF_API_BASE:-https://api.cloudflare.com/client/v4}"
 
-   # Server-side filtered, paginated Workers Domains lookup; aborts non-zero on non-array .result
+   cf_file_sha256() {
+     local file="$1"
+     if command -v shasum >/dev/null 2>&1; then
+       shasum -a 256 "$file" | awk '{print $1}'
+     elif command -v sha256sum >/dev/null 2>&1; then
+       sha256sum "$file" | awk '{print $1}'
+     else
+       python3 -c 'import hashlib, sys; print(hashlib.sha256(open(sys.argv[1], "rb").read()).hexdigest())' "$file"
+     fi
+   }
+
+   # Fail-closed backup verification before any API mutation: checks EXPECTED_CONFLICT_COUNT,
+   # SHA-256 (BACKUP_SHA256 env and/or .sha256 sidecar), JSON validity, and exact unique-ID conflict count
+   verify_backup_integrity() {
+     if [[ ! "${EXPECTED_CONFLICT_COUNT:-}" =~ ^[1-9][0-9]*$ ]]; then
+       printf 'ERROR: EXPECTED_CONFLICT_COUNT must be set to a positive integer (got %s)\n' "${EXPECTED_CONFLICT_COUNT:-<unset>}" >&2
+       return 1
+     fi
+     if [[ ! -f "${DNS_BACKUP_JSON:-}" ]]; then
+       printf 'ERROR: Backup file %s is missing or unreadable\n' "${DNS_BACKUP_JSON:-<unset>}" >&2
+       return 1
+     fi
+
+     local actual_sha expected_sha sidecar_sha
+     actual_sha=$(cf_file_sha256 "${DNS_BACKUP_JSON}" | tr '[:upper:]' '[:lower:]') || return 1
+     if [[ ! "$actual_sha" =~ ^[0-9a-f]{64}$ ]]; then
+       printf 'ERROR: Failed to compute valid SHA-256 for %s\n' "${DNS_BACKUP_JSON}" >&2
+       return 1
+     fi
+     if [[ -n "${BACKUP_SHA256:-}" ]]; then
+       expected_sha=$(printf '%s' "${BACKUP_SHA256}" | tr '[:upper:]' '[:lower:]')
+       if [[ ! "$expected_sha" =~ ^[0-9a-f]{64}$ || "$actual_sha" != "$expected_sha" ]]; then
+         printf 'ERROR: Backup SHA-256 mismatch against BACKUP_SHA256 (actual=%s expected=%s)\n' "$actual_sha" "$expected_sha" >&2
+         return 1
+       fi
+     fi
+     if [[ -f "${DNS_BACKUP_JSON}.sha256" ]]; then
+       sidecar_sha=$(awk 'NR==1 {print $1}' "${DNS_BACKUP_JSON}.sha256" | tr '[:upper:]' '[:lower:]') || return 1
+       if [[ ! "$sidecar_sha" =~ ^[0-9a-f]{64}$ || "$actual_sha" != "$sidecar_sha" ]]; then
+         printf 'ERROR: Backup SHA-256 mismatch against %s.sha256 (actual=%s sidecar=%s)\n' "${DNS_BACKUP_JSON}" "$actual_sha" "$sidecar_sha" >&2
+         return 1
+       fi
+     fi
+
+     if ! jq -e 'type == "array" and length > 0 and all(.[]; type == "object")' "${DNS_BACKUP_JSON}" >/dev/null 2>&1; then
+       printf 'ERROR: Backup %s is not a valid non-empty JSON array of records\n' "${DNS_BACKUP_JSON}" >&2
+       return 1
+     fi
+
+     local conflict_set_json conflict_count unique_ids
+     conflict_set_json=$(jq -ce \
+       --arg host "$TARGET_HOSTNAME" \
+       '[.[] | select(.name == $host and (.type == "A" or .type == "AAAA" or .type == "CNAME"))]' \
+       "${DNS_BACKUP_JSON}") || return 1
+     conflict_count=$(printf '%s' "$conflict_set_json" | jq -r 'length') || return 1
+     unique_ids=$(printf '%s' "$conflict_set_json" | jq -r '[.[] | .id | select(type == "string" and length > 0)] | unique | length') || return 1
+     if [[ "$conflict_count" -ne "${EXPECTED_CONFLICT_COUNT}" || "$unique_ids" -ne "$conflict_count" ]]; then
+       printf 'ERROR: Backup conflict-set integrity failed for %s (found=%s unique_ids=%s expected=%s)\n' \
+         "$TARGET_HOSTNAME" "$conflict_count" "$unique_ids" "${EXPECTED_CONFLICT_COUNT}" >&2
+       return 1
+     fi
+   }
+
+   # Server-side filtered, paginated Workers Domains lookup; aborts non-zero on missing element fields,
+   # pagination metadata drift/omission, or unpaginated page-full truncation
    cf_list_worker_domains_for_host() {
      local host="$1" zid="$2"
-     local host_q zid_q page=1 total_pages=1 resp page_ids all_ids=""
+     local host_q zid_q page=1 per_page=100 expected_total_pages="" has_info cur_tp page_len resp page_ids all_ids=""
      host_q=$(jq -rn --arg v "$host" '$v | @uri') || return 1
      zid_q=$(jq -rn --arg v "$zid" '$v | @uri') || return 1
 
      while true; do
-       resp=$(cf_api_call GET "${CF_API_BASE}/accounts/${CF_ACCOUNT_ID}/workers/domains?hostname=${host_q}&zone_id=${zid_q}&per_page=100&page=${page}") || return 1
+       resp=$(cf_api_call GET "${CF_API_BASE}/accounts/${CF_ACCOUNT_ID}/workers/domains?hostname=${host_q}&zone_id=${zid_q}&per_page=${per_page}&page=${page}") || return 1
        if ! printf '%s' "$resp" | jq -e \
-         --arg host "$host" --arg zid "$zid" \
          '(.result | type == "array")
-          and all(.result[]; type == "object")
-          and all(.result[]; if (.hostname == $host and .zone_id == $zid) then (.id | type == "string" and length > 0) else true end)' \
+          and all(.result[];
+            (type == "object")
+            and (.id | type == "string" and length > 0)
+            and (.hostname | type == "string" and length > 0)
+            and (.zone_id | type == "string" and length > 0))' \
          >/dev/null 2>&1; then
-         printf 'ERROR: workers/domains page %s returned malformed or null .result: %s\n' "$page" "$resp" >&2
+         printf 'ERROR: workers/domains page %s returned malformed .result (missing id/hostname/zone_id): %s\n' "$page" "$resp" >&2
          return 1
        fi
-       if printf '%s' "$resp" | jq -e 'has("result_info") and .result_info != null' >/dev/null 2>&1; then
+       page_len=$(printf '%s' "$resp" | jq -r '.result | length') || return 1
+       has_info=$(printf '%s' "$resp" | jq -r 'if (has("result_info") and .result_info != null) then "yes" else "no" end') || return 1
+       if [[ "$has_info" == "yes" ]]; then
          if ! printf '%s' "$resp" | jq -e \
            '(.result_info | type == "object")
-            and ((.result_info.total_pages == null)
-              or ((.result_info.total_pages | type == "number")
-                and (.result_info.total_pages == (.result_info.total_pages | floor))
-                and ((.result_info.total_pages >= 1) or (.result_info.total_pages == 0 and (.result | length) == 0))))' \
+            and (.result_info | has("total_pages"))
+            and (.result_info.total_pages | type == "number")
+            and (.result_info.total_pages == (.result_info.total_pages | floor))
+            and ((.result_info.total_pages >= 1) or (.result_info.total_pages == 0 and (.result | length) == 0))' \
            >/dev/null 2>&1; then
-           printf 'ERROR: workers/domains page %s returned invalid result_info: %s\n' "$page" "$resp" >&2
+           printf 'ERROR: workers/domains page %s returned missing/invalid result_info.total_pages: %s\n' "$page" "$resp" >&2
            return 1
          fi
-         total_pages=$(printf '%s' "$resp" | jq -r 'if (.result_info.total_pages // 1) == 0 then 1 else (.result_info.total_pages // 1) end') || return 1
+         cur_tp=$(printf '%s' "$resp" | jq -r '.result_info.total_pages') || return 1
+         if [[ "$cur_tp" -eq 0 ]]; then
+           if [[ "$page" -ne 1 ]]; then
+             printf 'ERROR: workers/domains page %s returned total_pages=0 after page 1\n' "$page" >&2
+             return 1
+           fi
+           cur_tp=1
+         fi
+         if [[ -z "$expected_total_pages" ]]; then
+           expected_total_pages="$cur_tp"
+         elif [[ "$cur_tp" -ne "$expected_total_pages" ]]; then
+           printf 'ERROR: workers/domains pagination drift on page %s (total_pages=%s != expected=%s)\n' \
+             "$page" "$cur_tp" "$expected_total_pages" >&2
+           return 1
+         fi
        else
-         total_pages=1
+         if [[ -n "$expected_total_pages" ]]; then
+           printf 'ERROR: workers/domains page %s omitted result_info (expected total_pages=%s)\n' \
+             "$page" "$expected_total_pages" >&2
+           return 1
+         fi
+         if [[ "$page_len" -ge "$per_page" ]]; then
+           printf 'ERROR: workers/domains unpaginated response reached per_page=%s without result_info (possible truncation)\n' \
+             "$per_page" >&2
+           return 1
+         fi
+         expected_total_pages=1
        fi
        page_ids=$(printf '%s' "$resp" | jq -r \
          --arg host "$host" --arg zid "$zid" \
@@ -266,7 +362,7 @@ cf_api_call() {
        if [[ -n "$page_ids" ]]; then
          all_ids="${all_ids:+${all_ids}$'\n'}${page_ids}"
        fi
-       if [[ "$page" -ge "$total_pages" ]]; then
+       if [[ "$page" -ge "$expected_total_pages" ]]; then
          break
        fi
        page=$((page + 1))
@@ -277,36 +373,64 @@ cf_api_call() {
      fi
    }
 
-   # Paginated live DNS lookup for TARGET_HOSTNAME; aborts non-zero on non-array .result
+   # Paginated live DNS lookup for TARGET_HOSTNAME with consistent pagination and element validation
    cf_list_dns_for_host() {
      local host="$1"
-     local host_q page=1 total_pages=1 resp page_records merged="[]"
+     local host_q page=1 per_page=100 expected_total_pages="" has_info cur_tp page_len resp page_records merged="[]"
      host_q=$(jq -rn --arg v "$host" '$v | @uri') || return 1
 
      while true; do
-       resp=$(cf_api_call GET "${CF_API_BASE}/zones/${ZONE_ID}/dns_records?name=${host_q}&per_page=100&page=${page}") || return 1
-       if ! printf '%s' "$resp" | jq -e '(.result | type == "array") and all(.result[]; type == "object")' >/dev/null 2>&1; then
+       resp=$(cf_api_call GET "${CF_API_BASE}/zones/${ZONE_ID}/dns_records?name=${host_q}&per_page=${per_page}&page=${page}") || return 1
+       if ! printf '%s' "$resp" | jq -e \
+         '(.result | type == "array")
+          and all(.result[]; (type == "object") and (.type | type == "string" and length > 0) and (.name | type == "string" and length > 0))' \
+         >/dev/null 2>&1; then
          printf 'ERROR: dns_records page %s returned malformed or null .result: %s\n' "$page" "$resp" >&2
          return 1
        fi
-       if printf '%s' "$resp" | jq -e 'has("result_info") and .result_info != null' >/dev/null 2>&1; then
+       page_len=$(printf '%s' "$resp" | jq -r '.result | length') || return 1
+       has_info=$(printf '%s' "$resp" | jq -r 'if (has("result_info") and .result_info != null) then "yes" else "no" end') || return 1
+       if [[ "$has_info" == "yes" ]]; then
          if ! printf '%s' "$resp" | jq -e \
            '(.result_info | type == "object")
-            and ((.result_info.total_pages == null)
-              or ((.result_info.total_pages | type == "number")
-                and (.result_info.total_pages == (.result_info.total_pages | floor))
-                and ((.result_info.total_pages >= 1) or (.result_info.total_pages == 0 and (.result | length) == 0))))' \
+            and (.result_info | has("total_pages"))
+            and (.result_info.total_pages | type == "number")
+            and (.result_info.total_pages == (.result_info.total_pages | floor))
+            and ((.result_info.total_pages >= 1) or (.result_info.total_pages == 0 and (.result | length) == 0))' \
            >/dev/null 2>&1; then
-           printf 'ERROR: dns_records page %s returned invalid result_info: %s\n' "$page" "$resp" >&2
+           printf 'ERROR: dns_records page %s returned missing/invalid result_info.total_pages: %s\n' "$page" "$resp" >&2
            return 1
          fi
-         total_pages=$(printf '%s' "$resp" | jq -r 'if (.result_info.total_pages // 1) == 0 then 1 else (.result_info.total_pages // 1) end') || return 1
+         cur_tp=$(printf '%s' "$resp" | jq -r '.result_info.total_pages') || return 1
+         if [[ "$cur_tp" -eq 0 ]]; then
+           if [[ "$page" -ne 1 ]]; then
+             printf 'ERROR: dns_records page %s returned total_pages=0 after page 1\n' "$page" >&2
+             return 1
+           fi
+           cur_tp=1
+         fi
+         if [[ -z "$expected_total_pages" ]]; then
+           expected_total_pages="$cur_tp"
+         elif [[ "$cur_tp" -ne "$expected_total_pages" ]]; then
+           printf 'ERROR: dns_records pagination drift on page %s (total_pages=%s != expected=%s)\n' \
+             "$page" "$cur_tp" "$expected_total_pages" >&2
+           return 1
+         fi
        else
-         total_pages=1
+         if [[ -n "$expected_total_pages" ]]; then
+           printf 'ERROR: dns_records page %s omitted result_info (expected total_pages=%s)\n' \
+             "$page" "$expected_total_pages" >&2
+           return 1
+         fi
+         if [[ "$page_len" -ge "$per_page" ]]; then
+           printf 'ERROR: dns_records unpaginated response reached per_page=%s without result_info\n' "$per_page" >&2
+           return 1
+         fi
+         expected_total_pages=1
        fi
        page_records=$(printf '%s' "$resp" | jq -c '.result') || return 1
        merged=$(jq -cn --argjson a "$merged" --argjson b "$page_records" '$a + $b') || return 1
-       if [[ "$page" -ge "$total_pages" ]]; then
+       if [[ "$page" -ge "$expected_total_pages" ]]; then
          break
        fi
        page=$((page + 1))
@@ -315,13 +439,11 @@ cf_api_call() {
      printf '%s\n' "$merged"
    }
 
-   # Stateful rollback: validate backup, unbind any Workers Custom Domain, then recreate ALL missing
+   # Stateful rollback: verify backup SHA-256 & exact EXPECTED_CONFLICT_COUNT first, unbind any Workers
+   # Custom Domain and re-verify clearance via the same strict paginated reader, then recreate ALL missing
    # A/AAAA/CNAME records for TARGET_HOSTNAME using an explicit writable-field allowlist only
    restore_dns_from_backup() {
-     if [[ ! -f "${DNS_BACKUP_JSON:-}" ]] || ! jq -e 'type == "array" and length > 0 and all(.[]; type == "object")' "${DNS_BACKUP_JSON}" >/dev/null 2>&1; then
-       printf 'ERROR: Backup %s is missing, unreadable, or not a valid non-empty JSON array of records\n' "${DNS_BACKUP_JSON:-<unset>}" >&2
-       return 1
-     fi
+     verify_backup_integrity || return 1
 
      local restore_payloads_json restore_lines
      restore_payloads_json=$(jq -ce \
@@ -335,9 +457,10 @@ cf_api_call() {
        return 1
      }
      if ! printf '%s' "$restore_payloads_json" | jq -e \
-       'length > 0 and all(.[]; (.type | type == "string" and length > 0) and (.name | type == "string" and length > 0) and (.content | type == "string" and length > 0))' \
+       --argjson exp "${EXPECTED_CONFLICT_COUNT}" \
+       '(length == $exp) and all(.[]; (.type | type == "string" and length > 0) and (.name | type == "string" and length > 0) and (.content | type == "string" and length > 0))' \
        >/dev/null 2>&1; then
-       printf 'ERROR: Backup %s contains no valid A/AAAA/CNAME records for %s\n' "${DNS_BACKUP_JSON}" "$TARGET_HOSTNAME" >&2
+       printf 'ERROR: Backup %s restore payload count/fields failed validation for %s\n' "${DNS_BACKUP_JSON}" "$TARGET_HOSTNAME" >&2
        return 1
      fi
      restore_lines=$(printf '%s' "$restore_payloads_json" | jq -c '.[]') || return 1
@@ -389,28 +512,13 @@ cf_api_call() {
 
    # Cutover locked to verified backup DELETE_SET (A/AAAA/CNAME for TARGET_HOSTNAME only)
    cutover_dns_to_worker_domain() {
-     if [[ ! -f "${DNS_BACKUP_JSON:-}" ]] || ! jq -e 'type == "array" and length > 0 and all(.[]; type == "object")' "${DNS_BACKUP_JSON}" >/dev/null 2>&1; then
-       printf 'ERROR: Backup %s is missing or not a valid non-empty JSON array\n' "${DNS_BACKUP_JSON:-<unset>}" >&2
-       return 1
-     fi
+     verify_backup_integrity || return 1
 
-     local delete_set_json conflict_count unique_conflict_count
+     local delete_set_json
      delete_set_json=$(jq -ce \
        --arg host "$TARGET_HOSTNAME" \
        '[.[] | select(.name == $host and (.type == "A" or .type == "AAAA" or .type == "CNAME"))]' \
        "${DNS_BACKUP_JSON}") || return 1
-     conflict_count=$(printf '%s' "$delete_set_json" | jq -r 'length') || return 1
-     unique_conflict_count=$(printf '%s' "$delete_set_json" | jq -r '[.[] | .id | select(type == "string" and length > 0)] | unique | length') || return 1
-     if [[ "$conflict_count" -lt 1 || "$conflict_count" -ne "$unique_conflict_count" ]]; then
-       printf 'ERROR: Verified backup DELETE_SET invalid for %s (count=%s unique_ids=%s)\n' \
-         "$TARGET_HOSTNAME" "$conflict_count" "$unique_conflict_count" >&2
-       return 1
-     fi
-     if [[ -n "${EXPECTED_CONFLICT_COUNT:-}" && "$conflict_count" -ne "${EXPECTED_CONFLICT_COUNT}" ]]; then
-       printf 'ERROR: Verified backup DELETE_SET count %s != EXPECTED_CONFLICT_COUNT %s for %s\n' \
-         "$conflict_count" "${EXPECTED_CONFLICT_COUNT}" "$TARGET_HOSTNAME" >&2
-       return 1
-     fi
 
      # Optional operator-supplied IDs MUST strictly match DELETE_SET (rejects unrelated SRV/MX/TXT, wrong-host IDs, or globs)
      local requested_ids="${CONFLICT_RECORD_IDS:-${CONFLICT_RECORD_ID:-}}"
