@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **macos-load-doctor** and **macos-cleaner** (`daymade-macos` v1.36.23 → v1.36.24). Compare changes against the affected desktop workload and explain how to read protected MobileAsset scan and reclaim evidence.
 
 - **local-codex** (`daymade-codex` v2.4.37 → v2.4.38). Compare targeted and full MCP discovery in a disposable App Server with a launch-only override and a known working tool as the control.
+- **tunnel-doctor** (`tunnel-doctor` v1.19.3 → v1.19.4). Route live Tailscale path diagnosis to passive application and transport evidence before active probes. Clarify what setup, in-flight and post-close evidence supports and how to time the original operation. Correct client-specific `NO_PROXY` matching and verify bypass on the affected client with a task-local change.
 
 - **github-ops** (`github-ops` v1.20.43 → v1.20.44). Verify post-merge validation by shard and retain unresolved performance failures against the original timing threshold.
 - **github-review-pr** (`github-review-pr` v1.4.15 → v1.4.16). Add a behavioral review example for optional query scopes that catches unexpectedly broad results in documented shell invocations.

@@ -56,12 +56,12 @@ process, or a restart placed at the end of a script is not recovery evidence.
 
 ## Conflict Layers
 
-Proxy/VPN tools on macOS create conflicts at several independent layers. Layers 1-3 affect Tailscale connectivity; Layer 4 affects SSH git operations; Layer 5 affects VM/container runtimes. TUN-state failure modes beyond this table — SSH/git connection drops, resolver stall, DIRECT split-brain — are covered in Steps 2H–2J:
+Use the table to distinguish macOS proxy/VPN conflicts. For SSH/Git connection drops, resolver stalls or DIRECT split-brain under TUN, use Steps 2H–2J.
 
 | Layer | What breaks | What still works | Root cause |
 |-------|-------------|------------------|------------|
 | 1. Route table | Everything (SSH, curl, browser) | `tailscale ping` | `tun-excluded-routes` adds `en0` route overriding Tailscale utun |
-| 2. HTTP env vars | `curl`, Python requests, Node.js fetch | SSH, browser | `http_proxy` set without `NO_PROXY` for Tailscale |
+| 2. HTTP env vars | An HTTP client that uses proxy variables | SSH, clients on a separate proxy path | The affected client's environment sends the target through a proxy. See [Step 2A](#step-2a-fix-http-proxy-environment-variables). |
 | 3. System proxy (browser) | Browser only (HTTP 503) | SSH, `curl` (both with/without proxy) | Browser uses VPN system proxy; DIRECT rule routes via Wi-Fi, not Tailscale utun |
 | 4. SSH ProxyCommand double tunnel | `git push/pull` (intermittent) | `ssh -T` (small data) | `connect -H` creates HTTP CONNECT tunnel redundant with Shadowrocket TUN; landing proxy drops large/long-lived transfers |
 | 5. VM/Container proxy propagation | `docker pull`, `docker build` | Host `curl`, running containers | VM runtime (OrbStack/Docker Desktop) auto-injects or caches proxy config; removing proxy makes it worse (VM traffic via TUN → TLS timeout) |
@@ -69,6 +69,10 @@ Proxy/VPN tools on macOS create conflicts at several independent layers. Layers 
 ## Diagnostic Workflow
 
 ### Step 1: Identify the Symptom
+
+For stalls or path changes in an active Tailscale app, or a mismatch between its
+address family and the reported transport, start with [live peer path diagnosis](references/tailscale_peer_relay_acceptance.md#diagnose-the-live-peer-path)
+before the general engine and health probes.
 
 On macOS, start with [engine and path discovery](references/proxy_conflict_reference.md#identify-the-active-macos-engine-and-path)
 for “one app still goes through the proxy”, “the VPN is connected but nothing opens”,
@@ -98,7 +102,6 @@ must judge protocol fit and user intent; no bundled checker establishes either.
 Determine which scenario applies:
 
 - **A task names a Tailscale Peer Relay, or a relay/throughput test is being used to claim WAN or LAN performance** → use [path-bound Peer Relay acceptance](references/tailscale_peer_relay_acceptance.md) before selecting a repair or interpreting the measurement.
-- **An active Tailscale app stalls as the peer path appears to change, or the app address and reported transport use different IP families** → [diagnose the live peer path](references/tailscale_peer_relay_acceptance.md#diagnose-the-live-peer-path) before probing.
 - **Public gateway returns 502 while its backend responds normally, or the dedicated SSH tunnel key is rejected as `correct key but not from a permitted host`** → read [SSH tunnel source restrictions](references/ssh_tunnel_source_restriction.md) before changing TUN/firewall rules or treating a running process as recovery.
 - **Browser returns HTTP 503, but `curl` and SSH both work** → System proxy bypass conflict (Step 2C)
 - **`local.<domain>` fails in browser/default `curl`, but direct/no-proxy request works** → Local vanity domain proxy interception (Step 2C-1)
@@ -157,7 +160,7 @@ before changing the guest, then retest the original failed step.
 **Key distinctions**:
 - SSH does NOT use `http_proxy`/`NO_PROXY` env vars. If SSH works but HTTP doesn't → Layer 2.
 - `curl` uses `http_proxy` env var, NOT the system proxy. Browser uses system proxy (set by VPN). If `curl` works but browser doesn't → Layer 3.
-- If `tailscale ping` works but regular `ping` doesn't → Layer 1 (route table corrupted).
+- If `tailscale ping` works but regular `ping` fails, check [route ownership](#step-2b-detect-route-conflicts) before attributing the difference.
 - If `ssh -T git@github.com` works but `git push` fails intermittently → Layer 4 (double tunnel).
 - If host `curl https://...` works but `docker pull` times out → Layer 5 (VM proxy propagation).
 - If `docker pull` works but `docker build` `RUN apk add` fails instantly with `Connection refused` → OrbStack transparent proxy broken by TUN (Step 2G-1).
@@ -177,14 +180,13 @@ before changing the guest, then retest the original failed step.
 
 ### Diagnosis Discipline (Read Before Committing to a Hypothesis)
 
-When symptoms point at a component (proxy, VPN, route table, DNS), **don't commit to a hypothesis from circumstantial evidence — verify with that component's own health endpoint first.** Each component has a one-line health check faster and more reliable than ruling out neighbors:
+For live Tailscale path attribution, follow the [live peer path procedure](references/tailscale_peer_relay_acceptance.md#diagnose-the-live-peer-path).
+Use the component checks below to test a specific health hypothesis.
 
-For live Tailscale path attribution, use the [passive evidence order](references/tailscale_peer_relay_acceptance.md#diagnose-the-live-peer-path) before the daemon health probe below.
-
-| Suspected component | Authoritative health check (run this first) |
-|---------------------|---------------------------------------------|
+| Suspected component | Health evidence |
+|---------------------|-----------------|
 | HTTP proxy (Shadowrocket / Clash / Surge) | `lsof -nP -iTCP:<port> -sTCP:LISTEN` proves the exact address is listening, then `curl -x http://127.0.0.1:<port> -m 10 https://api.github.com` returns 200 through that loopback listener; Connected or a LAN-only listener is not a substitute |
-| Tailscale daemon | `tailscale status` returns a running backend and peer list (not `Tailscale is stopped`), then a real `tailscale ping` succeeds; `scutil --nc` Connected alone certifies only the network-configuration state |
+| Tailscale daemon | Read `tailscale status` for a running backend and its peer list. `scutil --nc` Connected reports network-configuration state. For peer reachability use the [separate probe window](references/tailscale_peer_relay_acceptance.md#diagnose-the-live-peer-path). |
 | A specific DNS resolver | `dig @<nameserver-ip> +tries=1 +timeout=3 example.com` <100ms |
 | Routing for an IP | `route -n get <ip>` shows expected interface |
 | Per-resolver bisection (when DNS is suspect) | The `for ns in ...; do dig @$ns ...` loop in Step 2I |
@@ -198,7 +200,7 @@ before repeating the transport probe or changing authentication.
 
 **Why this matters**: A symptom that matches the description of Step 2X does not, by itself, prove component X is the problem. Multiple layers can produce overlapping symptoms (a 60-second hang during `git push` could be proxy node death, fakeip route corruption, or DNS resolver stall — all plausible from the user-visible symptom alone). Reaching for the most specific verification first avoids committing to a wrong layer and chasing it down a dead end.
 
-If the failing operation involves DNS at all, **run the per-nameserver bisection from Step 2I before suspecting proxy or routing**. It rules in/out the largest single class of macOS-on-China-network failures in under 15 seconds.
+If the failure occurs during name resolution, use the [nameserver bisection](#diagnosis-bisect-by-nameserver).
 
 ### TUN Measurement Contamination (what your probes lie about while a TUN proxy is up)
 
@@ -238,7 +240,7 @@ ifconfig -l | tr ' ' '\n' | grep -E '^en[0-9]+$' | while read -r i; do
 done
 ping -c 1 -t 2 <gateway-ip>   # sanity: is the LAN itself alive at all
 
-# 2) Probe bare-IP targets through that interface — two independent ones.
+# 2) Probe independent bare-IP targets through that interface.
 #    Both verified answering on a healthy link 2026-09-10 (AliDNS 443 → 404,
 #    DNSPod 80 → 404). Targets rot: 114.114.114.114 and 180.76.76.76 returned
 #    000 on a healthy wire that same day — re-verify a target before trusting it.
@@ -254,6 +256,10 @@ done
 Calibrate before trusting: on a healthy link each answer arrives in ~0.1s; a deliberately wrong interface must fail — `--interface en9` returns `000` with a nonzero exit (45 when the interface doesn't exist, 7/28 when it exists but is down or unrouted — the `000`, not the exit number, is the signal).
 
 ### Fast Path: Run Automated Checks
+
+The fast path sends HTTP requests and can resolve names. When diagnosing an
+active Tailscale flow, follow [live peer path diagnosis](references/tailscale_peer_relay_acceptance.md#diagnose-the-live-peer-path)
+before running it. The optional route check identifies the local overlay route.
 
 For common macOS conflicts (env proxy, system proxy exceptions, direct/proxy path split, local TLS trust), run:
 
@@ -272,60 +278,12 @@ Interpretation:
 - `forced_proxy` uses the target URL's proxy environment (`https_proxy` for HTTPS, `http_proxy` for HTTP, then `all_proxy`); a failed forced probe alone is not a reason to change a working ambient path.
 - `direct=FAIL` does not support a bypass recommendation. A non-`000` HTTP response (including 403) proves a response arrived, not that the application accepted the request.
 - `strict_tls=FAIL` + `direct=PASS` = path is reachable; trust issue only (install/trust local CA).
+- `host in NO_PROXY` is a static text-match hint. Use the [actual client's matcher](references/proxy_conflict_reference.md#no_proxy-syntax-pitfalls) to check which variable and entries it uses.
 - `host in scutil exceptions: no` is context, not a fault by itself. The script's `direct` probe bypasses curl proxies but may still traverse a system TUN; it does not prove an independent physical path.
 
 ### Step 2A: Fix HTTP Proxy Environment Variables
 
-Check if proxy env vars are intercepting Tailscale HTTP traffic:
-
-```bash
-env | grep -i proxy
-```
-
-**Broken output** — proxy is set but `NO_PROXY` doesn't exclude Tailscale:
-```
-http_proxy=http://127.0.0.1:1082
-https_proxy=http://127.0.0.1:1082
-NO_PROXY=localhost,127.0.0.1          ← Missing Tailscale!
-```
-
-**Fix** — add Tailscale MagicDNS domain + CIDR to `NO_PROXY`:
-
-```bash
-export NO_PROXY=localhost,127.0.0.1,.ts.net,100.64.0.0/10,192.168.*,10.*,172.16.*
-```
-
-| Entry | Covers | Why |
-|-------|--------|-----|
-| `.ts.net` | MagicDNS domains (`host.tailnet.ts.net`) | Matched before DNS resolution |
-| `100.64.0.0/10` | Tailscale IPs (`100.64.*` – `100.127.*`) | Precise CIDR, no public IP false positives |
-| `192.168.*,10.*,172.16.*` | RFC 1918 private networks | LAN should never be proxied |
-
-**Two layers complement each other**: `.ts.net` handles domain-based access, `100.64.0.0/10` handles direct IP access.
-
-**NO_PROXY syntax pitfalls** — see [references/proxy_conflict_reference.md](references/proxy_conflict_reference.md) for the compatibility matrix.
-
-**Go `net/http` CIDR caveat**: Go's standard `net/http` does NOT support CIDR notation in `NO_PROXY`. Setting `NO_PROXY=100.64.0.0/10` works for curl and Python, but Go programs (including Tailscale-adjacent tooling) will still send traffic through the proxy. The fix is to use MagicDNS hostnames (e.g., `my-wsl-box`) instead of raw IPs, or add explicit hostnames to `NO_PROXY`:
-
-```bash
-# WRONG for Go programs — CIDR is silently ignored
-NO_PROXY=100.64.0.0/10 go-program http://100.101.102.103:8002/health  # → goes through proxy
-
-# CORRECT — use hostname (matched as suffix) or explicit IP
-export NO_PROXY=localhost,127.0.0.1,.ts.net,my-wsl-box,100.101.102.103,192.168.*,10.*,172.16.*
-```
-
-This is especially relevant when accessing Tailscale services from Go-based tools (e.g., custom CLIs, Go test suites hitting remote APIs).
-
-Verify the fix:
-
-```bash
-# Both must return HTTP 200:
-NO_PROXY="...(new value)..." curl -s --connect-timeout 5 http://<host>.ts.net:<port>/health -w "HTTP %{http_code}\n"
-NO_PROXY="...(new value)..." curl -s --connect-timeout 5 http://<tailscale-ip>:<port>/health -w "HTTP %{http_code}\n"
-```
-
-Then persist in shell config (`~/.zshrc` or `~/.bashrc`).
+When a CLI or SDK may be sending Tailscale HTTP traffic through an environment proxy, identify the affected process and its original URL. Follow the [client-specific bypass procedure](references/proxy_conflict_reference.md#no_proxy-syntax-pitfalls) to inspect its effective settings, select a task-local exception and verify the actual client.
 
 ### Step 2B: Detect Route Conflicts
 
@@ -377,10 +335,11 @@ Two competing routes indicate a conflict:
 
 ### Step 2B-1: Tailscale online/DERP but ordinary SSH TCP times out
 
-`tailscale status` and `tailscale ping` prove control-plane or peer reachability, not that
-ordinary TCP 22 is usable. If ping reports `via DERP(...)` with no direct path and SSH times
-out, do not call the host offline. First preserve the observed route and verify that the
-target is an authorized machine.
+First preserve the observed route and verify that the target is an authorized
+machine. If collecting live-path evidence, use [live peer path diagnosis](references/tailscale_peer_relay_acceptance.md#diagnose-the-live-peer-path).
+Read `tailscale status` for the backend and peer state. A `via DERP(...)` pong
+establishes peer reachability for the probe. If ordinary TCP 22 still times out,
+continue with the userspace recovery.
 
 When tailscaled's userspace path works, use the standalone Tailscale binary as the SSH
 `ProxyCommand`:
@@ -452,48 +411,21 @@ skip-proxy = 192.168.0.0/16, 10.0.0.0/8, 172.16.0.0/12, 100.64.0.0/10, localhost
 
 #### Step 2C-0: Private IPv6 ULA Overlay Domains (e.g., LazyCat `*.heiyu.space`) and macOS Python `getproxies()`
 
-Private overlay clients such as LazyCat MicroServer (`*.heiyu.space`, `*.lzcapp`, `*.lzcx`, routing through a local IPv6 ULA tunnel like `fc00::/7`) exhibit a clean three-stage proxy signature:
+Private overlay clients such as LazyCat MicroServer (`*.heiyu.space`, `*.lzcapp`, `*.lzcx`, routing through a local IPv6 ULA tunnel like `fc00::/7`) exhibit this proxy signature:
 
 1. **Missing both `DIRECT` rule and `skip-proxy`**: `curl --noproxy '*'` succeeds in tens of milliseconds via the local `fc00::/7` tunnel, while requests sent to the local HTTP proxy (`127.0.0.1:<port>`) get forwarded to a remote exit node that cannot reach the local ULA tunnel and fail with `SSL_ERROR_SYSCALL` or TLS handshake timeout.
 2. **`DIRECT` rule present, `skip-proxy` missing**: requests forced through `127.0.0.1:<port>` fail immediately (<50 ms) with HTTP `503` — the same mechanism as Tailscale `100.64.0.0/10` above, because the proxy process cannot route into the client's private tunnel.
 3. **Both `DIRECT` and `skip-proxy` (`heiyu.space`, `*.heiyu.space`) present**: macOS `scutil --proxy` lists the domain in `ExceptionsList`, `python3 -c "import urllib.request; print(urllib.request.proxy_bypass('file.<box>.heiyu.space'))"` returns `True`, and default clients connect directly through the OS routing stack.
 
-**macOS Python `urllib.request.getproxies()` caveat**: See [proxy conflict reference](references/proxy_conflict_reference.md) for how Python `urllib` falls back to macOS SystemConfiguration even when shell proxy variables are unset. CLI tools that mix public and private targets should honor `proxy_bypass` / `NO_PROXY` and unconditionally bypass loopback, RFC 1918, Tailscale (`*.ts.net`, `100.64.0.0/10`), private IPv6 ULA (`fc00::/7`, `*.heiyu.space`, `*.lzcapp`, `*.lzcx`), fake-IP (`198.18.0.0/15`), and IPv4-mapped IPv6 equivalents of those private ranges (e.g., `::ffff:100.64.0.0/106`, `::ffff:127.0.0.1`).
+For Python clients, check [macOS `urllib` proxy selection](references/proxy_conflict_reference.md#macos-python-urllib-empty-environment-can-still-select-a-proxy). When an application's policy requires direct access to private destinations, check loopback, RFC 1918, Tailscale, private IPv6 ULA, fake-IP and IPv4-mapped IPv6 address forms actually used by that client. Use the [environment matcher rules](references/proxy_conflict_reference.md#no_proxy-syntax-pitfalls) for any HTTP bypass variables.
 
 #### Step 2C-1: Fix Local Vanity Domain Interception (`local.<domain>`)
 
-**Symptom**: `https://local.<domain>` fails in browser or default `curl`, but succeeds with direct/no-proxy command:
+When a vanity URL fails through the default path but succeeds through HTTP proxy bypass, verify which proxy the affected application uses. Compare the same URL with the same TLS settings. For shell curl, use the [fast-path checks](#fast-path-run-automated-checks) to compare ambient, direct and forced paths.
 
-```bash
-env -u http_proxy -u https_proxy curl -k -I https://local.<domain>/health
-# -> 200
-curl -I https://local.<domain>/health
-# -> proxy CONNECT then TLS reset/failure
-```
-
-**Root cause**: The domain is routed through system/shell proxy instead of local direct path.
-
-**Fix**:
-1. Add domain to proxy app bypass list (`skip-proxy` for Shadowrocket).
-2. Add domain to shell bypass list (`NO_PROXY`/`no_proxy`).
-3. If local TLS uses internal CA, trust the local root certificate.
-
-```bash
-# ~/.zshrc
-export NO_PROXY=localhost,127.0.0.1,.ts.net,100.64.0.0/10,192.168.*,10.*,172.16.*,local.<domain>,www.local.<domain>
-export no_proxy="$NO_PROXY"
-```
-
-**Verification**:
-
-```bash
-python3 scripts/quick_diagnose.py --host local.<domain> --url https://local.<domain>/health
-```
-
-Expected:
-- `host in NO_PROXY: yes`
-- `host in scutil exceptions: yes`
-- `ambient=PASS` and `direct=PASS`
+- For an environment-based client, follow the [client-specific bypass procedure](references/proxy_conflict_reference.md#no_proxy-syntax-pitfalls). Check any alternate hostname the application actually uses too.
+- For a browser or other system consumer, follow the [macOS exception comparison](references/proxy_conflict_reference.md#check-a-macos-proxy-exception-without-changing-settings). If confirmed and authorized, add a host-specific exception in the owning proxy app (`skip-proxy` in Shadowrocket) and verify in the original application.
+- If strict TLS fails because the app uses an internal CA, verify the CA's identity and use the affected client's authorized trust procedure. Replay the original URL with normal TLS validation.
 
 ### Step 2D: Fix Auth Redirect for Remote Dev (SSH Tunnel)
 
@@ -501,7 +433,7 @@ Expected:
 
 **Root cause**: The app's `APP_URL` (or equivalent) is set to `http://localhost:3010`. Auth libraries (Better-Auth, NextAuth, etc.) use this URL for callback redirects. Changing `APP_URL` to the Tailscale IP introduces Shadowrocket proxy conflicts and breaks local development on the remote machine.
 
-**Fix** — SSH local port forwarding. This avoids all three conflict layers entirely:
+**Fix** — forward the browser connection over SSH to remote loopback.
 
 ```bash
 # Forward local port 3010 to remote machine's localhost:3010
@@ -550,23 +482,13 @@ If an existing shared `ControlMaster` already owns the `127.0.0.1:<local_port>` 
 
 **Symptom**: Makefile targets or scripts that `curl` localhost (health checks, warmup routes) fail or timeout when `http_proxy` is set globally in the shell.
 
-**Root cause**: `http_proxy=http://127.0.0.1:1082` is set in `~/.zshrc` but `no_proxy` doesn't include `localhost`. All curl commands send localhost requests through the proxy.
-
-**Fix** — add `--noproxy localhost` to all localhost curl commands in scripts:
+When curl selects a proxy for a loopback-only health check, add a bypass for its URL host to that invocation:
 
 ```makefile
-# WRONG — fails when http_proxy is set
-@curl -sf http://localhost:9000/minio/health/live && echo "OK"
-
-# CORRECT — always bypasses proxy for localhost
 @curl --noproxy localhost -sf http://localhost:9000/minio/health/live && echo "OK"
 ```
 
-Alternatively, set `no_proxy` globally in `~/.zshrc`:
-
-```bash
-export no_proxy=localhost,127.0.0.1
-```
+Match the actual URL host, for example `localhost`, `127.0.0.1` or `::1`. Use the [client-specific bypass procedure](references/proxy_conflict_reference.md#no_proxy-syntax-pitfalls) if the check inherits proxy environment variables.
 
 ### Step 2F: Fix SSH ProxyCommand Double Tunnel (git push/pull failures)
 
@@ -687,7 +609,7 @@ OrbStack's `network_proxy: auto` reads `http_proxy` from the shell environment a
 **Diagnosis**:
 
 ```bash
-# Check all three layers
+# Check configured and effective proxy settings
 echo "=== OrbStack config ==="
 orbctl config get network_proxy
 
@@ -769,18 +691,7 @@ Verify from the failing consumer's network namespace, with the same endpoint, cr
 
 On startup failure, retain the original subprocess exit/timeout and a bounded tail of only the affected service's logs in a private artifact. Empty time-filtered logs do not establish that the service emitted no error; compare clocks or use a bounded tail without a time filter. Do not enlarge timeouts or repeat the same empty observation as a repair.
 
-**Fix in deploy scripts**:
-
-```bash
-_local_bypass="localhost,127.0.0.1,::1"
-export NO_PROXY="${_local_bypass}${NO_PROXY:+,${NO_PROXY}}"
-export no_proxy="$NO_PROXY"
-
-# Use 127.0.0.1 instead of localhost in probe URLs (some proxy implementations
-# only match exact string "localhost" in no-proxy, not the resolved IP)
-curl http://127.0.0.1:3001/health   # ✅ bypasses proxy
-curl http://localhost:3001/health    # ❌ may still go through proxy
-```
+For deploy scripts that also need the proxy for other destinations, follow the [client-specific bypass procedure](references/proxy_conflict_reference.md#no_proxy-syntax-pitfalls) for each health check's actual URL. Preserve the existing exceptions in the child that runs the check.
 
 **Verify the fix**:
 
@@ -854,7 +765,7 @@ docker network inspect <bridge-id> \
 
 ```bash
 # Inspect effective NO_PROXY / no_proxy inside the container (never dump proxy URLs containing credentials)
-docker exec "$CONTAINER" sh -c 'printf "NO_PROXY=%s\nno_proxy=%s\n" "${NO_PROXY:-<unset>}" "${no_proxy:-<unset>}"'
+docker exec "$CONTAINER" sh -c 'printf "NO_PROXY=%s\nno_proxy=%s\n" "${NO_PROXY-<unset>}" "${no_proxy-<unset>}"'
 ```
 
 Confirm every required domestic cloud object-storage and API domain suffix is exempted in **both** variables using syntax the container's HTTP client/SDK supports (see [NO_PROXY syntax pitfalls](references/proxy_conflict_reference.md#no_proxy-syntax-pitfalls)).
@@ -912,18 +823,18 @@ One measured data point for (B), so the rate is concrete rather than hand-waved:
 git config --global core.sshCommand /path/to/ssh-retry-wrapper.sh
 ```
 
-Two things that wrapper must get right:
+Preserve the wrapper's retry boundaries.
 
 - **Only retry failures that happen before key exchange completes.** Match on stderr signatures such as `kex_exchange_identification`, `Connection closed|reset by <host> port <n>`, and `Connection timed out during banner exchange`. If key exchange never completed, ssh never ran the remote command, so git received zero protocol bytes and reopening the connection is invisible to it. A mid-transfer drop carries none of those signatures and **must** pass through untouched — retrying there is what corrupts things.
 - **Don't reach for `ConnectionAttempts` instead; it does not work here.** It retries only the TCP connect phase, and under TUN the handshake completes *locally* no matter what the destination does — so connect always "succeeds" and the failure lands afterwards, in the banner exchange. Measured with a listener that accepts and immediately closes: `ConnectionAttempts=1`, `3`, and `5` all produced exactly **one** accept.
 
-⚠️ Beware stacking retries. If a wrapper script or cron job already retries pushes, adding a transport-layer retry underneath multiplies them (5 × 3 = 15 connections), and the outer layer's logs will undercount actual connection attempts.
+⚠️ Beware stacking retries. If a wrapper script or cron job already retries pushes, transport-layer retries multiply the connection attempts. The outer layer's logs undercount the attempts.
 
 **(C) "The SSH channel is down entirely" — a verdict shape to resist, not a mechanism.** A window of back-to-back SSH failures (`ssh.github.com:443` banner timeouts, port 22 also `Connection closed`) with HTTPS 100% clean looks like a new mechanism. It isn't: re-measured across windows the same host showed `ssh -T git@github.com` succeeding 75–84% over 25 attempts — mechanism (B)'s bad-window peak all along. **N consecutive failures inside one time window are not N independent samples**: forwarding instability is time-varying, and a bad window produces 5-in-a-row failures routinely. Before concluding "the channel is dead," re-measure minutes later.
 
 How much sampling is enough depends on the **scope of the refusal**, not the count of failures. Read its payload and current provider contract before treating a named code as a universal rule: `KEYLESS_ACCESS_NOT_AVAILABLE` can refer to the calling address. A challenge page, a rate limit, or a connection reset is *state* — it drifts with time and IP reputation, so a same-window losing streak counts as one sample. Re-measure across windows and authorized egress before generalising beyond the observed condition.
 
-Two facts to keep regardless:
+Apply these checks regardless of the failure window.
 
 - `nc -vz github.com 22` reporting **succeeded** proves nothing — under a TUN the local stack answers for the destination on any port. Only trust a real handshake (`ssh -T`).
 - When the retry wrapper's attempts are genuinely exhausted, the one-shot HTTPS bypass leaves shared remote config untouched: `git push https://github.com/<owner>/<repo>.git HEAD:refs/heads/main` (prefix `HTTPS_PROXY=http://127.0.0.1:<proxy-port>` if the direct attempt dies with `SSL_ERROR_SYSCALL`).
@@ -937,7 +848,7 @@ IP-CIDR,192.30.252.0/22,DIRECT
 
 This degrades softly: if it doesn't help, you are back where you started.
 
-**Not recommended: hardcoding GitHub's IP in `~/.ssh/config`.** Earlier versions of this skill prescribed `HostName 140.82.112.35`. Three reasons to avoid it:
+**Avoid hardcoding GitHub's IP in `~/.ssh/config`.** Earlier versions of this skill prescribed `HostName 140.82.112.35`.
 
 1. **It goes stale, and fails hard when it does.** GitHub rotates these addresses; a dead hardcoded IP surfaces as `connection refused`, which reads like an outage. Prescribing a weekly cron job to babysit an IP is a sign the fix is in the wrong place.
 2. **It may not bypass what it claims to.** Proxy tools route by *rule*, not by whether the destination happens to be a fake IP — so unless a matching DIRECT rule exists, a literal IP takes the same forwarding path as the hostname did, and inherits the same instability.
@@ -1438,11 +1349,11 @@ ssh -T -o BatchMode=yes -o ConnectTimeout=10 -o StrictHostKeyChecking=yes <appro
 
 Resolve the approved alias against the selected live peer. When changing its address family, preserve its verified host-key identity using the [same-peer SSH recovery](references/tailscale_address_family_ssh.md) procedure; do not disable host-key checking. An unknown or changed key requires an independent identity check before continuing.
 
-For a direct-path repair, all three must pass. If step 1 fails, revisit Step 3. If step 1 shows wrong utun (e.g., Shadowrocket's utun with MTU 4064 instead of Tailscale's with MTU 1280), that is also a route conflict. If step 2 passes but step 3 fails with `kex_exchange_identification`, revisit Step 5A (Tailscale SSH proxy intercept). If step 2 fails, check WSL sshd or firewall. If step 3 fails with other errors, revisit Steps 4-5.
+For an ordinary TCP/SSH route repair, require the route, TCP and authenticated SSH checks to pass. If the route is wrong, revisit Step 3. If TCP passes but SSH fails with `kex_exchange_identification`, revisit Step 5A (Tailscale SSH proxy intercept). If TCP fails, check WSL sshd or the firewall. For other SSH errors, revisit Steps 4-5.
 
 **DERP-userspace exception (Step 2B-1):** If ordinary TCP 22 is unavailable and you intentionally used either Step 2B-1 recovery path — the `tailscale nc` `ProxyCommand` or an authorized per-command public-IP tailnet jump host (`ssh -J`) when `tailscale nc` also times out — do not require the direct route or `nc -z` checks to pass and do not claim the ordinary network path was healed. For the `tailscale nc` path, verify that `ssh -G <approved-ssh-alias>` resolves the expected `ProxyCommand`, run the authenticated identity command through that same alias, and run the original workload; for the per-command `ssh -J` path, verify the authenticated target identity command and original workload through that exact `-J` route with strict host-key verification on both hops. Report ordinary TCP 22, UDP, and non-SSH application reachability (plus `tailscale nc` when bypassed via `-J`) as still unavailable; only the SSH/workload path through the chosen Step 2B-1 fallback is verified.
 
-**For DNS-related fixes (Step 2I)**, the three steps above are not sufficient — they don't cover system-DNS recovery. Use the four-dimensional verification at the end of Step 2I instead: daemon health, per-resolver `dig`, `dscacheutil`, and the original failing command run **without** any workaround.
+**For DNS-related fixes**, use [system DNS acceptance](#verify-end-to-end).
 
 ## SOP: Remote Development via Tailscale
 
@@ -1608,7 +1519,7 @@ Before starting remote development, verify:
 - [ ] Proxy tool configured: `[Rule]` has `IP-CIDR,100.64.0.0/10,DIRECT`
 - [ ] `skip-proxy` includes `100.64.0.0/10`
 - [ ] `tun-excluded-routes` does NOT include `100.64.0.0/10`
-- [ ] `NO_PROXY` includes `.ts.net,100.64.0.0/10`
+- [ ] Check the [HTTP client's bypass settings](references/proxy_conflict_reference.md#no_proxy-syntax-pitfalls) for the remote development URL.
 - [ ] `autossh` installed: `which autossh`
 - [ ] Makefile curl commands have `--noproxy localhost`
 - [ ] Remote dev server running: `ssh <ip> 'source ~/.zshrc 2>/dev/null; curl --noproxy localhost -sf http://localhost:3010/'`

@@ -219,6 +219,10 @@ observations separate; this file does not define another batch recipe.
 For tunnel/proxy-path failures or slow throughput, enter
 [tunnel-doctor](tunnel-doctor/SKILL.md) first. For unresolved protocol, streaming or
 throughput investigations, use [debugging-network-issues](debugging-network-issues/SKILL.md).
+For stalls or path changes in an active Tailscale app, or a mismatch between its
+address family and the reported transport, start with
+[live peer path diagnosis](tunnel-doctor/references/tailscale_peer_relay_acceptance.md#diagnose-the-live-peer-path)
+before probing.
 For Tailscale online/DERP with ordinary SSH/TCP timeout, use
 [DERP userspace recovery](tunnel-doctor/SKILL.md#step-2b-1-tailscale-onlinederp-but-ordinary-ssh-tcp-times-out);
 its Step 6 DERP-userspace acceptance branch is the authority for that recovery.
@@ -227,7 +231,8 @@ For a container healthcheck or internal RPC failure while the host probe succeed
 use tunnel-doctor's [container consumer path](tunnel-doctor/SKILL.md#2g-4-deploy-scripts-and-container-healthchecks-probe-localhost-through-proxy).
 For named Peer Relay trials or network speed claims, use
 [business-path acceptance](tunnel-doctor/references/tailscale_peer_relay_acceptance.md).
-For shared OpenSSH `ControlMaster` head-of-line freezes during Tailscale path flapping, resolved-IP `ssh -G` matching, and non-disruptive `ssh -O stop` rotation, use [ControlMaster path-flap freeze](tunnel-doctor/references/controlmaster_path_flap_freeze.md).
+For shared OpenSSH freezes, resolved-IP host matching or master rotation during
+Tailscale path changes, use [ControlMaster path-flap freeze](tunnel-doctor/references/controlmaster_path_flap_freeze.md).
 For content-encoding-dependent HTTP failures, use its
 [same-byte compression comparison](debugging-network-issues/references/compressed-request-comparison.md).
 For macOS system proxy exceptions, start with the
