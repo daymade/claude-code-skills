@@ -7,6 +7,11 @@ Account adoption remains in [the OAuth guide](oauth-guide.md#existing-native-own
 
 ## Select native updating per component
 
+Default ordinary installations and upgrades to OpenAI's official stable
+release channel (`latest`). Use a prerelease or a pinned package when explicitly
+requested. Keep fault recovery on the existing package and owner unless an
+upgrade is separately authorized.
+
 Identify the actual installation owner, release channel, package pin and
 native updater eligibility for each requested component. Use the component's
 supported installer or updater. For a general local upgrade, follow the
@@ -69,6 +74,9 @@ checks even if the target version is already running.
    [package assessment](#assess-the-target-package-before-requiring-patches).
 3. Adopt the CLI through its installation owner when needed. Apply the same
    exact release to the App Server through its supported lifecycle when needed.
+   For an ordinary stable upgrade, use the native stable daemon update route
+   where the selected build supports it. Verify the selected and running
+   release after the operation.
    If a shared selector has already adopted the package, restart only when
    necessary for the running daemon to adopt it. When the selected release
    supports `daemon update --from-cli` and the invoking package passes the
@@ -197,6 +205,54 @@ unavailable or either parity check remains unverified.
    Keep credentials, hooks, config and conversation history in their existing
    owner. Preserve an operation record with source/target identities and output
    paths before changing the backend.
+
+## Classify reconnect failures at the local boundary
+
+Bind each affected and comparison client separately to its actual runtime,
+`CODEX_HOME`, control endpoint, executable version and App Server PID with
+process birth identity. Use the existing [session identity gate](oauth-guide.md#check-existing-sessions-separately)
+when attributing a session. A second client on a different daemon or an embedded
+server can succeed while the original local service is unavailable. Several
+clients reporting the same timeout may share one failed local daemon.
+
+| Evidence on the affected path | Next step |
+|---|---|
+| The exact old PID and birth identity are gone or the PID was reused, the original socket returns `ECONNREFUSED`, and no replacement owner is serving it | Confirm the managed service is stopped and recovery is intended. Use the authorized native start below. |
+| The same process is alive but its bound socket target is missing or refuses connections | Diagnose the live owner and endpoint. For a missing temporary socket target, use the [dangling socket procedure](#fault-driven-restart-dangling-privatetmp-control-socket). |
+| The client completed its local handshake and the affected attempt records failure at the upstream transport or model endpoint | Follow [model-request diagnostics](model-request-diagnostics.md). |
+| Client binding, process identity, endpoint or failure stage is unverified | Keep the cause unknown and continue read-only evidence collection. |
+
+Record the last confirmed healthy event, first observed failure and client
+timeout as separate timestamps. A client timeout dates the end of that attempt.
+Attribute exit timing or cause only to evidence for the original process, such
+as an exit status, signal, crash report or lifecycle event. Keep the trigger
+unknown when that evidence is absent.
+
+For a confirmed stopped service, check the selected version's native lifecycle
+and recheck the owner and stop intent. If recovery is authorized and supported,
+run the idempotent `codex app-server daemon start` once through the same owning
+entry and `CODEX_HOME`. Read back the managed process and a successful handshake
+on the original endpoint. Then require a complete model response and a successful
+terminal turn event on that endpoint (for example `turn/completed` with completed
+status). Preserve original tabs and sessions. Use
+[Ghostty's tab acceptance](https://github.com/daymade/claude-code-skills/blob/main/ghostty-use/references/restore_mechanics.md#verify-codex-reconnect-in-an-open-tab)
+to verify original window continuity separately.
+
+Check startup and reconnect in the actual client build. In
+[0.181.0-alpha.18 startup](https://github.com/openai/codex/blob/rust-v0.181.0-alpha.18/codex-rs/tui/src/startup_orchestration.rs),
+an eligible fresh TUI can start a local daemon. Its
+[open-session reconnect](https://github.com/openai/codex/blob/rust-v0.181.0-alpha.18/codex-rs/tui/src/app/reconnect.rs)
+retries the existing endpoint. A successful new TUI leaves the recovery of
+existing tabs to be checked.
+
+**Automatic recovery admission.** In an isolated test of this lifecycle, an
+outside check found the old owner gone. A manual `stop` then cleared the record,
+and the subsequent `start` brought the service back. Serializing individual
+lifecycle commands still leaves that outside check exposed to a race. Before
+automating recovery, require native validation of the expected owner and stop
+intent under the same lifecycle lock, or a separately authorized single owner
+that serializes stop and recovery decisions. Recheck support in the deployed
+version. Keep observation read-only while that condition is unmet.
 
 ## Fault recovery: workspace routing discovery timeout
 

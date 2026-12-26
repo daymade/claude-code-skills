@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **local-codex** (`daymade-codex` v2.4.36 → v2.4.37). Route reconnect errors through the bound local App Server before upstream diagnosis. Document native start for a confirmed stopped daemon, same-endpoint turn readback, the stop/start race in automatic recovery, and stable-channel defaults.
+
+- **ghostty-use** (`ghostty-use` v1.20.15 → v1.20.16). Separate socket and model checks from evidence of continuity in the bound original Ghostty tab.
+
+- **tunnel-doctor** (`tunnel-doctor` v1.19.0 → v1.19.1). Classify clustered Codex reconnect errors by the affected client's local or upstream failure boundary before changing network settings.
+
 - **ghostty-use** (`ghostty-use` v1.20.14 → v1.20.15). Add measured Ghostty restore SOP increments in `references/restore_mechanics.md`: distinguish watcher `stand-down` vs fast `coverage unknown` failure rows and cross-check `pgrep` absence with `ps` or native window capture; document `--new-window` live-identity preflight failure when invoked from an unresolved in-Ghostty agent session and the default active-window restore fallback; bind traversal verification and return to `tab_id` + TTY via `select_tab` + `capture_window_structure()` (avoiding lagging `AXRadioButton` values and spinner-title drift) and verify bottom composer via `CGWindowID` window pixel capture when `document_text` is truncated. Pure additive reference edits; all base rules preserved.
 
 - **kimi-use** (`kimi-use` v1.8.15 → v1.8.16). Extend `references/kimi-cu-desktop-automation.md` Ghostty sections with verified background multi-tab observation and pixel fallback facts: `disable_diff: true` requirement for unchanged-tree full text (`diff` rejected; no-change stub), `document_text` ~100k + `…` truncation making `slice(-N)` non-bottom, `AXRadioButton` value lag under background stepping and exact `select_tab` + `capture_window_structure()` `tab_id`/TTY binding, `screencapture -x -o -l <CGWindowID>` working on occluded windows vs `-R` capturing the occluding app, and the three distinct window-ID namespaces (kimi-cu `window_id`, AppleScript `tab-group`/`tab` IDs, per-tab AppKit NSWindow `CGWindowID` via `_AXUIElementGetWindow` / `CGWindowListCopyWindowInfo`). Pure additive reference edits.
@@ -52,7 +58,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **read-claude-code-history** (`daymade-claude-code` v5.3.82 → v5.3.83). Add opt-in BM25 recall for one complete ASCII identifier containing an underscore, with previews anchored on the verified match.
 
-- **tunnel-doctor** (`tunnel-doctor` v1.19.0 → v1.19.1). Link live Tailscale path diagnosis from symptom triage. Correlate in-flight application traffic and transport before active probes, distinguish overlay and transport address families, and check local tunnel rebinds before attributing repeated path changes.
+- **tunnel-doctor** (`tunnel-doctor` v1.19.1 → v1.19.2). Link live Tailscale path diagnosis from symptom triage. Correlate in-flight application traffic and transport before active probes, distinguish overlay and transport address families, and check local tunnel rebinds before attributing repeated path changes.
 
 - **tunnel-doctor** (`tunnel-doctor` v1.18.36 → v1.19.0). Bind macOS network diagnosis to the active engine, OS resolver, app sockets and overlay service. Add selective TUN and session-scoped DNS validation while preserving the strict-route branch.
 
