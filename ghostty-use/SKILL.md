@@ -251,7 +251,11 @@ inspection.
   disambiguate multiple brain directories. A conflicting, unindexed or shared
   identity stays unresolved. Live TUIs matching
   neither way are persisted as unresolved rows and printed in the snapshot
-  report — visible, never silently dropped.
+  report — visible, never silently dropped. One deliberate exception: a
+  `claude` process carrying `--no-session-persistence` (headless bot workers)
+  is excluded from the unresolved queue at observation time and recorded only
+  by its `terminal_inventory` row — no transcript can ever anchor it and
+  restore has nothing to reopen.
 - **Liveness**: last timestamp read from the *content* of the session file — not
   its mtime, which can change without real interaction. Use the time-window recipe
   above to qualify actual work rather than treating every record as interaction.

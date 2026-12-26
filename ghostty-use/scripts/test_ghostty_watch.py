@@ -97,6 +97,43 @@ class ObserverTest(unittest.TestCase):
         self.assertTrue(all(r['kind'] == 'ai' for r in observed['terminal_inventory']))
         self.assertEqual(observed['ghostty_processes'], 0)
 
+    def test_all_cli_excludes_no_persistence_headless_claude_from_unresolved(self):
+        # Measured Orca magpie shape: inline JSON settings defeat ps flattening,
+        # so sid is None and no transcript can ever anchor the process.
+        fleet = ('70 1 ?? claude --settings {"fastMode": false, "model": "m"} '
+                 '--output-format stream-json '
+                 '--session-id=44444444-0000-7000-8000-000000000004 '
+                 '--no-session-persistence')
+        def run(command, deadline, counters):
+            if command[0] == '/bin/ps':
+                return '90 1 ?? claude\n' + fleet + '\n'
+            return 'p90\nn/tmp/one\np70\nn/tmp/fleet\n'
+        with mock.patch.object(watch, 'run_bounded', side_effect=run):
+            observed = watch.observe(scope='all-cli', include_terminals=True)
+        # The persistence-disabled worker is evidence-only; the plain headless
+        # claude keeps the pre-existing unresolved classification.
+        self.assertEqual([r['pid'] for r in observed['unresolved']], [90])
+        self.assertEqual([r['pid'] for r in observed['sessions']], [])
+        surfaces = {r['pid']: r for r in observed['terminal_inventory']}
+        self.assertIn(70, surfaces)
+        self.assertEqual(surfaces[70]['kind'], 'ai')
+        self.assertIn('--no-session-persistence', surfaces[70]['cmdline'])
+
+    def test_prompt_mentioning_the_token_stays_evidence_only(self):
+        # Documented trade-off: the flattened-token match cannot tell an
+        # in-prompt mention from the real flag, and an in-scan-only check
+        # would false-negative on the fleet (parsing dies inside the JSON
+        # blob before the flag token is reached). Both stay evidence-only.
+        def run(command, deadline, counters):
+            if command[0] == '/bin/ps':
+                return '80 1 ?? claude "explain what --no-session-persistence does"\n'
+            return 'p80\nn/tmp/prompt\n'
+        with mock.patch.object(watch, 'run_bounded', side_effect=run):
+            observed = watch.observe(scope='all-cli', include_terminals=True)
+        self.assertEqual(observed['unresolved'], [])
+        self.assertEqual(observed['sessions'], [])
+        self.assertEqual([r['pid'] for r in observed['terminal_inventory']], [80])
+
     def test_invalid_scope_fails_before_observation(self):
         with mock.patch.object(watch, 'run_bounded') as run:
             with self.assertRaises(ValueError):
