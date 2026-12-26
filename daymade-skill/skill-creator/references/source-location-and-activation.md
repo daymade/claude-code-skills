@@ -45,6 +45,18 @@ uv run --project <skill-creator-dir> --frozen python <skill-creator-dir>/scripts
 
 Stop on `invalid` or `unknown` before writing. An explicit `--repo` cannot override an existing source owner; for exported owner evidence, pass `--inventory <frozen-owner-inventory.json>`. New marketplace members must be registered before delivery; a permitted draft location is not a completed install.
 
+When `source_contract` or a direct `python -m scripts.<module>` call is blocked by
+a host PreToolUse hook demanding a concrete package path, read the hook's message
+instead of adding shell indirection: static command-string hooks do not expand
+`cd "$SC"`, `$(realpath ...)` or other shell variables, and a `~/.claude/skills/<name>`
+symlink entry can resolve to a profile path that differs from the physical
+package root string the hook expects. Resolve the physical directory once in a
+separate read-only `realpath` or `pwd -P` call, then write that **literal absolute
+path** directly in the command line (in `cd`, `--project`, or the module path).
+Only do this to satisfy a legitimate path check with the verified physical
+source — never bypass a hook denial or edit an unregistered copy to get around
+`invalid`/`unknown`.
+
 For managed local sources, omit `--repo` only when the source-sync owner's inventory can establish the repository identity. An unavailable inventory is `unknown`, not permission to guess. Inventory source paths must be qualified absolute paths; missing, null or blank paths cannot borrow the caller's current directory. Linked worktrees are checked by their Git common directory. Project-local Skills use `--scope project`; reviewing or installing third-party packages does not make their cache an authored source.
 
 An ordinary independent clone of the same remote is **not** an authoring substitute for a registered managed source: its Git common directory differs, so the owner check correctly rejects it. Use independent clones for read-only inspection; use a registered linked worktree for edits, commits, review binding and publication. A same-repository sparse linked worktree preserves the registered common directory and is preferred when the source checkout contains unrelated WIP.

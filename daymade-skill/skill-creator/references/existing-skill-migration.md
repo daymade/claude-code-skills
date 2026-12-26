@@ -64,6 +64,16 @@ selected tier's task-result evidence. Use the full audit below whenever the diff
 shows any such runtime change or cannot establish preservation. Packaging an
 existing Skill still requires the completed audit and content-bound attestation.
 
+The zero-deletion test compares against the **pre-edit base commit**, not against
+your first draft: consolidating or rewriting paragraphs **you added in this
+edit** leaves the base zero-deletion path intact. Do not use pure insertion as a
+way to stack a new paragraph plus a duplicated checklist item for every rule —
+search the file (including summary rows and checklists) for the same contract
+first and fold it into one canonical place in the file's existing telegraphic
+style. Deduplicating your own unshipped additions before the first freeze keeps
+the diff small and avoids opening follow-up cleanup PRs to trim bloat you just
+shipped.
+
 ### Full preservation audit
 
 Capture and compare the whole bundle when an existing runtime section, rule, or
@@ -252,6 +262,32 @@ unreachable reference is absent from the normal invocation path.
 cd <skill-creator-path>
 uv run --frozen python -m scripts.quick_validate <path/to/skill-folder>
 ```
+
+`quick_validate` treats bare bundle-prefix tokens (`scripts`, `references` or
+`assets` followed immediately by `/` and a name) as paths inside the skill
+bundle: it fails hard on `SKILL.md` (`Missing internal skill files: ...`) and
+prints a non-fatal `WARNING: <rel> references missing skill files: ...` for
+files under `references/` (`workflows/` and `agents/` docs are deliberately
+exempt). Lines carrying `example:`, `e.g.` or `❌`, and paths preceded by `/` or
+an angle-bracket placeholder prefix, are filtered out. So a word pair such as
+`scripts` and `commands` joined by a slash **with no surrounding spaces** on an
+ordinary prose line (without those filter words) is read as a bundle file and
+flags a missing file named `commands` under the bundle's `scripts` folder —
+write `scripts or commands` with the word "or", or give a target-project path
+an angle-bracket placeholder prefix such as `<project-root>/scripts/x.sh`
+(recommended by the validator's own error text, and `/` before `scripts`
+also prevents a bare-prefix match).
+
+For repositories with a changed-skill CI script, run it locally **after**
+committing and pass a literal 40-character base commit SHA: `--exact-base`
+rejects branch names like `origin/main` (`^[0-9a-f]{40}$`), validates committed
+diffs (and fails if skill files remain uncommitted), and calls `python3` from
+`PATH` — prepend your skill-creator `uv run --frozen` environment's `bin`
+directory when the system `python3` lacks PyYAML. Run
+`check_version_progression.py` with `--candidate-index` only **after** staging
+the manifest and changelog (`--candidate HEAD` after committing): it reads the
+Git index and rejects an empty stage outright rather than checking unstaged
+working-tree edits.
 
 **Write the description as a YAML block scalar** (`description: >-` followed by an indented paragraph) whenever it contains `: ` or ` #` or spans multiple sentences — block scalars tolerate both characters natively — the recommended convention for every new or edited description since the incident above.
 

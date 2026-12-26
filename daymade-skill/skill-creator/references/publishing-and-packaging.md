@@ -243,6 +243,28 @@ is usually `- **skill-name** (\`suite\` vX.Y.Z): what broke, why, and what prove
 Write it in the **same commit** as the bump; a changelog updated "later" is one that never
 gets updated.
 
+If a script inserts the entry idempotently, guard on the **full entry key** (the
+owning plugin name together with the `vOLD → vNEW` arrow inside the entry line)
+— never test a bare substring such as `"v1.1.1 → v1.1.2" in changelog`. A large
+multi-plugin history contains that version pair on unrelated plugins' older
+entries, so the bare test returns true and silently skips inserting your line,
+leaving a bump with no release entry that CI's release/changelog pair check then
+rejects. Also match the entry's from-version against live `origin/main` right
+before committing: `check_version_progression.py` checks added arrows against
+the exact base endpoints, so a concurrent release of the same plugin moves your
+from-version.
+
+If a script inserts the entry idempotently, guard on the **full entry key** (the
+owning plugin name together with the `vOLD → vNEW` arrow inside the entry line)
+— never test a bare substring such as `"v1.1.1 → v1.1.2" in changelog`. A large
+multi-plugin history contains that version pair on unrelated plugins' older
+entries, so the bare test returns true and silently skips inserting your line,
+leaving a bump with no release entry that CI's release/changelog pair check then
+rejects. Also match the entry's from-version against live `origin/main` right
+before committing: `check_version_progression.py` checks added arrows against
+the exact base endpoints, so a concurrent release of the same plugin moves your
+from-version.
+
 **Edit registry files surgically — never rewrite them with a serializer.** `marketplace.json`
 (and any other machine-shaped registry: manifests, lockfiles, generated indexes) is read by
 humans in diffs. Regenerating the whole document with `json.dump`/equivalent reorders and

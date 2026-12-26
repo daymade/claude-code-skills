@@ -409,6 +409,35 @@ the named result is decided; do not add a reviewer merely because a small fix la
    an operator who sees the same warning at 3000 and at 40000 learns to ignore it, and a
    gate trained into noise no longer catches the real truncation it exists for.
 
+   **A third failure mode is a blank tail on an ultra-tall single-shot render — and
+   it trips neither the splitter warning nor the void count.** At large `H` (tens
+   of thousands of CSS px; observed at `--window-size=1300,24720` with
+   `--force-device-scale-factor=2`, i.e. a `2600×49440` PNG), headless Chrome can
+   write a structurally valid PNG whose normal (unmasked) pixels stop far above
+   the page bottom — in one reproducible run, the last non-background row was at
+   physical `y=3570` (CSS `1,785px`) while the page and its masked render ran to
+   ~24,661 CSS px. `crop_segments.py` stays silent because content does not reach
+   the canvas bottom, and `delivery_gate.py init` prints `空洞 0 处` because
+   `scan_voids` drops every band after `last_ink` (its "background below content
+   bottom" cutoff). `delivery_gate.py check` does not catch it either: it checks
+   PNG/gate mtimes against `page.html` and filled slots, not voids or DOM height.
+
+   So when you raised `H` for a tall page, verify **coverage** before filling
+   slots: compare the DOM bottom (footer bounding box or
+   `document.documentElement.scrollHeight`) with the last non-background row of
+   `page.png` (divide physical px by the render scale). If `page.png` stops well
+   above the DOM footer, treat it as incomplete screenshot rasterization, not extra
+   bottom whitespace — do not keep doubling `H`. Render both `page.png` and the masked
+   render (apply `delivery_gate.py`'s `inject_mask` to a temporary copy) in
+   normal-height viewport slices via CDP `Page.captureScreenshot` with
+   `captureBeyondViewport: true` and explicit `clip` segments (e.g. 2,000 CSS px
+   each), stitch to the measured footer bottom (background fill only below the
+   footer), independently verify non-background pixels in every expected
+   section band, and confirm the footer text appears in the last
+   `crop_segments.py` slice. Ensure `page.png` and `page--masked.png` are newer
+   than `page.html` for `check`, and state in the gate file that these PNGs came
+   from stitched slices and why.
+
    Also test the narrow-screen layout with real device emulation and measure overflow.
    Device emulation is not optional phrasing: headless Chrome clamps `--window-size` to a
    ~500 CSS px minimum width (measured 2026-09-17: asking 390 yields `innerWidth=500`;
@@ -443,6 +472,47 @@ the named result is decided; do not add a reviewer merely because a small fix la
      It opens both pages in Chrome and compares their initial, computed reader-visible
      text. This does not traverse tabs/accordions or other interaction-created states;
      cover those states in the Journey/browser harness.
+
+     Three verified mechanics of `reconcile_content_diff.py` govern how you read
+     its output (interpret in your comparison and mapping, not by hand-editing
+     counts):
+     - **Compare fragment sets, never net counts.** Membership is substring in
+       `new_text` (`f not in new_text`), and `NUM_TOKEN` extracts standalone 3+
+       digit numbers — yet `155` matches inside `2155` or a hash slice. In recorded
+       runs, `502 → 486` (net −16) actually resolved 27 and **newly lost 11**, and
+       a later `486 → 486` (net 0) swapped **5 out / 5 in** (outgoing items
+       including bare `'155'`). Parse the `• ...` lines into sets per run and
+       report `later_missing - earlier_missing` (fragments missing only in the
+       later run = **newly missing** regressions — inspect these first, e.g.
+       the 11 in `502 → 486` and the 5 in `486 → 486`) separately from
+       `earlier_missing - later_missing` (missing only in the earlier run =
+       **resolved**, e.g. the 27 and the other 5). Report CJK prose fragments
+       separately from bare-number tokens. Never pad prose with numbers just
+       to shrink a hit count.
+     - **Equal-length lines reorder across runs on identical bytes.** `fragments()`
+       returns a `set` and output sorts by length only (`key=len`), so ties follow
+       per-process hash order: two runs on byte-identical HTML produced
+       `SET of bullets equal? True` but `EXACT list equal? False`. Compare sets or
+       sorted lines, never raw line order.
+     - **Exit codes: `0` = no candidates, `1` = candidates to judge, `2` = tool
+       failure (not reconciled).** In `run_in_own_process_group`'s `finally`, an
+       `os.killpg` failure other than `ProcessLookupError` is re-raised when the
+       run body itself did not raise; `visible_text` catches `PermissionError`
+       under `except OSError`, prints the misleading line `❌ 无法创建临时浏览器副本`
+       (the failure is signal cleanup, not temp-file creation), and exits `2`.
+       On an affected macOS host this was **deterministic across runs** on
+       unmodified code (reproduced in repeated unit tests both inside and outside
+       a command sandbox, and not solved by retrying), although secondary
+       `communicate`/`kill()` cleanup still reaped the process (0 leftover
+       browser processes observed). Treat `2` — or any run whose output lacks
+       the `=== ... 抽到 N 个可见片段` header — as **not reconciled** for step 10
+       item 3, never as passed. Do not monkey-patch `os.killpg` to swallow
+       `PermissionError` just to obtain a clean exit: that hides a broken gate
+       dependency and bypasses cleanup intent. Record `not reconciled` with the
+       stderr (and mark item 3 `CANNOT-CHECK` rather than PASS), and route the
+       `killpg` cleanup defect to the skill owner to fix and test on macOS —
+       Linux-only CI does not exercise this failure shape.
+
    - For generated long-lived pages, run the page generator and then its `--check`
      mode. Missing/duplicate anchors or stale output are failures.
    - Search for stale facts, shorthand, unsupported claims, broken file paths, and

@@ -43,6 +43,17 @@ unless the task explicitly supplies them. Exercise the affected handoff and
 inspect the actual consumer result under that boundary. A filled capability
 description or a helper's presence does not prove that operation succeeded.
 
+Bind required acceptance to the recipient's **documented standing constraints**
+(user profile, global instructions, or explicit working preferences already on
+file), not only to task wording or the deliverable shape the author finds
+convenient. Before freezing acceptance, read those rules and check each
+deliverable anchor against them — for example, a recipient whose standing rule
+forbids running scripts to verify has already excluded "deliverable passes once
+the user runs a reproduction script" no matter how many fresh-context replays
+run that script themselves. A replay that passes an author-invented format
+anchor proves conformance to that anchor, not fitness for the recipient;
+record which recipient rule or stated instruction each format anchor serves.
+
 Apply [first use and recovery](first-use-and-resume.md) when the affected job needs
 another owner or prerequisite, including instruction-only orchestration. Verify
 the relevant missing and valid states through that existing workflow; an
