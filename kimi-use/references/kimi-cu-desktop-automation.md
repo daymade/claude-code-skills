@@ -122,6 +122,8 @@
 3. **滚动错误回执**：`no scroll movement / already at end` 只作为该后端调用的结果，不能直接当成“已确认没有移动”。每次只执行一次滚动，随后用新的 `app.getState` 或截图独立比较滚动前后正文、选中标签与输入区，再决定是否重试。动作调用附带的截图可能先于动作，不能替代动作后的新观察。
 4. **窗口句柄失效**：`stale_window` 时通过当前 SDK 的窗口目录接口（本例为 `listWindows()`）重新取得窗口，再做新观察并绑定 `snapshot_id` / `window_id`，不重放旧点击。若选中标签已变化或观察到用户接管，停止输入并让出。
 5. **多 Tab 批量遍历防 1 MiB 溢出**：在单次 `js` 调用中循环读取多标签终端窗口（如 20+ Tab）时，`app.getState({ mode: 'ax' })` 默认 `emit: true` 会将每个 Tab 的完整滚动缓冲 diff 持续打印到 stdout，遍历 2–4 个 Tab 即触发 `Error: execution output exceeds 1 MiB` 中断。批量巡检须显式传 `{ mode: 'ax', emit: false }` 并在循环内复用最新 `state`（每个 Tab 仅 1 次 `getState`），仅从内存 `state.nodes` 提取有界摘要输出，结束后切回原活跃 Tab。
+6. **重复读同一窗口的 diff 占位串与 `document_text` 截断**：连续观察同一窗口时若需要每次都拿到完整正文，传 `{ mode: 'ax', emit: false, disable_diff: true }`。不传 `disable_diff: true` 且 AX 树未变时，`tree_text` 只返回 `"There has been no change in the accessibility tree."` 占位串而非正文；参数名是 `disable_diff`，传 `diff: false` 会被参数校验拒绝（`unknown field(s)`）。另外 `document_text` 本身有约 10 万字符上限（实测 `len === 100001`、末尾为 `…`）；若再经外层 AX 脚本读取（其可能对 `AXValue` 自行 `prefix(N)` 截断），拿到的字符串会更短。长会话（如大滚动缓冲的 `agy`）里 `doc.slice(-N)` 取到的是**截断前缀的末尾**而非屏幕底部，不能据此验收底部 composer；底部输入行与状态栏改用下节的窗口像素截图验收。
+7. **后台快切时 `AXRadioButton` 选中态滞后与精确绑定**：连续后台切换标签时，`AXRadioButton` 的 `value === 'true'` 可能滞后于实际前台标签，造成「按键已投递，但读回选中项仍是上一个标签」的假错位。需要按指定标签精确验收或精确切回时，优先用 Ghostty 原生窗口结构接口：`ghostty_windows.select_tab(tab_id, expected_window_id=window_id)` 后立刻以 `capture_window_structure()` 独立读回，核对 `windows[].tabs[]` 中目标 `tab_id` 的 `selected is True` 且其 `terminals[].tty` 等于目标会话 TTY；不以标签全名相等作为返回判据（Claude 标签标题中的 `◐/◑/✳` 旋转符与状态后缀会随运行变化），只比对稳定的 `title_override` 前缀。
 
 ### 批量清理邮件
 
@@ -135,6 +137,8 @@
 2. 每次只前进一步，随后独立调用 `get_app_state`。可试 `mode=ax, ax_filter=AXRadioButton`；只有实际响应同时含目标标签的 `Value:true` 和当前 `document_text` 时，才把这次响应同时用于选中态与正文验收，否则重新取得完整或有界的有效观察。
 3. 给每个目标单独记录 `ready / loading / missing / unreadable`；标签索引和标题不是稳定身份。标签消失或顺序变化时重新观察并对账，不把相邻标签记成已验收，也不把 missing 归因为崩溃。
 4. 每次读回都证明选中项前进时，重复使用同一个下一标签键是有意的顺序遍历，不是盲重试；读回不变或无新证据时停止该输入路径。不要轮换等价快捷键来规避重复动作提醒。
+5. **底部 composer 的像素兜底与被遮挡窗口截图**：当 `document_text` 被截断（见上节第 6 条）或读不到底部输入区时，用窗口像素截图验收。后台 `activate:false` 场景下目标窗口常被其他前台应用遮挡，`screencapture -x -R x,y,w,h` 截的是屏幕坐标处当前最上层应用的像素（会把遮挡它的前台窗口拍下来）；必须改用 `screencapture -x -o -l <CGWindowID>` 按窗口号截图——被遮挡的窗口也能截出自身画面，再用图像读回确认目标标签高亮、历史对话、底部 `>` / `›` 输入行及状态栏同时在场。
+6. **三套窗口 ID 命名空间不可混用**：kimi-cu 的 `window_id`（`app.listWindows()` / `getState({ window_id })` 使用的整数）、Ghostty AppleScript 字典的 `window.id` / `tab_id`（形如 `tab-group-...` / `tab-...` 的字符串），以及 `screencapture -l` 消费的 `CGWindowID`（整数）是三套不同标识；把 kimi-cu 的 `window_id` 当 `CGWindowID` 传给 AX 窗口脚本会出现 `matches: 0` 或匹配错窗口。`CGWindowID` 通过 `CGWindowListCopyWindowInfo` 或 AX 元素上的 `_AXUIElementGetWindow` 取得；注意 macOS AppKit 标签组下**每个标签各自对应一个原生 NSWindow 与 `CGWindowID`**（不是全窗口组共用一个号），需按当次读回的确切标签标题（`kAXTitleAttribute`）唯一匹配到目标标签对应的 `CGWindowID` 再截图，并与该标签 `tab_id` / TTY 交叉核对。
 
 这里的加速是减少每页观察载荷；仍需逐页验证，不把顺序操作称作一次批处理。
 

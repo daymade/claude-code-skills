@@ -114,6 +114,22 @@ records separately. When the archive is missing or
 incomplete, follow [candidate selection](session_liveness.md#select-recovery-candidates-by-a-time-window)
 before filling gaps with verified IDs.
 
+Distinguish three non-advancing watcher outcomes in `watcher/cycles.jsonl` (and
+status files derived from it) before choosing an archive. `state: "stand-down"`
+(`coverage: "Ghostty absent"`) means `ghostty_processes == 0` — no Ghostty
+process root was observed. A fast `state: "failure"` row (typically ~0.1s,
+`counters: null`, `coverage: "unknown"`) whose `error` contains
+`coverage unknown: no identified Ghostty sessions; prior backup retained`
+means a Ghostty process root still existed while zero terminal surfaces were
+identified (for example, every window was closed before quit); it does **not**
+prove the archived sessions were still open at that timestamp. The
+`unchanged` + `window_capture: "unavailable"` rows above instead mean a GUI
+capture freeze with CLI inventory still intact. Never conclude Ghostty itself
+is absent from an empty `pgrep` result alone: on macOS `/usr/bin/pgrep` can omit
+a running `ghostty` main process that `ps -axo pid,command` and
+`capture_window_structure()` still observe. Cross-check with `ps` or the native
+window capture before declaring the app closed.
+
 ### Backtrack exited tabs across snapshots
 
 When a user exits an interactive CLI (such as `agy` or `claude`) to free memory
@@ -220,6 +236,17 @@ The preflight stops on already-live selected IDs or unresolved live IDs of a
 selected tool. This prevents opening a second copy before identity can be checked.
 A dry run never opens the app. The helper reconciles the confirmed TTY bindings
 after the window's creation loop.
+
+When `--new-window` is launched from an agent TUI running inside Ghostty whose
+own live process cannot be bound to a captured terminal identity (for example
+a fresh post-reboot initiating session in a new window), preflight exits `2`
+with `resolve live session identities before creating a new window: <tool> on ??`.
+Do not close or kill unrelated TUIs to force `--new-window` through. When the
+initiating session is not part of the archive's selected IDs, run default
+active-window `restore` into the current Ghostty window instead: unrelated live
+sessions (including the initiating tab) are preserved, and relative order,
+custom titles, and selection return are still verified by `layout check` (see
+[Restore recorded tab order and titles](#restore-recorded-tab-order-and-titles)).
 
 After partial or unconfirmed creation, stop automated retry. Re-read the
 original archive with `check --snapshot <archive.json> --strict` and locate
@@ -341,6 +368,23 @@ creation and run a bounded traversal:
    reopening it merely to restore a count. Complete the pass only when every
    requested ID is `ready`, still `loading`, `missing` or `unreadable`; then follow
    the return-to-initiating-conversation check below.
+4. Bind each step's verification and the final return to `tab_id` plus terminal
+   TTY, not to full tab-title strings or a single `AXRadioButton` value alone.
+   `AXRadioButton` `value === 'true'` can lag behind the actual selected tab when
+   stepping quickly, and Claude titles carry rotating spinner glyphs (`◐`, `◑`,
+   `✳`) that break full-string equality. For an exact per-tab check or jump, use
+   `ghostty_windows.select_tab(tab_id, expected_window_id=<window.id>)` followed
+   by a fresh `capture_window_structure()`, confirming that target `tab_id` has
+   `selected is True` (or matches the expected `terminals[].tty`) in
+   `windows[].tabs[]`. On repeated `getState` reads also pass `disable_diff: true`
+   and `emit: false` so an unchanged tree does not return the no-change stub and
+   multi-tab loops do not overflow stdout. When `document_text` arrives capped
+   (~100,000 chars ending in `…`, or shorter when an outer reader truncates
+   `AXValue`), `doc.slice(-N)` is the end of the truncated prefix, not the screen
+   bottom: verify the bottom composer and status bar for those tabs with a window
+   pixel capture by `CGWindowID` (`screencapture -x -o -l <CGWindowID>`). See
+   [kimi-use desktop automation](../../kimi-use/references/kimi-cu-desktop-automation.md)
+   for the Kimi-side parameters, truncation details, and `CGWindowID` lookup.
 
 After switching a tab, a Kimi action can report delivery while its automatic
 post-capture fails because the bound renderer/window identity changed. Re-observe
@@ -352,6 +396,13 @@ When observation confirms completion and no user takeover or competing input was
 seen, return to the initiating conversation, read back its selection and release
 the keyboard/mouse handoff. If takeover occurs, stop input and yield instead of
 restoring an old focus.
+
+Judge "returned to the initiating conversation" by the recorded initiating
+`tab_id` (via `select_tab` plus a fresh `capture_window_structure()` showing that
+`tab_id` `selected: true`, corroborated by its TTY), not by string equality with
+its title captured before traversal — a running Claude spinner frame change
+(`◑` vs `◐`) otherwise reports `returned: false` even when the initiating tab is
+correctly selected.
 
 ## Attach live terminal sessions
 
