@@ -6,7 +6,7 @@
   },
   "metadata": {
     "description": "Professional Claude Code and Codex skills marketplace — production-ready skills spanning GitHub and git operations (including current-base contributor PR review), document conversion and generation (Markdown, PDF, PPTX, DOCX), diagram and UI-design extraction, the full audio pipeline (ASR transcription, TTS, transcript correction, meeting minutes), financial and investment-research data, web scraping and content capture, security/PII tooling and secure repomix packaging, macOS and iOS development, CLI demo and terminal automation, evidence-backed HTML reports, data-analysis, and data-visualization judgment, prompt and skill engineering, product growth diagnosis, deep research and fact-checking, QA and LLM-evaluation infrastructure, internationalization, network/Tailscale and remote-desktop diagnostics, local inter-agent messaging, Claude Code operations and permission triage, technology selection and build-vs-buy decisions, and model-aware Codex workstation setup. Suite plugins bundle related skills under shared namespaces, including the StepFun StepAudio 2.5 audio family. See the Available Skills list in the README for the authoritative per-skill breakdown.",
-    "version": "3.37.0"
+    "version": "3.38.0"
   },
   "plugins": [
     {
@@ -1556,6 +1556,30 @@
         "private-mirror",
         "抢救仓库",
         "私有归档"
+      ]
+    },
+    {
+      "name": "spa-to-edge-ssr",
+      "description": "Migrates public read-heavy SPAs (Vite/CRA/Lovable + Supabase/REST) to Cloudflare Workers Edge SSR + Static Assets, keeping DB/Auth untouched. Use for slow cold opens, no-cache HTML, spinners, soft-404s, duplicate canonicals, blank #root/OG, or SPA 边缘 SSR、白屏转圈、Lovable 迁移 Workers. Not for auth-only dashboards, Next/Astro/SvelteKit, Wrangler (cloudflare/skills), SSL/DNS (cloudflare-troubleshooting), or SEO (seo-expert).",
+      "source": "./spa-to-edge-ssr",
+      "strict": false,
+      "version": "1.0.0",
+      "category": "developer-tools",
+      "keywords": [
+        "spa",
+        "ssr",
+        "edge-ssr",
+        "cloudflare-workers",
+        "static-assets",
+        "lovable",
+        "vite",
+        "supabase",
+        "swr",
+        "canonical",
+        "soft-404",
+        "llms-txt",
+        "markdown",
+        "边缘渲染"
       ]
     }
   ]
