@@ -73,13 +73,19 @@ function makeCacheCopy(html: string, softTtlSec: number, staleWindowSec: number)
 }
 
 function makeClientCopy(stored: Response, statusLabel: "HIT" | "STALE" | "MISS", clientCC: string): Response {
-  const headers = new Headers(stored.headers);
+  const cloned = stored.clone(); // independent stream so caches.default.put never invalidates client read
+  const headers = new Headers(cloned.headers);
   headers.set("Cache-Control", clientCC); // e.g. "public, max-age=30, stale-while-revalidate=300"
   headers.set("X-Edge-Cache", statusLabel);
   headers.delete("x-cached-at");
   headers.delete("x-soft-expires-at");
-  return new Response(stored.body, { status: stored.status, headers });
+  return new Response(cloned.body, { status: cloned.status, headers });
 }
+
+// MISS path usage (never share a single uncloned body between cache.put and client return):
+// const stored = makeCacheCopy(html, 30, 300);
+// ctx.waitUntil(caches.default.put(cacheKey, stored.clone()));
+// return makeClientCopy(stored, "MISS", "public, max-age=30, stale-while-revalidate=300");
 ```
 
 ---
@@ -111,14 +117,18 @@ function makeClientCopy(stored: Response, statusLabel: "HIT" | "STALE" | "MISS",
 2. **Fail closed when unconfigured:** If `env.REVALIDATE_SECRET` is unset or empty, return `503 Service Unavailable` immediately. Never fall back to a default token or open access. (Note: default `verify_edge_delivery.py --mode gate` treats `503` as a failure for production readiness; pass `--allow-unconfigured-revalidate` only during early pre-secret previews.)
 3. **Constant-time bearer verification:** Compare the `Authorization: Bearer <token>` header against `env.REVALIDATE_SECRET` using constant-time byte comparison (`crypto.subtle.timingSafeEqual` on SHA-256 digests so lengths match without leaking length timing); return `401 Unauthorized` (or `403 Forbidden`) on missing or mismatched tokens.
 4. **Targeted purge across variants:** Delete the cache keys for every negotiated variant of the affected slug (for example, HTML route, Markdown `Accept: text/markdown` variant, optional `.md` route, same-origin JSON API route, and catalog/sitemap/llms indexes) using the current `BUILD_ASSET_HASH`.
-5. **Explicit multi-PoP scope honesty:**
+5. **Explicit multi-PoP scope honesty & convergence bounds:**
    - **`caches.default.delete()` only clears the cache in the single Cloudflare data center (PoP) that received the `POST` request.**
-   - Therefore, testing `HIT → POST 200 → MISS → HIT` against one endpoint verifies the **local PoP** revalidation loop, not simultaneous global eviction across every PoP worldwide.
-   - When your product requires **global multi-PoP instant invalidation**, pick an explicit global strategy instead of relying on single-PoP `caches.default.delete()`:
-     1. **Cloudflare Zone Cache Purge API** (purge by URL/prefix/tag for zone-cached public URLs),
-     2. **Versioned cache-key prefix** stored in KV, D1, or a Durable Object (incrementing a slug/catalog version shifts every PoP onto fresh keys immediately), or
-     3. **Bounded natural convergence**: keep `softTtl` short (e.g., `30–60s`) and explicitly accept that remote PoPs converge within `softTtl`.
-6. **Verify end-to-end before cutover:** Run an authenticated `HIT → POST 200 → MISS → HIT` loop in an authorized preview/staging environment before going live (never run mutating or unauthenticated write probes blindly against production without authorization).
+   - Therefore, testing `HIT → POST 200 → MISS → HIT` against one endpoint verifies the **local PoP** revalidation loop only — never infer simultaneous global eviction across every PoP from one local probe.
+   - **Honest worst-case natural convergence upper bound:** When only running single-PoP `caches.default.delete()`, remote PoPs can continue serving stale objects for up to **`softTtl + staleWindow`** (for example, `30s + 300s = 330s`) while background refresh has not yet succeeded or fails, **plus** any downstream browser or CDN cache lifetime (`max-age` / `s-maxage`). Never claim remote PoPs inevitably converge within `softTtl` alone.
+   - When your product requires **stronger cross-PoP invalidation**, weigh the real consistency trade-offs explicitly:
+     1. **Cloudflare Zone Cache Purge API**: purges Cloudflare's zone/CDN edge cache layer globally by URL, prefix, or tag (aligned with zone cache keys / cache rules).
+     2. **Versioned cache-key coordinator**:
+        - **Cloudflare Workers KV** is **eventually consistent** (global propagation can take up to ~60 seconds and is further bounded by read `cacheTtl`) — never treat KV version keys as instant global invalidation.
+        - For strongly consistent global version flips, coordinate reads/increments through a **single Durable Object**, explicitly weighing its single-location latency and request cost.
+     3. **Bounded natural convergence**: keep `softTtl` and `staleWindow` sized to your staleness budget and explicitly document the `softTtl + staleWindow` (+ downstream cache) upper bound.
+   - **Strict global freshness verification:** When global invalidation is a product requirement, verify **each cache layer separately** (Worker `caches.default`, Cloudflare Zone/CDN cache, and browser cache) and sample across **multiple PoPs** rather than trusting one local `MISS → HIT`.
+6. **Verify end-to-end before cutover:** Run an authenticated `HIT → POST 200 → MISS → HIT` loop in an authorized preview/staging environment before going live (only run mutating production verification inside a specifically authorized window).
 
 ```ts
 async function timingSafeTokenEqual(provided: string, expected: string): Promise<boolean> {
