@@ -2,14 +2,6 @@
 
 Detailed instructions for making each proxy tool coexist with Tailscale on macOS.
 
-## Contents
-
-- Shadowrocket (macOS ARM)
-- Clash / ClashX Pro
-- Surge
-- NO_PROXY Environment Variable
-- General Principles
-
 ## Identify the active macOS engine and path
 
 1. Record the target Mac, user operation, process and the destination used by
@@ -401,7 +393,7 @@ for scheme, value in urllib.request.getproxies().items():
     if scheme in ('http', 'https', 'all'):
         peer = urlsplit(value)
         print(scheme, peer.hostname, peer.port)  # excludes userinfo and URL tokens
-for host in ('localhost', '127.0.0.1', 'qyapi.weixin.qq.com'):
+for host in ('localhost', '127.0.0.1', 'service.example.test'):
     print(host, 'bypass=', urllib.request.proxy_bypass(host))
 PYCODE
 scutil --proxy
@@ -411,7 +403,7 @@ Replace the example hosts with the task's actual destination and internal endpoi
 
 macOS system exceptions match the supplied hostname or literal IP; the inspected CPython `_proxy_bypass_macosx_sysconf` implementation does not resolve a hostname before matching an IP range. A fake-IP range exception therefore does not establish bypass for a domestic hostname. Verify `localhost` and `127.0.0.1` separately.
 
-After the task's destination policy is confirmed, set both `NO_PROXY` and `no_proxy` for a child dedicated to that destination, preserving existing exceptions and leaving the parent unchanged. In CPython, setting only `NO_PROXY` can make the environment proxy map nonempty and suppress the macOS fallback. A child that also calls proxy-required destinations must explicitly preserve their effective proxy configuration; verify both destination classes rather than assuming the system proxy is still inherited. Explicit HTTP bypass still traverses system TUN routes. If the ordinary domain fails while a real-IP request with the original TLS host/SNI succeeds, diagnose the forwarding path; do not persist the sampled IP as a permanent route or disable certificate checks.
+For a task-local environment comparison, follow the [client-specific procedure](#no_proxy-syntax-pitfalls). In CPython, a bypass-only environment can make the proxy map nonempty and suppress the macOS fallback. Preserve proxy selection for any proxy-required destinations the same child contacts, and check both destination classes. HTTP proxy bypass still uses system routing, including any active TUN. If the ordinary domain fails while a real-IP request with the original TLS host/SNI succeeds, diagnose the forwarding path. Keep sampled IPs out of persistent routing rules and leave certificate validation enabled.
 
 ### The Fix
 
@@ -485,33 +477,24 @@ Even when system routes are correct (Tailscale `utun` interface wins), an HTTP c
 
 This is a **different conflict layer** from route hijacking — routes are fine, but the application bypasses them by sending traffic to the local proxy port.
 
-### The Fix
-
-```bash
-export NO_PROXY=localhost,127.0.0.1,.ts.net,100.64.0.0/10,192.168.*,10.*,172.16.*
-```
-
 ### NO_PROXY Syntax Pitfalls
 
-Treat `NO_PROXY` syntax as a client contract, not one portable wildcard/CIDR table. Test the actual hostname and literal-IP cases with the client being repaired; no DNS or network call is needed for a proxy-selection probe.
+Match the host written in the URL. A request to a MagicDNS or vanity hostname needs a hostname entry even if DNS resolves it into an exempted subnet. A request to a literal IP needs an address entry or a range supported by that client. Use specific hostnames and addresses first. Keep suffixes and CIDRs within the task's destination policy. `100.0.0.0/8` includes public IP space beyond Tailscale's `100.64.0.0/10`. IP globs such as `192.168.*`, `10.*` and `100.*` are nonportable. The standalone `*` in the clients below bypasses every destination and is unsuitable for a targeted fix.
 
-- A leading-dot suffix such as `.ts.net` is a useful domain form; include the apex explicitly when it must also match. Do not assume `*.ts.net` behaves the same across clients.
-- [Go `httpproxy`](https://github.com/golang/net/blob/master/http/httpproxy/proxy.go) accepts CIDR for literal IPs and `*.domain` for subdomains. It does not resolve hostnames into IPs for CIDR matching; keep the MagicDNS suffix or exact hostname for hostname requests.
-- Python `urllib` environment bypass and macOS system exceptions are separate matchers. Verify the matcher actually selected by `getproxies()` instead of transferring results from `requests` or curl.
-- [curl's `NO_PROXY` contract](https://curl.se/docs/manpage.html#--noproxy) owns its supported syntax; a global `NO_PROXY=*` is only appropriate for a task explicitly authorized to bypass every HTTP proxy.
+| Client's environment matcher | URL hostname | URL with a literal IP | When both cases are present |
+|---|---|---|---|
+| [Go standard `net/http`](https://go.dev/src/vendor/golang.org/x/net/http/httpproxy/proxy.go) | `example.test` covers the apex and subdomains. `.example.test` and `*.example.test` cover only subdomains. | Exact IPv4/IPv6 and CIDR. Use unbracketed IPv6 entries when omitting the port. `localhost` and loopback addresses bypass automatically. | First nonempty of `NO_PROXY`, then `no_proxy`. |
+| [curl/libcurl](https://curl.se/libcurl/c/CURLOPT_NOPROXY.html) | A domain entry matches the domain and its subdomains. A leading dot has the same scope. Partial globs such as `*.example.test` are unsupported. | Exact IPv4 and unbracketed IPv6. CIDR was introduced in 7.86.0. Verify IPv6 ranges in the installed build before relying on them. | First nonempty of `no_proxy`, then `NO_PROXY` when no explicit bypass option is set. |
+| [CPython `urllib.request`](https://docs.python.org/3/library/urllib.request.html#urllib.request.ProxyHandler) | Domain entries match the apex and subdomains with or without a leading dot. Partial globs are unsupported in the [environment matcher](https://github.com/python/cpython/blob/3.14/Lib/urllib/request.py). | Use a literal address as represented in the URL authority. The environment matcher has no CIDR support. | `no_proxy` takes precedence. An explicitly empty `no_proxy` removes the uppercase entry. |
+| [Requests](https://requests.readthedocs.io/en/latest/_modules/requests/utils/#should_bypass_proxies) | Use the actual Requests version's hostname matching. | Requests' own CIDR matcher applies to literal IPv4 only. | Its own environment selection takes the first nonempty value, `no_proxy` before `NO_PROXY`. It can also consult the platform bypass matcher. |
 
-### Why Not `100.*`?
-
-`100.0.0.0/8` includes public IP space:
-- `100.0.0.0 – 100.63.255.255` — **public** IPs
-- `100.64.0.0 – 100.127.255.255` — CGNAT (Tailscale uses this)
-- `100.128.0.0 – 100.255.255.255` — **public** IPs
-
-Using `100.*` in `NO_PROXY` would bypass the proxy for services on public `100.x` IPs — potentially breaking access to GFW-blocked services that happen to use those addresses.
+1. Inspect the affected process or container's `NO_PROXY` and `no_proxy` and whether a proxy is configured for the URL's scheme. Inspect bypass targets privately and leave proxy credentials out of output. Check application-specific settings and, for system consumers, the [macOS exception comparison](#check-a-macos-proxy-exception-without-changing-settings). For CPython on macOS, check [which proxy settings `urllib` actually uses](#macos-python-urllib-empty-environment-can-still-select-a-proxy).
+2. Select the failing URL's hostname or literal address. Preserve existing required exceptions and resolve any case conflict deliberately. For a task-local trial, pass the intended list as both variables to the single affected invocation when that client uses environment bypass. For example, with `localhost` already required, the candidate `localhost,peer.example.test,100.64.0.10` adds a synthetic name and literal IPv4 without relying on range syntax. Keep the parent environment and persisted settings out of the trial.
+3. Check proxy selection in the actual client for the failing URL and a known proxy-required control. Use Go's `http.ProxyFromEnvironment` on a constructed request in a fresh process, `urllib.request.proxy_bypass` on the actual URL authority in the same interpreter and environment, or Requests' `Session.merge_environment_settings` when its session uses environment settings. Those checks can run without sending requests. For curl, compare the selected proxy and connection destination in bounded curl diagnostics. Keep verbose output private. When an actual request is authorized, replay the original operation through the affected client with its normal TLS validation and success criteria. Proxy selection alone does not establish application recovery or the eventual TUN route.
 
 ### MagicDNS Recommendation
 
-Prefer accessing Tailscale devices by MagicDNS name (e.g., `my-server` or `my-server.tailnet.ts.net`) rather than raw IPs. Use the hostname suffix for hostname requests and a client-supported CIDR or exact address for literal-IP requests; verify both forms with the actual client.
+Prefer the device's MagicDNS name when it is available. Verify the short name or FQDN actually passed to the client.
 
 Check MagicDNS status:
 ```bash
@@ -666,7 +649,7 @@ For full Tailscale compatibility with proxy tools, apply all of these fixes:
 
 1. **`[Rule]`**: `IP-CIDR,100.64.0.0/10,DIRECT` — handles TUN-level traffic
 2. **`skip-proxy`**: Add `100.64.0.0/10` — fixes browser access
-3. **`NO_PROXY` env var**: Add `100.64.0.0/10,.ts.net` — fixes CLI HTTP tools
+3. **HTTP client environment**: Apply the [client-specific bypass procedure](#no_proxy-syntax-pitfalls) when the affected application uses proxy variables.
 4. **SSH `~/.ssh/config`**: Remove `ProxyCommand`, use `ssh.github.com:443` — fixes git push/pull
 
 **Critical anti-pattern**: Do NOT add `100.64.0.0/10` to `tun-excluded-routes` — this breaks everything (see "Why tun-excluded-routes Breaks Tailscale" above).
@@ -715,22 +698,7 @@ ssh <tailscale-ip> 'source ~/.zshrc 2>/dev/null; node --version'
 
 ### localhost Proxy Interception in Scripts
 
-When `http_proxy` is set globally (common in China), any script or Makefile that curls `localhost` will fail unless it bypasses the proxy. This affects health checks, warmup scripts, and test harnesses.
-
-**Fix**: Add `--noproxy localhost` to every localhost curl call in Makefiles and scripts:
-
-```makefile
-# Health check that works regardless of proxy settings
-@curl --noproxy localhost -sf http://localhost:9000/minio/health/live && echo "OK"
-```
-
-Or set `no_proxy` in `~/.zshrc` alongside `http_proxy`:
-
-```bash
-export http_proxy=http://127.0.0.1:1082
-export https_proxy=http://127.0.0.1:1082
-export no_proxy=localhost,127.0.0.1   # Always add this alongside proxy vars
-```
+For a loopback health check, warmup script or test harness using curl, follow [Step 2E](../SKILL.md#step-2e-fix-localhost-proxy-interception-in-scripts).
 
 ### Emergency Rollback
 

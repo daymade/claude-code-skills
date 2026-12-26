@@ -61,7 +61,7 @@ Use the table to distinguish macOS proxy/VPN conflicts. For SSH/Git connection d
 | Layer | What breaks | What still works | Root cause |
 |-------|-------------|------------------|------------|
 | 1. Route table | Everything (SSH, curl, browser) | `tailscale ping` | `tun-excluded-routes` adds `en0` route overriding Tailscale utun |
-| 2. HTTP env vars | `curl`, Python requests, Node.js fetch | SSH, browser | `http_proxy` set without `NO_PROXY` for Tailscale |
+| 2. HTTP env vars | An HTTP client that uses proxy variables | SSH, clients on a separate proxy path | The affected client's environment sends the target through a proxy. See [Step 2A](#step-2a-fix-http-proxy-environment-variables). |
 | 3. System proxy (browser) | Browser only (HTTP 503) | SSH, `curl` (both with/without proxy) | Browser uses VPN system proxy; DIRECT rule routes via Wi-Fi, not Tailscale utun |
 | 4. SSH ProxyCommand double tunnel | `git push/pull` (intermittent) | `ssh -T` (small data) | `connect -H` creates HTTP CONNECT tunnel redundant with Shadowrocket TUN; landing proxy drops large/long-lived transfers |
 | 5. VM/Container proxy propagation | `docker pull`, `docker build` | Host `curl`, running containers | VM runtime (OrbStack/Docker Desktop) auto-injects or caches proxy config; removing proxy makes it worse (VM traffic via TUN → TLS timeout) |
@@ -134,9 +134,11 @@ Determine which scenario applies:
 - **Same `kex_exchange_identification` / `Connection closed by UNKNOWN port 65535`, but there is no Tailscale — you are behind a TUN and the host is a public cloud VM whose HTTPS still works** → could be your TUN *or* the destination's firewall allowlist; they are indistinguishable from the client. Step 2K settles it out-of-band
 - **Every node of one proxy provider stalls identically (TCP connects, TLS `appconnect=0.000`), and restarting the local proxy app + packet-tunnel extension changes nothing** → provider-level event, not your tunnel; confirm with the provider's control plane and switch to a *different* provider's node (Step 2L)
 - **Every tested node of one proxy provider fails fast with TLS `unrecognized name`, while subscription refresh still works** → check the provider's account dashboard for traffic limits, billing or suspension first; the symptom does not establish the cause. Read [provider account checks](references/provider_account_suspension.md) before rebuilding tunnels or restarting proxy processes.
+- **A proxy subscription URL returns HTTP 200 with a short non-base64 plain-text error (e.g. `Invalid parameters`, `Suspended`, `Data limit exceeded`), causing Base64 decode errors (`Invalid base64-encoded string`)** → often a temporary billing or monthly data-cap suspension rather than a permanently dead URL. Read [provider account checks](references/provider_account_suspension.md) to inspect the raw response, verify reset timing, and retain the subscription as an auto-refresh secondary provider instead of deleting it.
 - **`tailscale ssh` returns "not available on App Store builds"** → Wrong Tailscale distribution on macOS (Step 5B)
 - **Any tool using system DNS (`ssh`, `curl`, `git`) hangs ~60s before resolving, but `nslookup` returns instantly** → Stalled resolver in `getaddrinfo` chain (Step 2I)
 - **Windows+WSL host: everything offline at once (domestic AND overseas), WSL dead too, "even Tailscale won't come online" — and/or the user tried several recovery actions (switched NICs, toggled TUN) and can't tell which one fixed it** → Windows host TUN cascade + event-log forensics (Step 5C)
+- **Unrooted Android: official Tailscale and a proxy app (e.g. `v2rayNG`) evict each other, or Tailscale peers become unreachable under a per-app VPN allowlist** → Android allows only one active `VpnService` per user profile; read [Android Tailscale + proxy coexistence](references/android_tailscale_proxy_coexistence.md) to consolidate onto a single `tsnet`-capable client, disable `VpnService` `HttpProxy`, fix allowlist UID traps, and run the 4-leg ADB verification.
 - **Tailscale, DNS, route ownership, and proxy reachability all pass, but large transfers remain slow and switching the active proxy node changes throughput** → proxy node / exit / chain capacity workflow in [references/proxy_node_chain_throughput.md](references/proxy_node_chain_throughput.md)
 - **You want one app's bulk traffic (BaiduNetdisk downloads, Feishu/Lark uploads) off the metered proxy — or out of the status-bar counter entirely** → not a conflict; a splitting task. Use the existing local traffic-splitting workflow if one is installed and verified; this skill does not bundle a splitter, target list, replay helper or subscription-wipe guard. For mechanism diagnosis, read [references/proxy_conflict_reference.md](references/proxy_conflict_reference.md) § "Per-app traffic splitting on macOS" — which mechanism (DIRECT rule / `tun-excluded-routes` / `always-real-ip`) can work for the app depends on whether it connects to literal IPs or the system resolver, and the DNS-layer keys are inert on the macOS Catalyst build.
 
@@ -189,6 +191,7 @@ Use the component checks below to test a specific health hypothesis.
 | Routing for an IP | `route -n get <ip>` shows expected interface |
 | Per-resolver bisection (when DNS is suspect) | The `for ns in ...; do dig @$ns ...` loop in Step 2I |
 | All nodes of one proxy provider dead but subscription refresh works | Provider account dashboard (suspended / traffic limit / billing) — before ANY local repair action |
+| Subscription URL returns HTTP 200 plain text / Base64 decode error | Inspect raw HTTP status + first bytes (without printing credential tokens) and check provider billing/quota reset schedule before deleting the subscription ([provider account checks](references/provider_account_suspension.md)) |
 | An agent CLI complaining "can't connect / keeps reconnecting" (Codex etc.) | Group the affected client's own runtime logs by failure stage, process and time. For Codex use the logs in its actual `CODEX_HOME` and [classify the local App Server boundary](https://github.com/daymade/claude-code-skills/blob/main/daymade-codex/local-codex/references/shared-daemon-maintenance.md#classify-reconnect-failures-at-the-local-boundary). Several simultaneous errors can share one failed daemon. Continue with the network checks below when upstream transport evidence warrants them. |
 
 For a Codex app-server that emits neither a handshake nor a useful log, read
@@ -275,58 +278,12 @@ Interpretation:
 - `forced_proxy` uses the target URL's proxy environment (`https_proxy` for HTTPS, `http_proxy` for HTTP, then `all_proxy`); a failed forced probe alone is not a reason to change a working ambient path.
 - `direct=FAIL` does not support a bypass recommendation. A non-`000` HTTP response (including 403) proves a response arrived, not that the application accepted the request.
 - `strict_tls=FAIL` + `direct=PASS` = path is reachable; trust issue only (install/trust local CA).
+- `host in NO_PROXY` is a static text-match hint. Use the [actual client's matcher](references/proxy_conflict_reference.md#no_proxy-syntax-pitfalls) to check which variable and entries it uses.
 - `host in scutil exceptions: no` is context, not a fault by itself. The script's `direct` probe bypasses curl proxies but may still traverse a system TUN; it does not prove an independent physical path.
 
 ### Step 2A: Fix HTTP Proxy Environment Variables
 
-Check if proxy env vars are intercepting Tailscale HTTP traffic:
-
-```bash
-env | grep -i proxy
-```
-
-**Broken output** — proxy is set but `NO_PROXY` doesn't exclude Tailscale:
-```
-http_proxy=http://127.0.0.1:1082
-https_proxy=http://127.0.0.1:1082
-NO_PROXY=localhost,127.0.0.1          ← Missing Tailscale!
-```
-
-**Fix** — add Tailscale MagicDNS domain + CIDR to `NO_PROXY`:
-
-```bash
-export NO_PROXY=localhost,127.0.0.1,.ts.net,100.64.0.0/10,192.168.*,10.*,172.16.*
-```
-
-| Entry | Covers | Why |
-|-------|--------|-----|
-| `.ts.net` | MagicDNS domains (`host.tailnet.ts.net`) | Matched before DNS resolution |
-| `100.64.0.0/10` | Tailscale IPs | Precise CIDR, no public IP false positives |
-| `192.168.*,10.*,172.16.*` | RFC 1918 private networks | LAN should never be proxied |
-
-**NO_PROXY syntax pitfalls** — see [references/proxy_conflict_reference.md](references/proxy_conflict_reference.md) for the compatibility matrix.
-
-**Go `net/http` CIDR caveat**: Go's standard `net/http` does NOT support CIDR notation in `NO_PROXY`. Setting `NO_PROXY=100.64.0.0/10` works for curl and Python, but Go programs (including Tailscale-adjacent tooling) will still send traffic through the proxy. The fix is to use MagicDNS hostnames (e.g., `my-wsl-box`) instead of raw IPs, or add explicit hostnames to `NO_PROXY`:
-
-```bash
-# WRONG for Go programs — CIDR is silently ignored
-NO_PROXY=100.64.0.0/10 go-program http://100.101.102.103:8002/health  # → goes through proxy
-
-# CORRECT — use hostname (matched as suffix) or explicit IP
-export NO_PROXY=localhost,127.0.0.1,.ts.net,my-wsl-box,100.101.102.103,192.168.*,10.*,172.16.*
-```
-
-This is especially relevant when accessing Tailscale services from Go-based tools (e.g., custom CLIs, Go test suites hitting remote APIs).
-
-Verify the fix:
-
-```bash
-# Both must return HTTP 200:
-NO_PROXY="...(new value)..." curl -s --connect-timeout 5 http://<host>.ts.net:<port>/health -w "HTTP %{http_code}\n"
-NO_PROXY="...(new value)..." curl -s --connect-timeout 5 http://<tailscale-ip>:<port>/health -w "HTTP %{http_code}\n"
-```
-
-Then persist in shell config (`~/.zshrc` or `~/.bashrc`).
+When a CLI or SDK may be sending Tailscale HTTP traffic through an environment proxy, identify the affected process and its original URL. Follow the [client-specific bypass procedure](references/proxy_conflict_reference.md#no_proxy-syntax-pitfalls) to inspect its effective settings, select a task-local exception and verify the actual client.
 
 ### Step 2B: Detect Route Conflicts
 
@@ -460,42 +417,15 @@ Private overlay clients such as LazyCat MicroServer (`*.heiyu.space`, `*.lzcapp`
 2. **`DIRECT` rule present, `skip-proxy` missing**: requests forced through `127.0.0.1:<port>` fail immediately (<50 ms) with HTTP `503` — the same mechanism as Tailscale `100.64.0.0/10` above, because the proxy process cannot route into the client's private tunnel.
 3. **Both `DIRECT` and `skip-proxy` (`heiyu.space`, `*.heiyu.space`) present**: macOS `scutil --proxy` lists the domain in `ExceptionsList`, `python3 -c "import urllib.request; print(urllib.request.proxy_bypass('file.<box>.heiyu.space'))"` returns `True`, and default clients connect directly through the OS routing stack.
 
-**macOS Python `urllib.request.getproxies()` caveat**: See [proxy conflict reference](references/proxy_conflict_reference.md) for how Python `urllib` falls back to macOS SystemConfiguration even when shell proxy variables are unset. CLI tools that mix public and private targets should honor `proxy_bypass` / `NO_PROXY` and unconditionally bypass loopback, RFC 1918, Tailscale (`*.ts.net`, `100.64.0.0/10`), private IPv6 ULA (`fc00::/7`, `*.heiyu.space`, `*.lzcapp`, `*.lzcx`), fake-IP (`198.18.0.0/15`), and IPv4-mapped IPv6 equivalents of those private ranges (e.g., `::ffff:100.64.0.0/106`, `::ffff:127.0.0.1`).
+For Python clients, check [macOS `urllib` proxy selection](references/proxy_conflict_reference.md#macos-python-urllib-empty-environment-can-still-select-a-proxy). When an application's policy requires direct access to private destinations, check loopback, RFC 1918, Tailscale, private IPv6 ULA, fake-IP and IPv4-mapped IPv6 address forms actually used by that client. Use the [environment matcher rules](references/proxy_conflict_reference.md#no_proxy-syntax-pitfalls) for any HTTP bypass variables.
 
 #### Step 2C-1: Fix Local Vanity Domain Interception (`local.<domain>`)
 
-**Symptom**: `https://local.<domain>` fails in browser or default `curl`, but succeeds with direct/no-proxy command:
+When a vanity URL fails through the default path but succeeds through HTTP proxy bypass, verify which proxy the affected application uses. Compare the same URL with the same TLS settings. For shell curl, use the [fast-path checks](#fast-path-run-automated-checks) to compare ambient, direct and forced paths.
 
-```bash
-env -u http_proxy -u https_proxy curl -k -I https://local.<domain>/health
-# -> 200
-curl -I https://local.<domain>/health
-# -> proxy CONNECT then TLS reset/failure
-```
-
-**Root cause**: The domain is routed through system/shell proxy instead of local direct path.
-
-**Fix**:
-1. Add domain to proxy app bypass list (`skip-proxy` for Shadowrocket).
-2. Add domain to shell bypass list (`NO_PROXY`/`no_proxy`).
-3. If local TLS uses internal CA, trust the local root certificate.
-
-```bash
-# ~/.zshrc
-export NO_PROXY=localhost,127.0.0.1,.ts.net,100.64.0.0/10,192.168.*,10.*,172.16.*,local.<domain>,www.local.<domain>
-export no_proxy="$NO_PROXY"
-```
-
-**Verification**:
-
-```bash
-python3 scripts/quick_diagnose.py --host local.<domain> --url https://local.<domain>/health
-```
-
-Expected:
-- `host in NO_PROXY: yes`
-- `host in scutil exceptions: yes`
-- `ambient=PASS` and `direct=PASS`
+- For an environment-based client, follow the [client-specific bypass procedure](references/proxy_conflict_reference.md#no_proxy-syntax-pitfalls). Check any alternate hostname the application actually uses too.
+- For a browser or other system consumer, follow the [macOS exception comparison](references/proxy_conflict_reference.md#check-a-macos-proxy-exception-without-changing-settings). If confirmed and authorized, add a host-specific exception in the owning proxy app (`skip-proxy` in Shadowrocket) and verify in the original application.
+- If strict TLS fails because the app uses an internal CA, verify the CA's identity and use the affected client's authorized trust procedure. Replay the original URL with normal TLS validation.
 
 ### Step 2D: Fix Auth Redirect for Remote Dev (SSH Tunnel)
 
@@ -552,23 +482,13 @@ If an existing shared `ControlMaster` already owns the `127.0.0.1:<local_port>` 
 
 **Symptom**: Makefile targets or scripts that `curl` localhost (health checks, warmup routes) fail or timeout when `http_proxy` is set globally in the shell.
 
-**Root cause**: `http_proxy=http://127.0.0.1:1082` is set in `~/.zshrc` but `no_proxy` doesn't include `localhost`. All curl commands send localhost requests through the proxy.
-
-**Fix** — add `--noproxy localhost` to all localhost curl commands in scripts:
+When curl selects a proxy for a loopback-only health check, add a bypass for its URL host to that invocation:
 
 ```makefile
-# WRONG — fails when http_proxy is set
-@curl -sf http://localhost:9000/minio/health/live && echo "OK"
-
-# CORRECT — always bypasses proxy for localhost
 @curl --noproxy localhost -sf http://localhost:9000/minio/health/live && echo "OK"
 ```
 
-Alternatively, set `no_proxy` globally in `~/.zshrc`:
-
-```bash
-export no_proxy=localhost,127.0.0.1
-```
+Match the actual URL host, for example `localhost`, `127.0.0.1` or `::1`. Use the [client-specific bypass procedure](references/proxy_conflict_reference.md#no_proxy-syntax-pitfalls) if the check inherits proxy environment variables.
 
 ### Step 2F: Fix SSH ProxyCommand Double Tunnel (git push/pull failures)
 
@@ -771,18 +691,7 @@ Verify from the failing consumer's network namespace, with the same endpoint, cr
 
 On startup failure, retain the original subprocess exit/timeout and a bounded tail of only the affected service's logs in a private artifact. Empty time-filtered logs do not establish that the service emitted no error; compare clocks or use a bounded tail without a time filter. Do not enlarge timeouts or repeat the same empty observation as a repair.
 
-**Fix in deploy scripts**:
-
-```bash
-_local_bypass="localhost,127.0.0.1,::1"
-export NO_PROXY="${_local_bypass}${NO_PROXY:+,${NO_PROXY}}"
-export no_proxy="$NO_PROXY"
-
-# Use 127.0.0.1 instead of localhost in probe URLs (some proxy implementations
-# only match exact string "localhost" in no-proxy, not the resolved IP)
-curl http://127.0.0.1:3001/health   # ✅ bypasses proxy
-curl http://localhost:3001/health    # ❌ may still go through proxy
-```
+For deploy scripts that also need the proxy for other destinations, follow the [client-specific bypass procedure](references/proxy_conflict_reference.md#no_proxy-syntax-pitfalls) for each health check's actual URL. Preserve the existing exceptions in the child that runs the check.
 
 **Verify the fix**:
 
@@ -856,7 +765,7 @@ docker network inspect <bridge-id> \
 
 ```bash
 # Inspect effective NO_PROXY / no_proxy inside the container (never dump proxy URLs containing credentials)
-docker exec "$CONTAINER" sh -c 'printf "NO_PROXY=%s\nno_proxy=%s\n" "${NO_PROXY:-<unset>}" "${no_proxy:-<unset>}"'
+docker exec "$CONTAINER" sh -c 'printf "NO_PROXY=%s\nno_proxy=%s\n" "${NO_PROXY-<unset>}" "${no_proxy-<unset>}"'
 ```
 
 Confirm every required domestic cloud object-storage and API domain suffix is exempted in **both** variables using syntax the container's HTTP client/SDK supports (see [NO_PROXY syntax pitfalls](references/proxy_conflict_reference.md#no_proxy-syntax-pitfalls)).
@@ -1610,7 +1519,7 @@ Before starting remote development, verify:
 - [ ] Proxy tool configured: `[Rule]` has `IP-CIDR,100.64.0.0/10,DIRECT`
 - [ ] `skip-proxy` includes `100.64.0.0/10`
 - [ ] `tun-excluded-routes` does NOT include `100.64.0.0/10`
-- [ ] `NO_PROXY` includes `.ts.net,100.64.0.0/10`
+- [ ] Check the [HTTP client's bypass settings](references/proxy_conflict_reference.md#no_proxy-syntax-pitfalls) for the remote development URL.
 - [ ] `autossh` installed: `which autossh`
 - [ ] Makefile curl commands have `--noproxy localhost`
 - [ ] Remote dev server running: `ssh <ip> 'source ~/.zshrc 2>/dev/null; curl --noproxy localhost -sf http://localhost:3010/'`
@@ -1623,3 +1532,5 @@ Before starting remote development, verify:
 - [references/proxy_conflict_reference.md](references/proxy_conflict_reference.md) — Per-tool configuration (Shadowrocket, Clash, Surge), NO_PROXY syntax, SSH ProxyCommand, and conflict architecture
 - [references/windows_host_tun_wsl_cascade.md](references/windows_host_tun_wsl_cascade.md) — Windows host TUN outage cascading into WSL and its Tailscale: event-log timeline forensics, WSL→Windows interop pitfalls, dual-tailscaled disambiguation, prevention
 - [references/controlmaster_path_flap_freeze.md](references/controlmaster_path_flap_freeze.md) — shared OpenSSH `ControlMaster` head-of-line freeze under Tailscale path flapping, resolved-IP `ssh -G` matching, bounded keepalives, and non-disruptive `ssh -O stop` master rotation
+- [references/provider_account_suspension.md](references/provider_account_suspension.md) — provider account/quota suspension triage: TLS `unrecognized name` with live subscriptions, HTTP 200 plain-text / Base64-decode subscription errors, timezone-converted reset checks, and keeping suspended `proxy-providers` as auto-refresh fallbacks
+- [references/android_tailscale_proxy_coexistence.md](references/android_tailscale_proxy_coexistence.md) — unrooted Android single-`VpnService` Tailscale + proxy coexistence via built-in `tsnet` clients, `HttpProxy` disablement, per-app allowlist UID invariants, and 4-leg ADB verification
