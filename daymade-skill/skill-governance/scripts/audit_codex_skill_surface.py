@@ -17,8 +17,9 @@ from __future__ import annotations
 
 import argparse
 import collections
-import json
 import importlib.util
+import inspect
+import json
 import os
 from pathlib import Path
 import queue
@@ -66,9 +67,9 @@ def _lexical_path(path: Path) -> Path:
     return Path(os.path.normpath(os.fspath(path.expanduser().absolute())))
 
 
-def _load_json(path: Path, label: str) -> Any:
+def _load_json(path: Path, label: str, *, object_pairs_hook=None) -> Any:
     try:
-        return json.loads(path.read_text(encoding="utf-8"))
+        return json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=object_pairs_hook)
     except FileNotFoundError as exc:
         raise AuditInputError(f"{label} does not exist: {path}") from exc
     except (OSError, UnicodeError, json.JSONDecodeError) as exc:
@@ -493,11 +494,31 @@ def _source_resolver_path(args: argparse.Namespace) -> Path:
     )
 
 
+def _unique_inventory_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    result: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in result:
+            raise AuditInputError("source inventory contains a duplicate JSON key")
+        result[key] = value
+    return result
+
+
+def _inventory_marketplaces(payload: Any) -> dict[str, Any]:
+    if (not isinstance(payload, dict)
+            or type(payload.get("schema_version")) is not int
+            or payload["schema_version"] not in (1, 2)):
+        raise AuditInputError("source inventory must use schema_version 1 or 2")
+    markets = payload.get("marketplaces")
+    if not isinstance(markets, dict):
+        raise AuditInputError("source inventory has no marketplace mapping")
+    if any(not market or not isinstance(members, dict) for market, members in markets.items()):
+        raise AuditInputError("invalid marketplace in source inventory")
+    return markets
+
+
 def _read_activation_manifest(
-    path: Path, explicitly_requested: bool, resolver_path: Path,
-) -> dict[str, Any] | None:
-    if not path.exists() and not explicitly_requested:
-        return None
+    path: Path, resolver_path: Path, frozen_marketplaces: tuple[str, ...] | None,
+) -> dict[str, Any]:
     data = _load_json(path, "activation manifest")
     if not isinstance(data, dict) or type(data.get("schema_version")) is not int:
         raise AuditInputError(f"{path}: activation schema_version must be an integer")
@@ -510,7 +531,12 @@ def _read_activation_manifest(
         owner = importlib.util.module_from_spec(spec)
         sys.modules[spec.name] = owner
         exec(compile(resolver_path.read_text(encoding="utf-8"), str(resolver_path), "exec"), owner.__dict__)
-        policy = owner.load_skill_activation_policy(path)
+        load_policy = owner.load_skill_activation_policy
+        # Older installed resolvers own their namespace internally.
+        if frozen_marketplaces is not None and "marketplaces" in inspect.signature(load_policy).parameters:
+            policy = load_policy(path, marketplaces=frozen_marketplaces)
+        else:
+            policy = load_policy(path)
         names = set(policy.active_names) | set(policy.include_skills) | set(policy.legacy_codex_compat_names)
         return {
             "path": str(path), "schema_version": data["schema_version"],
@@ -524,13 +550,15 @@ def _read_activation_manifest(
         raise AuditInputError(f"invalid activation policy via {resolver_path}: {exc}") from exc
 
 
-def _expand_activation(activation: dict[str, Any], args: argparse.Namespace) -> None:
+def _expand_activation(
+    activation: dict[str, Any], args: argparse.Namespace, frozen_inventory: dict[str, Any] | None,
+) -> None:
     """Use the source owner's inventory; never infer membership from installed links."""
-    if not activation["active_marketplaces"] and activation["schema_version"] < 3 and not args.source_inventory_json:
+    if not activation["active_marketplaces"] and activation["schema_version"] < 3 and frozen_inventory is None:
         activation["active_names"] = sorted(set(activation["active_names"]) - set(activation["exclude_skills"]))
         return
-    if args.source_inventory_json:
-        payload = _load_json(args.source_inventory_json, "source inventory")
+    if frozen_inventory is not None:
+        payload = frozen_inventory
     else:
         script = _source_resolver_path(args)
         if not script.is_file():
@@ -546,20 +574,12 @@ def _expand_activation(activation: dict[str, Any], args: argparse.Namespace) -> 
             payload = json.loads(result.stdout)
         except (OSError, subprocess.TimeoutExpired, json.JSONDecodeError) as exc:
             raise AuditInputError(f"invalid source inventory: {exc}") from exc
-    if (not isinstance(payload, dict)
-            or type(payload.get("schema_version")) is not int
-            or payload["schema_version"] not in (1, 2)):
-        raise AuditInputError("source inventory must use schema_version 1 or 2")
+    markets = _inventory_marketplaces(payload)
     if activation["schema_version"] >= 3 and payload["schema_version"] != 2:
         raise AuditInputError("activation schema 3 requires selected source inventory schema 2")
-    markets = payload.get("marketplaces")
-    if not isinstance(markets, dict):
-        raise AuditInputError("source inventory has no marketplace mapping")
     names = set(activation["active_names"])
     candidates: dict[str, list[dict[str, Any]]] = {}
     for market, members in markets.items():
-        if not isinstance(members, dict):
-            raise AuditInputError(f"invalid marketplace inventory: {market}")
         for name, member in members.items():
             if not NAME_PATTERN.fullmatch(name) or not isinstance(member, dict):
                 raise AuditInputError(f"invalid registered skill in {market}")
@@ -682,13 +702,20 @@ def build_report(args: argparse.Namespace) -> dict[str, Any]:
     disabled_paths = _read_disabled_paths(
         args.config.expanduser().absolute(), args.config_explicit
     )
-    activation = _read_activation_manifest(
-        args.activation_manifest.expanduser().absolute(),
-        args.activation_manifest_explicit,
-        _source_resolver_path(args),
-    )
-    if activation:
-        _expand_activation(activation, args)
+    activation = None
+    activation_path = args.activation_manifest.expanduser().absolute()
+    if activation_path.exists() or args.activation_manifest_explicit:
+        frozen_inventory = None
+        frozen_marketplaces = None
+        if args.source_inventory_json is not None:
+            frozen_inventory = _load_json(
+                args.source_inventory_json, "source inventory", object_pairs_hook=_unique_inventory_object,
+            )
+            frozen_marketplaces = tuple(_inventory_marketplaces(frozen_inventory))
+        activation = _read_activation_manifest(
+            activation_path, _source_resolver_path(args), frozen_marketplaces,
+        )
+        _expand_activation(activation, args, frozen_inventory)
 
     lexical_visible = {_lexical_path(Path(entry["path"])) for entry in entries}
     disabled_but_visible: list[str] = []
@@ -918,7 +945,10 @@ def _parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--agents-root", type=Path, default=DEFAULT_AGENTS_ROOT)
     parser.add_argument("--source-sync-script", type=Path, help="Source owner exposing load_skill_activation_policy and --print-source-inventory")
-    parser.add_argument("--source-inventory-json", type=Path, help="Use a frozen source inventory instead of running the resolver")
+    parser.add_argument(
+        "--source-inventory-json", type=Path,
+        help="Validate a frozen source inventory for a read-only audit without consulting live registrations",
+    )
     parser.add_argument("--required-only", action="store_true", help="Gate only explicitly required names; keep all other findings in the report")
     parser.add_argument(
         "--summary", action="store_true",

@@ -107,7 +107,8 @@ class LedgerBackupTests(unittest.TestCase):
 
     def run_cache(self, apply, *, stamp="20000102-000000"):
         output = io.StringIO()
-        with contextlib.redirect_stdout(output):
+        # The registered runner can reuse a process after a CLI --quiet test.
+        with mock.patch.object(sync, "QUIET", False), contextlib.redirect_stdout(output):
             sync.sync_claude_cache(self.claude, self.sources, stamp, apply)
         return output.getvalue()
 

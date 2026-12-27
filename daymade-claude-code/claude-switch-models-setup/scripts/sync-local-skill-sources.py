@@ -765,9 +765,7 @@ def _load_skill_name_array(
 
 
 def validate_source_preferences(raw: object, marketplaces=None) -> dict[str, dict]:
-    if marketplaces is None:
-        marketplaces = LOCAL_MARKETPLACE_NAMES
-    """Validate exact per-name exceptions; no implicit ordering or fallback."""
+    """Check preference syntax and any explicitly supplied marketplace scope."""
     if not isinstance(raw, dict):
         raise ValueError("source_preferences must be an object")
     preferences = {}
@@ -786,7 +784,7 @@ def validate_source_preferences(raw: object, marketplaces=None) -> dict[str, dic
                 raise ValueError(f"source_preferences[{name!r}]: invalid qualified plugin identity {identity!r}")
             plugin, market = identity.split("@")
             validate_skill_name(plugin, f"source_preferences[{name!r}]: plugin")
-            if market not in marketplaces:
+            if marketplaces is not None and market not in marketplaces:
                 raise ValueError(f"source_preferences[{name!r}]: unknown managed marketplace {market!r}")
         if len(set(identities)) != len(identities):
             raise ValueError(f"source_preferences[{name!r}]: duplicate plugin identity")
@@ -1234,9 +1232,6 @@ def merge_source_skills(
     plugin must register that Skill. Missing/extra candidates fail, even for cold
     names. Multiple checkouts of one marketplace remain ambiguous and fail.
     """
-    preferences = validate_source_preferences(
-        {} if source_preferences is None else source_preferences
-    )
     candidates: dict[str, dict[str, SkillSource]] = {}
     marketplaces: set[str] = set()
     for source in sources:
@@ -1245,6 +1240,9 @@ def merge_source_skills(
         marketplaces.add(source.name)
         for name, skill in source.skills.items():
             candidates.setdefault(name, {})[skill.plugin_id] = skill
+    preferences = validate_source_preferences(
+        {} if source_preferences is None else source_preferences
+    )
     for name, rule in preferences.items():
         actual = set(candidates.get(name, {}))
         expected = {rule["prefer"], *rule["over"]}

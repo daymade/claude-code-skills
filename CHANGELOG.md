@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **skill-governance** (`daymade-skill` v1.85.9 → v1.85.10). Validate frozen Codex Skill audits against the captured marketplace inventory and source preferences. Keep live managed source declarations in force for synchronization.
+
 - **claude-switch-models-setup** (`daymade-claude-code` v5.3.84 → v5.3.86). Preserve all installation ledger backups and existing profile links during ordinary sync, including dangling history links. Preview the new backup alongside the entire retained history, publish the copy without overwriting an existing entry, and atomically replace the ledger. Bind pre-existing managed sources through a private declaration shared by the launcher, watcher, audit and separate cleanup. Discover only the public marketplace by default and require a matching source to prove a backup link reproducible.
 
 - **local-codex** (`daymade-codex` v2.4.38 → v2.4.39). Verify which account an existing Codex turn used after a switch. Document Orca account eligibility, single-request turn outcomes, and same-session recovery with history and reply readback.
