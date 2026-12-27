@@ -228,11 +228,49 @@ PY
 # Initialize all profiles (idempotent)
 # ---------------------------------------------------------------------------
 
+_sync_profile_plugins() {
+    local source_syncer="$CLAUDE_PROFILES_CONFIG_DIR/sync-local-skill-sources.py"
+    local syncer="$CLAUDE_PROFILES_CONFIG_DIR/claude-plugins-sync.py"
+    local binding="$CLAUDE_BASE_DIR/.daymade-managed-sources"
+    if { [ -e "$binding" ] || [ -L "$binding" ]; } && [ -z "${DAYMADE_MANAGED_SOURCE_FILE+x}" ]; then
+        echo "ERROR: managed profile sync requires its declaration environment binding." >&2
+        return 2
+    fi
+    if [ "${DAYMADE_MANAGED_SOURCE_FILE+x}" ]; then
+        if ! command -v python3 >/dev/null 2>&1 || [ ! -f "$syncer" ] || [ ! -f "$source_syncer" ]; then
+            echo "ERROR: managed profile sync requires Python and both paired sync helpers." >&2
+            return 2
+        fi
+        DAYMADE_MANAGED_SOURCE_FILE="$DAYMADE_MANAGED_SOURCE_FILE" \
+            CLAUDE_BASE_DIR="$CLAUDE_BASE_DIR" CLAUDE_PROFILES_DIR="$CLAUDE_PROFILES_DIR" \
+            python3 "$source_syncer" --apply --quiet --claude-dir "$CLAUDE_BASE_DIR" --sync-profiles "$@"
+        return $?
+    fi
+    if command -v python3 >/dev/null 2>&1 && { [ -f "$syncer" ] || [ -L "$syncer" ]; }; then
+        if [ -f "$source_syncer" ] || [ -L "$source_syncer" ]; then
+            CLAUDE_BASE_DIR="$CLAUDE_BASE_DIR" CLAUDE_PROFILES_DIR="$CLAUDE_PROFILES_DIR" \
+                python3 "$source_syncer" --apply --quiet --claude-dir "$CLAUDE_BASE_DIR" --sync-profiles "$@"
+        else
+            CLAUDE_BASE_DIR="$CLAUDE_BASE_DIR" CLAUDE_PROFILES_DIR="$CLAUDE_PROFILES_DIR" \
+                python3 "$syncer" "$@"
+        fi
+        return $?
+    fi
+    if [ "${1:-}" = --init-profiles ]; then
+        echo "ERROR: Profile initialization requires python3 and $syncer to hold the sync guard." >&2
+        return 2
+    fi
+    if command -v python3 >/dev/null 2>&1 && [ -f "$source_syncer" ]; then
+        python3 "$source_syncer" --apply --quiet >/dev/null || return $?
+    fi
+    echo "[WARN] plugin sync SKIPPED: python3 or claude-plugins-sync.py missing ($syncer) — marketplaces may report 'corrupted installLocation'." >&2
+}
+
 claude-profiles-init() {
-    local repair=false
+    local mode=ensure
     while [ $# -gt 0 ]; do
         case "$1" in
-            --repair) repair=true ;;
+            --repair) mode=repair ;;
             -h|--help)
                 echo "Usage: claude-profiles-init [--repair]"
                 echo "  (no flag)  ensure state, shared links, and CLAUDE.md imports; report shared real-dir drift without touching it"
@@ -244,89 +282,285 @@ claude-profiles-init() {
         shift
     done
 
-    mkdir -p "$CLAUDE_PROFILES_DIR"
+    _sync_profile_plugins --init-profiles "$mode"
+}
 
-    local count=0
-    local skipped=0
-    local repaired=0
-    local instruction_issues=0
+_initialize_profile_state() (
+    local repair=false
+    [ "$1" = repair ] && repair=true
+    local syncer="$CLAUDE_PROFILES_CONFIG_DIR/claude-plugins-sync.py"
+    # Load the verifier without running the profile helper's standalone writer.
+    python3 - "$syncer" "$2" "$PPID" <<'PY' || return 2
+import runpy
+import sys
 
-    for settings_file in "$CLAUDE_BASE_DIR/$SETTINGS_DIR"/*.json; do
-        [ -f "$settings_file" ] || continue
+try:
+    helper = runpy.run_path(sys.argv[1])
+    helper["verify_init_lock"](int(sys.argv[2]), int(sys.argv[3]))
+    allowed = helper["preflight_profile_layout"](None)
+except (OSError, ValueError, KeyError) as error:
+    print(f"ERROR: cannot verify the profile initialization lock: {error}", file=sys.stderr)
+    raise SystemExit(2)
+raise SystemExit(0 if allowed else 2)
+PY
 
-        local profile
-        profile=$(basename "$settings_file" .json)
+    # Keep write helpers private to the guarded initialization subprocess.
+    _profile_init_error() {
+        printf 'ERROR: profile initialization: %s\n' "$*" >&2
+        return 2
+    }
 
-        # "default" is reserved for the official default profile
-        if [ "$profile" = "default" ]; then
-            continue
+    _profile_init_history() {
+        python3 - "$syncer" "$@" <<'PY'
+from pathlib import Path
+import runpy
+import sys
+
+script, action, *targets = sys.argv[1:]
+try:
+    helper = runpy.run_path(script)
+    if action == "profiles":
+        helper["preflight_init_write_targets"](targets)
+    else:
+        history = helper["init_history_targets"]()
+        for target in targets:
+            helper["init_write_target"](Path(target), history, subtree=action == "move")
+except (OSError, ValueError, RuntimeError, KeyError) as error:
+    print(f"ERROR: profile initialization: {error}", file=sys.stderr)
+    raise SystemExit(2)
+PY
+    }
+
+    _profile_init_config() {
+        python3 - "$syncer" "$@" <<'PY'
+import json
+import os
+from pathlib import Path
+import runpy
+import stat
+import sys
+import tempfile
+
+script, action, filename, command = sys.argv[1:]
+path = Path(filename)
+
+
+def binding(destination):
+    try:
+        info = destination.stat()
+    except FileNotFoundError:
+        return None
+    return (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns)
+
+
+try:
+    destination = path
+    if action == "write":
+        helper = runpy.run_path(script)
+        verify_target = helper["init_write_target"]
+        history_targets = helper["init_history_targets"]
+        destination = verify_target(path, history_targets(), config=True)
+        original = binding(destination)
+    exists = os.path.lexists(path)
+    if exists:
+        if not destination.is_file():
+            raise ValueError("expected a readable regular JSON file")
+        with destination.open(encoding="utf-8") as stream:
+            data = json.load(stream)
+        if not isinstance(data, dict):
+            raise ValueError("expected a JSON object")
+    else:
+        data = {}
+    if action == "read":
+        status = data.get("statusLine")
+        if isinstance(status, dict) and status.get("command"):
+            print(status["command"])
+    elif command:
+        status = data.setdefault("statusLine", {})
+        if not isinstance(status, dict):
+            raise ValueError("statusLine must be an object")
+        wanted = {**status, "command": command, "type": "command"}
+        wanted.setdefault("padding", 0)
+        if wanted != status:
+            if exists and not os.access(destination, os.W_OK):
+                raise ValueError("statusLine configuration is not writable")
+            if action == "write":
+                data["statusLine"] = wanted
+                mode = stat.S_IMODE(destination.stat().st_mode) if exists else 0o600
+                fd, temporary = tempfile.mkstemp(prefix=".settings.json.", dir=destination.parent)
+                try:
+                    with os.fdopen(fd, "w", encoding="utf-8") as stream:
+                        json.dump(data, stream, indent=2, ensure_ascii=False)
+                        stream.write("\n")
+                    os.chmod(temporary, mode)
+                    if (verify_target(path, history_targets(), config=True) != destination
+                            or binding(destination) != original):
+                        raise ValueError("statusLine configuration changed before replacement")
+                    os.replace(temporary, destination)
+                finally:
+                    if os.path.lexists(temporary):
+                        os.unlink(temporary)
+except (OSError, ValueError, RuntimeError, KeyError) as error:
+    print(f"ERROR: profile initialization: {path}: {error}", file=sys.stderr)
+    raise SystemExit(2)
+PY
+    }
+
+    _profile_init_shared_dir() {
+        local action="$1" source="$2" target="$3" repair="$4" stamp="$5"
+        if [ -L "$target" ]; then
+            [ -d "$target" ] || _profile_init_error "expected a directory at $target"
+            return $?
         fi
+        local archive=""
+        if [ -e "$target" ]; then
+            if [ "$repair" = false ] && [ -d "$target" ]; then
+                if [ "$action" = apply ]; then
+                    echo "[WARN] $target is a real dir, not a symlink (run: claude-profiles-init --repair)" >&2
+                fi
+                return 0
+            fi
+            if [ "$repair" = false ] || { [ ! -d "$target" ] && [ ! -f "$target" ]; }; then
+                _profile_init_error "expected a directory at $target"
+                return 2
+            fi
+            archive="$target.pre-symlink-bak-$stamp"
+            if [ -e "$archive" ] || [ -L "$archive" ]; then
+                _profile_init_error "repair archive already exists at $archive"
+                return 2
+            fi
+        fi
+        if [ -n "$archive" ]; then
+            _profile_init_history move "$target" "$archive" || return 2
+        else
+            _profile_init_history path "$target" || return 2
+        fi
+        [ "$action" = apply ] || return 0
+        if [ ! -d "$source" ]; then
+            _profile_init_error "expected a shared directory at $source"
+            return 2
+        fi
+        if [ -n "$archive" ] && ! mv "$target" "$archive"; then
+            _profile_init_error "could not archive $target"
+            return 2
+        fi
+        if ! python3 -c 'import os, sys; os.symlink(sys.argv[1], sys.argv[2])' "$source" "$target"; then
+            if [ -n "$archive" ]; then
+                if [ ! -e "$target" ] && [ ! -L "$target" ] && mv "$archive" "$target"; then
+                    _profile_init_error "could not link $target; restored its original entry"
+                else
+                    _profile_init_error "could not link $target; original entry remains at $archive"
+                fi
+            else
+                _profile_init_error "could not link $target to $source"
+            fi
+            return 2
+        fi
+        if [ -n "$archive" ]; then
+            echo "[INIT] REPAIRED $target (archived at $archive)"
+        else
+            echo "[INIT] symlinked $target"
+        fi
+    }
 
+    local settings_root="$CLAUDE_BASE_DIR/$SETTINGS_DIR"
+    local path
+    for path in "$CLAUDE_PROFILES_DIR" "$settings_root" "$CLAUDE_BASE_DIR/plugins"; do
+        if { [ -e "$path" ] || [ -L "$path" ]; } && { [ ! -d "$path" ] || [ ! -x "$path" ]; }; then
+            _profile_init_error "expected an accessible directory at $path"
+            return 2
+        fi
+    done
+    local statusline_cmd stamp=""
+    statusline_cmd=$(_profile_init_config read "$CLAUDE_BASE_DIR/settings.json" "") || return 2
+    if [ -z "$statusline_cmd" ] && [ -x "$HOME/.claude/statusline.sh" ]; then
+        statusline_cmd="$HOME/.claude/statusline.sh"
+    fi
+    if [ "$repair" = true ]; then
+        stamp=$(date +%Y%m%d-%H%M%S) || { _profile_init_error "could not name repair archives"; return 2; }
+    fi
+    local -a profiles=() shared_dirs=()
+    local settings_file profile profile_dir subdir_path subname
+    for settings_file in "$settings_root"/*.json; do
+        [ -f "$settings_file" ] || continue
+        profile="${settings_file##*/}"
+        profile="${profile%.json}"
+        [ "$profile" != default ] || continue
         if ! _is_profile_name_valid "$profile"; then
             echo "[SKIP] Invalid profile name: $profile"
             continue
         fi
+        profiles+=("$profile")
+    done
+    for subdir_path in "$CLAUDE_BASE_DIR"/*; do
+        [ -d "$subdir_path" ] || continue
+        # The profile sync owns plugins and its per-profile registry.
+        [ "${subdir_path##*/}" != plugins ] || continue
+        shared_dirs+=("$subdir_path")
+    done
 
-        local profile_dir
-        profile_dir=$(_profile_dir "$profile")
-        mkdir -p "$profile_dir"
+    # Validate every selected profile before modifying any of them.
+    _profile_init_history profiles "${profiles[@]}" || return 2
+    for profile in "${profiles[@]}"; do
+        profile_dir="$CLAUDE_PROFILES_DIR/$profile"
+        if { [ -e "$profile_dir" ] || [ -L "$profile_dir" ]; } && { [ ! -d "$profile_dir" ] || [ ! -x "$profile_dir" ]; }; then
+            _profile_init_error "expected an accessible directory at $profile_dir"
+            return 2
+        fi
+        _profile_init_config check "$profile_dir/$CLAUDE_JSON" "" || return 2
+        _profile_init_config check "$profile_dir/settings.json" "$statusline_cmd" || return 2
+        for subdir_path in "${shared_dirs[@]}"; do
+            subname="${subdir_path##*/}"
+            _profile_init_shared_dir check "$subdir_path" "$profile_dir/$subname" "$repair" "$stamp" || return 2
+        done
+    done
+
+    # Profile convergence also visits existing profiles without a provider preset.
+    for profile_dir in "$CLAUDE_PROFILES_DIR"/*/; do
+        [ -d "$profile_dir" ] || continue
+        path="${profile_dir%/}/plugins"
+        if [ -e "$path" ] && [ ! -d "$path" ]; then
+            _profile_init_error "expected a plugin directory at $path"
+            return 2
+        fi
+    done
+
+    if [ ! -d "$CLAUDE_PROFILES_DIR" ]; then
+        _profile_init_history path "$CLAUDE_PROFILES_DIR" || return 2
+    fi
+    mkdir -p "$CLAUDE_PROFILES_DIR" || { _profile_init_error "could not create $CLAUDE_PROFILES_DIR"; return 2; }
+    local count=0 skipped=0 instruction_issues=0
+    for profile in "${profiles[@]}"; do
+        profile_dir="$CLAUDE_PROFILES_DIR/$profile"
+        if [ ! -d "$profile_dir" ]; then
+            _profile_init_history path "$profile_dir" || return 2
+        fi
+        mkdir -p "$profile_dir" || { _profile_init_error "could not create $profile_dir"; return 2; }
 
         # Create empty .claude.json if missing. Claude Code reads this file from
         # CLAUDE_CONFIG_DIR; legacy claude.json files are left in place but are not
         # sufficient for modern Claude Code launches.
         if [ ! -f "$profile_dir/$CLAUDE_JSON" ]; then
-            echo '{}' > "$profile_dir/$CLAUDE_JSON"
+            _profile_init_history path "$profile_dir/$CLAUDE_JSON" || return 2
+            if ! (set -C; printf '{}\n' > "$profile_dir/$CLAUDE_JSON"); then
+                _profile_init_error "could not create $profile_dir/$CLAUDE_JSON"
+                return 2
+            fi
             echo "[INIT] $profile: created $CLAUDE_JSON"
             count=$((count + 1))
         fi
 
-        if ! _profile_instructions ensure "$profile" "$profile_dir"; then
-            instruction_issues=$((instruction_issues + 1))
+        if [ -n "$statusline_cmd" ]; then
+            _profile_init_config write "$profile_dir/settings.json" "$statusline_cmd" || return 2
         fi
+    done
 
-        # Symlink every subdirectory of ~/.claude except settings/
-        for subdir_path in "$CLAUDE_BASE_DIR"/*/; do
-            [ -d "$subdir_path" ] || continue
-
-            local subname
-            subname=$(basename "$subdir_path")
-
-            if [ "$subname" = "$SETTINGS_DIR" ]; then
-                continue
-            fi
-
-            # plugins/ must NOT be symlinked as a whole: known_marketplaces.json's
-            # installLocation is config-dir-specific (Claude validates with path.resolve,
-            # which does not resolve symlinks), so a shared copy makes every other profile
-            # report "corrupted installLocation". Handled by claude-plugins-sync.py instead:
-            # content sub-items symlinked, known_marketplaces.json kept per-profile.
-            if [ "$subname" = "plugins" ]; then
-                continue
-            fi
-
-            local target="$profile_dir/$subname"
-            if [ -L "$target" ]; then
-                : # already a symlink — correct
-            elif [ -e "$target" ]; then
-                # Real directory/file residue — the profile predates the symlink-
-                # convergence design (or was hand-created). This is silent drift:
-                # this profile's $subname diverges from the main ~/.claude copy.
-                # 2026-07-21: legacy profiles carried real projects/ dirs this way.
-                # Default: WARN only, never touch user data without --repair.
-                # --repair: archive to .pre-symlink-bak-<ts>, then symlink.
-                if [ "$repair" = true ]; then
-                    local bak="$target.pre-symlink-bak-$(date +%Y%m%d-%H%M%S)"
-                    mv "$target" "$bak"
-                    ln -s "$subdir_path" "$target"
-                    echo "[INIT] $profile: REPAIRED $subname (real dir archived → $(basename "$bak"), symlinked)"
-                    repaired=$((repaired + 1))
-                else
-                    echo "[INIT] $profile: WARN $subname is a real dir, not a symlink (run: claude-profiles-init --repair)" >&2
-                fi
-            else
-                ln -s "$subdir_path" "$target"
-                echo "[INIT] $profile: symlinked $subname"
-            fi
+    # Complete required configuration writes before touching existing shared paths.
+    for profile in "${profiles[@]}"; do
+        profile_dir="$CLAUDE_PROFILES_DIR/$profile"
+        for subdir_path in "${shared_dirs[@]}"; do
+            subname="${subdir_path##*/}"
+            _profile_init_shared_dir apply "$subdir_path" "$profile_dir/$subname" "$repair" "$stamp" || return 2
         done
 
         # Prune obsolete profile links that point back into ~/.claude after the base
@@ -337,115 +571,36 @@ claude-profiles-init() {
             [ ! -e "$stale_link" ] || continue
 
             local stale_target
-            stale_target=$(readlink "$stale_link" 2>/dev/null || true)
+            stale_target=$(readlink "$stale_link") || { _profile_init_error "could not inspect $stale_link"; return 2; }
             case "$stale_target" in
                 "$CLAUDE_BASE_DIR"/*)
-                    rm "$stale_link"
+                    _profile_init_history path "$stale_link" || return 2
+                    rm "$stale_link" || { _profile_init_error "could not prune $stale_link"; return 2; }
                     echo "[INIT] $profile: pruned stale symlink $(basename "$stale_link")"
                     ;;
             esac
         done
 
-        # settings/ is shared because the profile JSON files live there
-        local settings_target="$profile_dir/$SETTINGS_DIR"
-        if [ -L "$settings_target" ]; then
-            :
-        elif [ -e "$settings_target" ]; then
-            if [ "$repair" = true ]; then
-                local sbak="$settings_target.pre-symlink-bak-$(date +%Y%m%d-%H%M%S)"
-                mv "$settings_target" "$sbak"
-                ln -s "$CLAUDE_BASE_DIR/$SETTINGS_DIR" "$settings_target"
-                echo "[INIT] $profile: REPAIRED $SETTINGS_DIR (archived → $(basename "$sbak"))"
-                repaired=$((repaired + 1))
-            else
-                echo "[INIT] $profile: WARN $SETTINGS_DIR is a real dir, not a symlink (run: claude-profiles-init --repair)" >&2
-            fi
-        else
-            ln -s "$CLAUDE_BASE_DIR/$SETTINGS_DIR" "$settings_target"
-            echo "[INIT] $profile: symlinked $SETTINGS_DIR"
+        if [ ! -L "$profile_dir/CLAUDE.md" ]; then
+            _profile_init_history path "$profile_dir/CLAUDE.md" || return 2
         fi
-
-        # Ensure per-profile settings.json carries statusLine.
-        # Claude Code does NOT merge statusLine from the global settings.json into a
-        # profile's settings.json; each profile needs its own. The global settings file
-        # is ~/.claude/settings.json (NOT settings/settings.json — that subdir only holds
-        # per-profile provider JSONs). Paths are passed via argv, never interpolated into
-        # the python source, and we do NOT toggle `set -e` (this file is sourced into the
-        # user's interactive shell — flipping errexit would leak into their session).
-        local profile_settings="$profile_dir/settings.json"
-        local global_settings="$CLAUDE_BASE_DIR/settings.json"
-        local statusline_cmd=""
-        if [ -f "$global_settings" ]; then
-            statusline_cmd=$(python3 -c "
-import json, sys
-try:
-    with open(sys.argv[1]) as f:
-        cmd = json.load(f).get('statusLine', {}).get('command')
-    if cmd:
-        print(cmd)
-except Exception:
-    pass
-" "$global_settings" 2>/dev/null || true)
-        fi
-        if [ -z "$statusline_cmd" ] && [ -x "$HOME/.claude/statusline.sh" ]; then
-            statusline_cmd="$HOME/.claude/statusline.sh"
-        fi
-        if [ -n "$statusline_cmd" ]; then
-            if [ ! -f "$profile_settings" ]; then
-                echo '{}' > "$profile_settings"
-            fi
-            if python3 -c "
-import json, sys
-p, cmd = sys.argv[1], sys.argv[2]
-with open(p) as f:
-    data = json.load(f)
-data.setdefault('statusLine', {})['command'] = cmd
-data['statusLine']['type'] = 'command'
-data['statusLine'].setdefault('padding', 0)
-with open(p, 'w') as f:
-    json.dump(data, f, indent=2, ensure_ascii=False)
-    f.write('\n')
-" "$profile_settings" "$statusline_cmd" 2>/dev/null; then
-                echo "[INIT] $profile: ensured statusLine -> $statusline_cmd"
-            else
-                echo "[WARN] $profile: failed to inject statusLine" >&2
-            fi
+        if ! _profile_instructions ensure "$profile" "$profile_dir"; then
+            instruction_issues=$((instruction_issues + 1))
         fi
 
         skipped=$((skipped + 1))
     done
 
-    # Maintainer worktrees: keep Claude/Codex installed copies linked to local source
-    # before building per-profile plugin metadata. Ordinary skill edits are live through
-    # symlinks; this idempotent pass covers manifest/version/topology changes.
-    local source_syncer="$CLAUDE_PROFILES_CONFIG_DIR/sync-local-skill-sources.py"
-    if command -v python3 >/dev/null 2>&1 && [ -f "$source_syncer" ]; then
-        python3 "$source_syncer" --apply --quiet >/dev/null || return $?
-    fi
-
-    # plugins: build per-profile structure + per-profile known_marketplaces.json
-    # (the whole-dir symlink above deliberately skips plugins)
-    local syncer="$CLAUDE_PROFILES_CONFIG_DIR/claude-plugins-sync.py"
-    if command -v python3 >/dev/null 2>&1 && [ -f "$syncer" ]; then
-        echo ""
-        echo "[INIT] syncing per-profile plugin marketplaces ..."
-        python3 "$syncer" || return $?
-    else
-        echo "[WARN] plugin sync SKIPPED: python3 or claude-plugins-sync.py missing ($syncer)." >&2
-        echo "       per-profile known_marketplaces.json was NOT built — marketplaces may report 'corrupted installLocation'." >&2
-    fi
-
     echo ""
-    echo "Done. Initialized/verified $skipped profile(s), created $count new .claude.json${repair:+, repaired $repaired drift item(s)}."
+    echo "Initialized/verified $skipped profile(s), created $count new .claude.json."
     echo "Profiles directory: $CLAUDE_PROFILES_DIR"
-    if [ "$repaired" -gt 0 ] 2>/dev/null; then
-        echo "Re-run claude-profiles-doctor to confirm no drift remains."
-    fi
+    # Completion codes for initialize_profiles_locked in claude-plugins-sync.py.
     if [ "$instruction_issues" -gt 0 ]; then
         echo "Found $instruction_issues CLAUDE.md import issue(s); resolve the warnings above and re-run claude-profiles-init." >&2
-        return 1
+        return 11
     fi
-}
+    return 10
+)
 
 # ---------------------------------------------------------------------------
 # Launch a profile
@@ -505,17 +660,7 @@ _claude-profile-launch() {
     # fix-marketplace-paths.py, which CAUSED the corruption by rewriting the shared file).
     # --profile limits work + concurrent writes to the profile being launched; stdout is
     # quiet on this hot path, but errors stay on stderr (not /dev/null) so failures show.
-    local source_syncer="$CLAUDE_PROFILES_CONFIG_DIR/sync-local-skill-sources.py"
-    if command -v python3 >/dev/null 2>&1 && [ -f "$source_syncer" ]; then
-        python3 "$source_syncer" --apply --quiet >/dev/null || return $?
-    fi
-
-    local syncer="$CLAUDE_PROFILES_CONFIG_DIR/claude-plugins-sync.py"
-    if command -v python3 >/dev/null 2>&1 && [ -f "$syncer" ]; then
-        python3 "$syncer" --profile "$profile" >/dev/null || return $?
-    else
-        echo "[WARN] plugin sync SKIPPED: python3 or claude-plugins-sync.py missing ($syncer) — marketplaces may report 'corrupted installLocation'." >&2
-    fi
+    _sync_profile_plugins --profile "$profile" >/dev/null || return $?
 
     if [ -n "$native_command" ]; then
         CLAUDE_CONFIG_DIR="$profile_dir" "$native_command" --settings "$settings_file" "$@"
@@ -574,9 +719,6 @@ claude-profiles-doctor() {
         # `claude-profile <name>` will fail to launch (settings not found).
         # Skip the rest — symlink/drift checks are moot when init won't maintain
         # the profile at all.
-        # 2026-07-22: a dead profile carried real data (history/skill-workspaces
-        # /usage-data) for months; doctor reported drift but init could never fix
-        # it because the profile had no settings file — misleading signal.
         if [ ! -f "$CLAUDE_BASE_DIR/$SETTINGS_DIR/$profile.json" ]; then
             echo "[$profile] WARN: orphan profile — no $SETTINGS_DIR/$profile.json; claude-profile $profile fails. Run: claude-profile-rm $profile (or recreate settings)"
             issues=$((issues + 1))
@@ -619,8 +761,6 @@ claude-profiles-doctor() {
         # design (or was created by hand) and is silently drifting — its
         # skills/projects/hooks/agents diverge from the main ~/.claude copy,
         # undetectable by the broken-symlink check above.
-        # 2026-07-21: legacy profiles carried real projects/ dirs for months;
-        # doctor reported "OK" the whole time because this check didn't exist.
         # plugins/ is the one legitimate real dir (per-profile known_marketplaces.json
         # lives inside it; its content sub-items are themselves symlinked).
         for item in "$profile_dir"/*; do

@@ -1,14 +1,9 @@
 #!/usr/bin/env python3
 """Converge Claude Code profile settings.json onto the main profile's.
 
-Goal (2026-07-18, user directive): except for the model/provider, every
-profile supports the same functionality as the main (official) profile —
-same hooks, marketplaces, plugin set, env feature flags, permissions and
-behavior preferences. The plugin STATE is already shared via symlinks
-(plugins/{cache,data,installed_plugins.json}); this script converges the
-CONFIG layer (settings.json), which is per-profile by design and had fully
-drifted (9/9 profiles had zero hooks, 7/9 had zero marketplaces, all had
-no env feature flags).
+Converge shared settings and behavior across profiles while keeping provider
+identity local. Plugin state is already shared by the plugin mirror. This tool
+converges configuration, including hooks, marketplaces and permissions.
 
 Two denylists define the identity boundary — these are NEVER synced:
 
@@ -27,9 +22,6 @@ profile's, except denylisted ones; `env` converges both ways for non-identity
 keys — main's keys overwrite the profile's, and a non-identity key main no
 longer carries is DELETED from the profile. Identity keys are exempt: main
 never carries them, so their absence from main is not evidence of deletion.
-Deletion propagation landed 2026-09-24 — before it, `env` was additive-only,
-so three tokens removed from main's env survived in all 15 profile files and
-had to be cleared by hand (sync's own merge would never converge them).
 Profile-only TOP-LEVEL keys (absent from main) are
 PRESERVED — sync is additive at the top level and never deletes them;
 --check lists them so drift stays visible. Nested collections inside a
@@ -38,16 +30,13 @@ preserved item-by-item: the whole key converges to main's value, and any
 profile-only nested entries dropped that way are listed (detail under
 --check, count on write) so the loss is visible, never silent.
 
---- Layer 2: per-profile `.claude.json` behavior keys (added 2026-08-17) ---
+--- Layer 2: per-profile `.claude.json` behavior keys ---
 
 settings.json is not the only per-profile config layer. Claude Code also
 keeps a `<config-dir>/.claude.json` per profile (`~/.claude.json` for the
 main one), and a handful of BEHAVIOR settings live only there — e.g.
-`workflowSizeGuideline`. On 2026-08-17 that key was set to "small" on the
-main profile while 10/11 third-party profiles had no copy at all; a Kimi
-session then fanned a Dynamic Workflow out to 30+ agents with no size
-guidance in its system prompt. So this script ALSO converges the behavior
-slice of each profile's `.claude.json`.
+`workflowSizeGuideline`. This script converges that behavior slice for each
+profile.
 
 That file mixes three kinds of keys, and the classifier — not a hand
 maintained full list — is the safety mechanism, because new keys appear
@@ -64,16 +53,10 @@ alone would silently miss the next one:
    per run, until a human classifies it: move it into BEHAVIOR_KEYS,
    teach is_state_key() its pattern, or park it in GRAY_ACKNOWLEDGED
    with a reason. This is the tripwire that surfaces the next
-   `workflowSizeGuideline` the day it appears, instead of after the
-   next incident.
+   behavior preference that would otherwise be missed.
 
-Write-safety for this layer, measured before shipping (2026-08-17): a
-marker key written into an ACTIVE profile's `.claude.json` survived 30+
-minutes of the running harness rewriting the file — writes are merged,
-not full-file clobbers, and SessionStart re-runs make the sync convergent
-regardless. Backup + atomic replace + post-write validation apply here
-too; the main profile's own `.claude.json` is never written (it is the
-SSOT), and a profile missing `.claude.json` is skipped, never created.
+Write with a backup, atomic replacement and post-write validation. The
+default profile is the source; a profile missing its state file is skipped.
 
 Modes — the flag set selects write-vs-audit and strict-vs-lenient, and nothing
 else. Scope is EVERY profile in all of them:
@@ -94,13 +77,8 @@ else. Scope is EVERY profile in all of them:
               would otherwise fake-green the audit) or a profile could not be
               read. `--check --all` is the same audit.
 
-Scope used to mean "the profile this session happens to live in" for the
-argument-free call, and nothing ran `--all` on a schedule — so a hook added to
-the main profile only reached the profiles that had started a session since.
-Measured 2026-09-19: `llm-entry-guard` registered on 4/14 profiles, three more
-hooks on 5-6/14, and no output anywhere naming the gap. The default is
-therefore "converge everything": the next profile to start a session carries
-the backlog for every profile that had not.
+Cover all profiles so a profile that has not started a new session still
+receives the latest configuration.
 
 Three things make that default safe to have, and each one used to be derived
 from `interactive = bool(args)` or from the single-profile scope:
@@ -169,11 +147,8 @@ PROFILES_ROOT = Path(os.environ.get("CLAUDE_PROFILES_ROOT", str(HOME / ".claude-
 DENYLIST = {"model", "advisorModel"}
 BACKUP_SUFFIX = ".sync-backup"
 
-# The harness's per-config state file lives at an ASYMMETRIC path (verified
-# on disk 2026-08-17): the main profile's is `~/.claude.json` (sibling of
-# the config dir), while each third-party profile's is INSIDE its config
-# dir (`~/.claude-profiles/<name>/.claude.json`). A stale pre-migration
-# copy at `~/.claude/.claude.json` (April) is NOT the live file.
+# The main state file sits next to the config directory. Separate profiles
+# keep the state file inside their own config directories.
 MAIN_JSON = MAIN_DIR.parent / f"{MAIN_DIR.name}.json"
 
 # ---------------------------------------------------------------------------
@@ -182,15 +157,9 @@ MAIN_JSON = MAIN_DIR.parent / f"{MAIN_DIR.name}.json"
 # BEHAVIOR_KEYS is an ALLOWLIST of confirmed behavior settings — keys whose
 # value a user sets once and expects everywhere. Each entry must carry a
 # one-line reason so future classifiers can re-derive the intent.
-# Calibrated against the live key census on 2026-08-17: main's file held
-# 102 keys, classified 7 behavior / 91 state / 4 acknowledged-gray /
-# 0 unclassified (reproduce: classify every top-level key of ~/.claude.json
-# with BEHAVIOR_KEYS + is_state_key() + GRAY_ACKNOWLEDGED).
 # ---------------------------------------------------------------------------
 BEHAVIOR_KEYS = {
-    # Workflow fan-out scale guidance injected into the system prompt; absent
-    # in 10/11 profiles on 2026-08-17 and a Kimi session fanned one Dynamic
-    # Workflow out to 30+ agents with no constraint.
+    # Workflow fan-out guidance supplied to the session.
     "workflowSizeGuideline",
     # Pure UI / interaction preferences with identical meaning per profile:
     "agentPushNotifEnabled",   # push notification when an agent needs input
@@ -199,15 +168,8 @@ BEHAVIOR_KEYS = {
     "fleetViewGroupMode",      # agent fleet view grouping
     "prStatusFooterEnabled",   # PR status in the footer
     "deepLinkTerminal",        # terminal for deep links
-    "showExpandedTodos",       # todo list expanded/collapsed display (bool, 2026-09-13)
-    # MCP server registry. Tooling, not identity: the 2026-07-18 directive
-    # ("same functionality as main except model/provider") covers it, and a
-    # server registered once should be callable from every profile. It sat in
-    # STATE_EXACT beside userID/oauthAccount until 2026-09-18, which was a
-    # category error -- those name WHO a profile is, this names what it can
-    # call. All profiles live under one $HOME as one OS user, so propagating a
-    # server's env keys crosses no trust boundary. Merged, not replaced: see
-    # MERGE_KEYS.
+    "showExpandedTodos",       # todo list expanded/collapsed display (bool)
+    # Merge the server registry by name so profile-specific servers survive.
     "mcpServers",
 }
 
@@ -238,7 +200,7 @@ STATE_EXACT = {
     # Which MCP servers this profile has already shown the "needs authentication"
     # notice for. Same family as seenNotifications: syncing it would mark the
     # notice as delivered in a profile that never showed it, suppressing the one
-    # prompt that tells you an OAuth server is unauthorized (2026-09-18).
+    # prompt that tells you an OAuth server is unauthorized.
     "mcpNeedsAuthNoticed",
     "installMethod", "officialMarketplaceAutoInstallAttempted",
     "officialMarketplaceAutoInstalled", "autoUpdatesProtectedForNative",
@@ -247,9 +209,9 @@ STATE_EXACT = {
     "announcementImpressions", "clientDataCacheSlots", "groveConfigCache",
     "fotwUpsellFulfilled",
     # 按 profile 记的「自动模式环境设置」拒绝计数器（{"denials": N}），同步会把
-    # main 的计数抹到别的 profile（2026-09-13 分类）。
+    # main 的计数抹到别的 profile。
     "autoModeEnvSetup",
-    # diff 侧栏开/合状态，纯瞬态 UI 状态（2026-09-13 分类）。
+    # diff 侧栏开/合状态，纯瞬态 UI 状态。
     "diffSidebarOpen",
 }
 STATE_PREFIX = ("cached", "has", "num", "unpin", "remotecontrol")
@@ -257,11 +219,9 @@ STATE_SUBSTR = (
     "cache", "count", "seen", "dismissed", "fulfilled", "impressions",
     "watermark", "upsell", "nudge", "usage", "oauth", "apikey", "last",
     "tip", "token", "credential", "secret", "migration", "declin",
-    # 「已回答某一次性提示」的时间戳家族（XxxAnsweredAt），永不同步（2026-09-13）。
+    # 「已回答某一次性提示」的时间戳家族（XxxAnsweredAt），永不同步。
     "answeredat",
-    # 「已看过某一次性链接/提示」的时间戳标记（grantLinksNoted：main-only 毫秒
-    # 时间戳，8 个第三方 profile 全缺；同步即把 main 的「已看过」抹到没看过的
-    # profile 并吞掉其首见提示）。与 answeredat 同族（2026-12-20 分类）。
+    # Keep one-time notice acknowledgements local to the profile.
     "noted",
 )
 
@@ -428,9 +388,7 @@ def sync_profile(profile_dir: Path, write: bool):
     convergence is intentional, but it must be VISIBLE, not silent.
 
     env_removed lists the profile's non-identity env keys deleted because
-    main no longer carries them. Before deletion propagation (2026-09-24)
-    the env merge was additive-only, so a token removed from main's env
-    survived in every profile forever.
+    main no longer carries them.
     """
     target = profile_dir / "settings.json"
     main = load(MAIN_DIR / "settings.json")
@@ -555,14 +513,6 @@ def _looks_like_profile(p: Path) -> bool:
 
 def _profile_dirs_to_converge():
     """Every profile that must converge — all of them, in every mode.
-
-    Scope used to mean "the profile this session happens to live in" for the
-    argument-free SessionStart call, and nothing ran `--all` on a schedule, so
-    a hook added to the main profile only reached profiles that had started a
-    session since (2026-09-19: `llm-entry-guard` on 4/14 profiles, three more
-    hooks on 5-6/14, no output naming the gap). Converging everything means
-    the next profile to start a session carries the backlog for every profile
-    that has not.
 
     $CLAUDE_CONFIG_DIR is unioned in rather than replacing the enumeration: a
     profile may live outside PROFILES_ROOT, and it must not be skipped for

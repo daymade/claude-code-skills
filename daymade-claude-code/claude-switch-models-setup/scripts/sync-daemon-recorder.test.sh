@@ -89,10 +89,7 @@ grep -q "PREMATURE-EXIT" "$D/source-sync.failures.log" && grep -q "FAILED exit=1
   && ok "the two kinds stay distinguishable" || bad "the two kinds blurred together"
 
 echo "== case 9: 历史残留不得冒充本次失败原因（假阳性方向）=="
-# A silent failure must not inherit the previous pass's traceback. err.log is
-# launchd's append-only stderr, so a naive tail -n 1 blames whatever failed last
-# time — measured 2026-09-21: exit 1 with zero stderr recorded the previous
-# run's "duplicate source skill name" line.
+# A silent failure must not inherit the previous pass's traceback.
 D=$(fresh_log)
 mkdir -p "$D"
 printf 'Traceback (most recent call last):\nValueError: an OLD failure from a previous pass\n' \
@@ -132,10 +129,7 @@ else
 fi
 
 echo "== case 11: 本轮新 stderr 不带尾换行也必须归因本轮 =="
-# wc -l 数的是换行符。本轮追加一段没有尾换行的 stderr 时 err_after == err_before,
-# 会被判成"本轮没写任何 stderr",真实原因整个丢掉——一个旧实现没有、修 snapshot
-# 时新引入的信息损失(独立审阅 2026-09-21 指出,本部署不可达但无 case 覆盖)。
-# 判据用字节数,所以下面这个 fixture 必须被归因。
+# 以字节数识别本轮写入，覆盖没有尾换行的 stderr。
 D=$(fresh_log)
 mkdir -p "$D"
 printf 'ValueError: an OLD failure from a previous pass\n' > "$D/source-sync.err.log"

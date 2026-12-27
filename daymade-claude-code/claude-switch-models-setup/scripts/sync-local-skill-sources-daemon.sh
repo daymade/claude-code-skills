@@ -14,6 +14,14 @@ PLIST_PATH="$HOME/Library/LaunchAgents/${LABEL}.plist"
 LOG_DIR="$HOME/Library/Logs/claude-switch-models-setup"
 RUNTIME_DIR="$HOME/.config/claude-switch-models-setup/python"
 INTERPRETER_FILE="$HOME/.config/claude-switch-models-setup/runtime-python.path"
+MANAGED_BINDING="${CLAUDE_BASE_DIR:-$HOME/.claude}/.daymade-managed-sources"
+
+require_installed_binding() {
+    if { [ -e "$MANAGED_BINDING" ] || [ -L "$MANAGED_BINDING" ]; } && [ -z "${DAYMADE_MANAGED_SOURCE_FILE+x}" ]; then
+        echo "ERROR: managed watcher requires its declaration environment binding." >&2
+        return 2
+    fi
+}
 
 load_interpreter() {
     if [ ! -f "$INTERPRETER_FILE" ]; then
@@ -29,17 +37,48 @@ load_interpreter() {
 }
 
 run_sync() {
+    require_installed_binding
     load_interpreter
-    # The Python commands serialize through their shared PID-aware lock.
-    # A second shell lock used to silently discard a pending registration event.
-    "$SYNC_PYTHON" "$SCRIPT_DIR/sync-local-skill-sources.py" --apply --quiet
-    if [ -f "$SCRIPT_DIR/claude-plugins-sync.py" ]; then
-        "$SYNC_PYTHON" "$SCRIPT_DIR/claude-plugins-sync.py" >/dev/null
+    # The source helper holds the shared writer lock across both phases.
+    if [ -f "$SCRIPT_DIR/claude-plugins-sync.py" ] || [ -L "$SCRIPT_DIR/claude-plugins-sync.py" ]; then
+        "$SYNC_PYTHON" "$SCRIPT_DIR/sync-local-skill-sources.py" --apply --quiet \
+            --claude-dir "${CLAUDE_BASE_DIR:-$HOME/.claude}" --sync-profiles >/dev/null
+    elif [ "${DAYMADE_MANAGED_SOURCE_FILE+x}" ]; then
+        echo "ERROR: managed source sync requires the paired profile helper." >&2
+        return 2
+    else
+        "$SYNC_PYTHON" "$SCRIPT_DIR/sync-local-skill-sources.py" --apply --quiet
     fi
     /bin/date -u '+source-sync verified links and profiles at %Y-%m-%dT%H:%M:%SZ'
 }
 
 install_launchagent() {
+    require_installed_binding
+    local watch_paths installed_binding
+    if installed_binding="$(/usr/bin/plutil -extract EnvironmentVariables.DAYMADE_MANAGED_SOURCE_FILE raw -o - "$PLIST_PATH" 2>/dev/null)"; then
+        if [ "${DAYMADE_MANAGED_SOURCE_FILE-}" != "$installed_binding" ] || [ -z "$installed_binding" ]; then
+            echo "ERROR: retain the installed managed source declaration binding before reinstalling." >&2
+            return 2
+        fi
+    fi
+    if [ "${DAYMADE_MANAGED_SOURCE_FILE+x}" ]; then
+        if [ ! -f "$SCRIPT_DIR/claude-plugins-sync.py" ]; then
+            echo "ERROR: managed source sync requires the paired profile helper." >&2
+            return 2
+        fi
+        if [ "${CLAUDE_BASE_DIR:-$HOME/.claude}" != "$HOME/.claude" ]; then
+            echo "ERROR: managed watcher installation requires the default Claude base directory." >&2
+            return 2
+        fi
+        # Check before creating installer state or touching the existing job.
+        if [ -f "$INTERPRETER_FILE" ]; then
+            load_interpreter
+        else
+            SYNC_PYTHON=/usr/bin/python3
+        fi
+        "$SYNC_PYTHON" "$SCRIPT_DIR/sync-local-skill-sources.py" --print-watch-paths >/dev/null
+        "$SYNC_PYTHON" "$SCRIPT_DIR/sync-local-skill-sources.py" --bind-managed-sources
+    fi
     mkdir -p "$HOME/Library/LaunchAgents" "$LOG_DIR"
     # Only installation invokes a package manager. Runtime uses an absolute
     # interpreter inside this installer's directory, unaffected by other tools.
@@ -51,7 +90,6 @@ install_launchagent() {
     mv "$interpreter_temp" "$INTERPRETER_FILE"
     load_interpreter
 
-    local watch_paths
     watch_paths="$HOME/.claude/settings.json
 $HOME/.claude/plugins/installed_plugins.json
 $("$SYNC_PYTHON" "$SCRIPT_DIR/sync-local-skill-sources.py" --print-watch-paths)"
@@ -203,6 +241,18 @@ plist = {
     "StandardOutPath": str(Path(os.environ["LOG_DIR"]) / "source-sync.out.log"),
     "StandardErrorPath": str(Path(os.environ["LOG_DIR"]) / "source-sync.err.log"),
 }
+managed_binding = os.environ.get("DAYMADE_MANAGED_SOURCE_FILE")
+if managed_binding is not None:
+    try:
+        with open(os.environ["PLIST_PATH"], "rb") as fh:
+            old_env = plistlib.load(fh).get("EnvironmentVariables", {})
+    except FileNotFoundError:
+        old_env = {}
+    if not isinstance(old_env, dict):
+        sys.exit("ERROR: existing LaunchAgent environment is not a dictionary.")
+    if old_env.get("DAYMADE_MANAGED_SOURCE_FILE", managed_binding) != managed_binding:
+        sys.exit("ERROR: the installed managed source declaration binding changed.")
+    plist["EnvironmentVariables"] = {**old_env, "DAYMADE_MANAGED_SOURCE_FILE": managed_binding}
 with open(os.environ["PLIST_PATH"], "wb") as fh:
     plistlib.dump(plist, fh)
 PY

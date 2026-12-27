@@ -81,7 +81,7 @@ INSTALLATION.md
 *.backup-*
 *~
 
-# Private/commercial skills (moved to claude-code-skills-pro)
+# Private/commercial skills
 seo-expert/
 video-creator/
 /jsonl-viewer/

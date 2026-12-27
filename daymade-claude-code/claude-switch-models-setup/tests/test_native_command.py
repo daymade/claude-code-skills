@@ -100,8 +100,11 @@ class NativeCommandTests(unittest.TestCase):
                     self.assertIn("[LAUNCH] Profile: synthetic", result.stdout)
                     self.assertIn("NATIVE_STDERR", result.stderr)
                     calls = [json.loads(line) for line in self.sync_log.read_text().splitlines()]
-                    self.assertEqual(calls, [["sync-local-skill-sources.py", "--apply", "--quiet"],
-                                             ["claude-plugins-sync.py", "--profile", "synthetic"]])
+                    self.assertEqual(calls, [[
+                        "sync-local-skill-sources.py", "--apply", "--quiet",
+                        "--claude-dir", str(self.settings.parent.parent),
+                        "--sync-profiles", "--profile", "synthetic",
+                    ]])
                     if callback:
                         events = self.events.read_text()
                         self.assertEqual(len(events.splitlines()), 1)
@@ -159,7 +162,14 @@ class NativeCommandTests(unittest.TestCase):
     def test_setup_failure_does_not_continue_into_either_native_entry(self):
         for failed in ("sync-local-skill-sources.py", "claude-plugins-sync.py"):
             for name in ("sync-local-skill-sources.py", "claude-plugins-sync.py"):
-                (self.helpers / name).write_text("raise SystemExit(" + ("9" if name == failed else "0") + ")\n")
+                body = "raise SystemExit(9)\n"
+                if name == "sync-local-skill-sources.py" and name != failed:
+                    body = (
+                        "import runpy, sys\nfrom pathlib import Path\n"
+                        "assert '--sync-profiles' in sys.argv\n"
+                        "runpy.run_path(str(Path(__file__).with_name('claude-plugins-sync.py')))\n"
+                    )
+                (self.helpers / name).write_text(body)
             for shell in self.shells():
                 for callback in (False, True):
                     for errexit in (False, True):

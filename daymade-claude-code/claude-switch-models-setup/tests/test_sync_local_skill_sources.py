@@ -27,6 +27,480 @@ sys.modules[SPEC.name] = sync
 SPEC.loader.exec_module(sync)
 
 
+class ManagedSourceTests(unittest.TestCase):
+    def test_required_declaration_rejects_partial_sources_and_object_store_drift(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            base = root / "claude"
+            registry = base / "plugins" / "known_marketplaces.json"
+            registry.parent.mkdir(parents=True)
+            repos = []
+            registrations = {}
+            for name in ("daymade-skills", "example-market-a", "example-market-b"):
+                repo = root / name
+                repo.mkdir()
+                subprocess.run(["git", "init", "--quiet", str(repo)], check=True)
+                manifest = repo / ".claude-plugin" / "marketplace.json"
+                manifest.parent.mkdir()
+                manifest.write_text(json.dumps({"name": name, "plugins": []}))
+                registrations[name] = sync.marketplace_directory_registration(repo)
+                repos.append(repo)
+            registry.write_text(json.dumps(registrations))
+            (registry.parent / "installed_plugins.json").write_text('{"plugins": {}}')
+            (base / "settings.json").write_text('{}')
+            path = root / "managed-sources.json"
+            rows = [sync.managed_repo_identity(repo) for repo in repos]
+
+            with mock.patch.dict(os.environ, {sync.MANAGED_SOURCE_ENV: str(path)}):
+                with self.assertRaisesRegex(sync.ManagedSourceError, "declaration"):
+                    sync.managed_source_snapshot(base)
+                path.write_text(json.dumps({"schema_version": 1, "sources": rows[:1]}))
+                path.chmod(0o600)
+                with self.assertRaisesRegex(sync.ManagedSourceError, "declaration"):
+                    sync.managed_source_snapshot(base)
+                path.write_text(json.dumps({"schema_version": 1, "sources": rows}))
+                self.assertEqual(sync.managed_source_snapshot(base).repos, tuple(repos))
+                with self.assertRaisesRegex(sync.ManagedSourceError, "--repo"):
+                    sync.managed_source_snapshot(base, repos[:1])
+                with self.assertRaisesRegex(sync.ManagedSourceError, "before enabling"):
+                    sync.managed_source_snapshot(base, require_enrolled=True)
+                sync.bind_managed_sources(base, sync.managed_source_snapshot(base))
+                self.assertEqual(sync.managed_source_snapshot(base, require_enrolled=True).repos, tuple(repos))
+                with mock.patch.dict(os.environ):
+                    os.environ.pop(sync.MANAGED_SOURCE_ENV)
+                    with self.assertRaisesRegex(sync.ManagedSourceError, "environment binding"):
+                        sync.managed_source_snapshot(base)
+                objects = repos[1] / ".git" / "objects"
+                objects.rename(objects.with_name("prior-objects"))
+                objects.mkdir()
+                with self.assertRaisesRegex(sync.ManagedSourceError, "object directory"):
+                    sync.managed_source_snapshot(base)
+
+
+class LedgerBackupTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name).resolve()
+        self.claude = self.root / "base"
+        self.plugins = self.claude / "plugins"
+        self.plugins.mkdir(parents=True)
+        self.ledger = self.plugins / "installed_plugins.json"
+        source_dir = self.root / "bundle"
+        source_dir.mkdir()
+        plugin = sync.PluginSource("market", "bundle", "2.0.0", source_dir)
+        self.plugin = plugin
+        self.sources = [sync.MarketplaceSource("market", self.root, {plugin.plugin_id: plugin}, {})]
+        old = {"plugins": {plugin.plugin_id: [{"version": "1.0.0", "fixture": True}]}}
+        self.original = (json.dumps(old) + "\n").encode()
+        self.ledger.write_bytes(self.original)
+
+    def backup(self, stamp):
+        return self.ledger.with_name(f"{self.ledger.name}.source-sync-backup-{stamp}")
+
+    def history(self, count):
+        entries = [self.backup(f"20000101-0000{index:02d}") for index in range(count)]
+        for index, path in enumerate(reversed(entries)):
+            path.write_text(json.dumps({"historical": index}))
+            os.utime(path, (index + 1, index + 1))
+        return entries
+
+    def run_cache(self, apply, *, stamp="20000102-000000"):
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            sync.sync_claude_cache(self.claude, self.sources, stamp, apply)
+        return output.getvalue()
+
+    @staticmethod
+    def reported_paths(output, action):
+        prefix = f"{action} JSON backup: "
+        return [Path(line[len(prefix):]) for line in output.splitlines() if line.startswith(prefix)]
+
+    def test_preview_and_apply_agree_across_retention_boundary(self):
+        for count in (0, 18, 19, 20, 21, 24):
+            with self.subTest(existing=count):
+                self.ledger.write_bytes(self.original)
+                entries = self.history(count)
+                fresh = self.backup("20000102-000000")
+                expected_retained = sorted([*entries, fresh])
+                before = {path: path.read_bytes() for path in self.plugins.iterdir()
+                          if path.is_file()}
+
+                preview = self.run_cache(False)
+                self.assertIn(f"DRY backup JSON: {self.ledger} -> {fresh}", preview)
+                self.assertEqual(self.reported_paths(preview, "DRY retain"), expected_retained)
+                self.assertEqual(self.reported_paths(preview, "DRY prune"), [])
+                self.assertEqual(before, {path: path.read_bytes() for path in self.plugins.iterdir()
+                                          if path.is_file()})
+
+                applied = self.run_cache(True)
+                self.assertEqual(self.reported_paths(applied, "retain"), expected_retained)
+                self.assertEqual(self.reported_paths(applied, "prune"), [])
+                self.assertEqual(sorted(self.plugins.glob("*.source-sync-backup-*")), expected_retained)
+                self.assertEqual(fresh.read_bytes(), self.original)
+                self.assertTrue(all(path.read_bytes() == before[path]
+                                    for path in expected_retained if path != fresh))
+                installed = json.loads(self.ledger.read_bytes())["plugins"][self.plugin.plugin_id][0]
+                self.assertEqual(installed["version"], "2.0.0")
+                self.assertTrue(installed["fixture"])
+                self.assertEqual(Path(installed["installPath"]).resolve(), self.plugin.source_dir)
+                repeat_before = {path: (path.read_bytes(), path.stat().st_ino)
+                                 for path in expected_retained}
+                self.assertNotIn("backup JSON:", self.run_cache(False))
+                self.assertNotIn("backup JSON:", self.run_cache(True))
+                self.assertEqual(sorted(self.plugins.glob("*.source-sync-backup-*")), expected_retained)
+                self.assertEqual({path: (path.read_bytes(), path.stat().st_ino)
+                                  for path in expected_retained}, repeat_before)
+                for path in expected_retained:
+                    path.unlink()
+
+    def test_missing_ledger_or_plugins_directory_leaves_state_untouched(self):
+        self.ledger.unlink()
+        for directory_exists in (True, False):
+            with self.subTest(directory_exists=directory_exists):
+                if not directory_exists:
+                    self.plugins.rmdir()
+                for apply in (False, True):
+                    with self.assertRaises(FileNotFoundError):
+                        self.run_cache(apply)
+                    self.assertEqual(self.plugins.exists(), directory_exists)
+                    self.assertFalse(self.ledger.exists())
+                    if directory_exists:
+                        self.assertEqual(list(self.plugins.iterdir()), [])
+
+    def test_prospective_backup_sorts_with_existing_history(self):
+        entries = self.history(3)
+        fresh = self.backup("20000101-000001.retry-1")
+        expected = sorted([*entries, fresh])
+        preview = self.run_cache(False, stamp="20000101-000001")
+        self.assertEqual(self.reported_paths(preview, "DRY retain"), expected)
+        self.assertEqual(self.reported_paths(preview, "DRY prune"), [])
+        applied = self.run_cache(True, stamp="20000101-000001")
+        self.assertEqual(self.reported_paths(applied, "retain"), expected)
+        self.assertEqual(sorted(self.plugins.glob("*.source-sync-backup-*")), expected)
+
+    def test_live_registry_aliases_to_history_are_not_replaced(self):
+        historic = self.history(1)[0]
+        historic.write_bytes(self.original)
+        marketplaces = self.plugins / "known_marketplaces.json"
+        marketplaces.symlink_to(historic)
+        self.ledger.unlink()
+        self.ledger.symlink_to(historic.name)
+        before = [(os.readlink(path), path.lstat().st_ino) for path in (self.ledger, marketplaces)]
+        for apply in (False, True):
+            with self.assertRaisesRegex(ValueError, "points to a ledger backup"):
+                self.run_cache(apply)
+            with self.assertRaisesRegex(ValueError, "points to a ledger backup"):
+                sync.sync_known_marketplaces(self.claude, self.sources, apply)
+        self.assertEqual([(os.readlink(path), path.lstat().st_ino)
+                          for path in (self.ledger, marketplaces)], before)
+        self.assertEqual(historic.read_bytes(), self.original)
+        self.assertFalse((self.plugins / "cache").exists())
+
+    def test_retry_suffix_orders_numerically_and_keeps_nonmanaged_entries(self):
+        stamp = "20000102-000000"
+        older = self.history(1)[0]
+        manual = self.backup("manual")
+        manual.write_text("unmanaged")
+        target = self.root / "target"
+        target.write_text("outside the rotation")
+        dangling = self.backup("20000101-000080")
+        dangling.symlink_to(self.root / "missing")
+        collision = self.backup(stamp)
+        collision.symlink_to(target)
+        directory = self.backup(f"{stamp}.retry-3")
+        directory.mkdir()
+        retry_9 = self.backup(f"{stamp}.retry-9")
+        retry_10 = self.backup(f"{stamp}.retry-10")
+        retry_9.write_text("ninth")
+        retry_10.write_text("tenth")
+        fresh = self.backup(f"{stamp}.retry-11")
+
+        expected = sorted([older, manual, dangling, collision, directory, retry_9, retry_10, fresh])
+        preview = self.run_cache(False, stamp=stamp)
+        self.assertEqual(self.reported_paths(preview, "DRY retain"), expected)
+        self.assertEqual(self.reported_paths(preview, "DRY prune"), [])
+        applied = self.run_cache(True, stamp=stamp)
+        self.assertEqual(self.reported_paths(applied, "retain"), expected)
+
+        self.assertTrue(older.is_file())
+        self.assertEqual(retry_9.read_text(), "ninth")
+        self.assertEqual(retry_10.read_text(), "tenth")
+        self.assertEqual(fresh.read_bytes(), self.original)
+        self.assertEqual(os.readlink(collision), str(target))
+        self.assertEqual(target.read_text(), "outside the rotation")
+        self.assertTrue(dangling.is_symlink())
+        self.assertTrue(directory.is_dir())
+        self.assertEqual(manual.read_text(), "unmanaged")
+
+    def profile_owner(self):
+        profile_script = SCRIPT.with_name("claude-plugins-sync.py")
+        spec = importlib.util.spec_from_file_location("profile_sync_for_retention", profile_script)
+        profile = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(profile)
+        patch = mock.patch.multiple(profile, BASE_PLUGINS=self.plugins, DRY=False)
+        patch.start()
+        self.addCleanup(patch.stop)
+        return profile
+
+    def test_profile_owner_keeps_original_and_dangling_links_and_adds_new_one(self):
+        profile = self.profile_owner()
+        profile_dir = self.root / "profile"
+        profile_plugins = profile_dir / "plugins"
+        profile_plugins.mkdir(parents=True)
+        (profile_plugins / profile.KM).write_text("{}")
+        entries = self.history(21)
+        with contextlib.redirect_stdout(io.StringIO()):
+            profile.ensure_structure(profile_dir)
+        links = [profile_plugins / path.name for path in entries]
+
+        # Even when the source name exists, an occupied profile backup link is historical.
+        links[0].unlink()
+        links[0].symlink_to("../missing-copy")
+        missing_backup = self.backup("20000101-000080")
+        dangling = profile_plugins / missing_backup.name
+        dangling.symlink_to(missing_backup)
+        alias = profile_plugins / "alias-to-old-history"
+        alias.symlink_to(missing_backup)
+        uppercase = profile_plugins / self.backup("20000101-000081").name.upper()
+        uppercase.symlink_to(self.plugins / "absent-item")
+        stale = profile_plugins / "ordinary-stale-content"
+        stale.symlink_to(self.plugins / stale.name)
+        protected = [*links, dangling, alias, uppercase]
+        before = [(os.readlink(path), path.lstat().st_ino) for path in protected]
+
+        self.run_cache(True)
+        new_backup = self.backup("20000102-000000")
+        new_link = profile_plugins / new_backup.name
+        dry = io.StringIO()
+        with mock.patch.object(profile, "DRY", True), contextlib.redirect_stdout(dry):
+            profile.ensure_structure(profile_dir)
+        self.assertIn(f"+ symlink {new_backup.name}", dry.getvalue())
+        self.assertFalse(new_link.is_symlink())
+        self.assertTrue(stale.is_symlink())
+        for _ in range(2):
+            with contextlib.redirect_stdout(io.StringIO()):
+                profile.ensure_structure(profile_dir)
+            self.assertEqual([(os.readlink(path), path.lstat().st_ino) for path in protected], before)
+            self.assertEqual(new_link.resolve(strict=True), new_backup)
+            self.assertFalse(stale.is_symlink())
+            self.run_cache(True)  # unchanged ledger retains the source and profile histories
+
+    def test_profile_layout_migration_would_hide_history_and_refuses(self):
+        profile = self.profile_owner()
+        legacy = self.root / "legacy-plugins"
+        legacy.mkdir()
+        history = legacy / self.backup("20000101-000088").name
+        history.symlink_to("../missing")
+        snapshot = (os.readlink(history), history.lstat().st_ino)
+        profile_dir = self.root / "legacy-profile"
+        profile_dir.mkdir()
+        plugins_dir = profile_dir / "plugins"
+        for as_symlink in (True, False):
+            with self.subTest(as_symlink=as_symlink):
+                if as_symlink:
+                    plugins_dir.symlink_to(legacy)
+                else:
+                    plugins_dir.unlink()
+                    legacy.rename(plugins_dir)
+                for dry in (True, False):
+                    with mock.patch.object(profile, "DRY", dry):
+                        with self.assertRaisesRegex(ValueError, "contains ledger backup history"):
+                            profile.ensure_structure(profile_dir)
+                    current = plugins_dir / history.name
+                    self.assertEqual((os.readlink(current), current.lstat().st_ino), snapshot)
+                self.assertEqual(plugins_dir.is_symlink(), as_symlink)
+                self.assertEqual(list(profile_dir.glob("plugins.pre-sync-*")), [])
+
+    def test_profile_can_migrate_a_whole_directory_link_to_the_shared_store(self):
+        profile = self.profile_owner()
+        entries = self.history(2)
+        before = [path.read_bytes() for path in entries]
+        profile_dir = self.root / "legacy-shared-profile"
+        profile_dir.mkdir()
+        plugins_dir = profile_dir / "plugins"
+        plugins_dir.symlink_to(self.plugins)
+        with contextlib.redirect_stdout(io.StringIO()):
+            profile.ensure_structure(profile_dir)
+        self.assertFalse(plugins_dir.is_symlink())
+        self.assertEqual([(plugins_dir / path.name).resolve(strict=True) for path in entries], entries)
+        self.assertEqual([path.read_bytes() for path in entries], before)
+
+    def test_shared_profile_refuses_filtered_history_and_dangling_history(self):
+        profile = self.profile_owner()
+        profile_dir = self.root / "legacy-shared-profile"
+        profile_dir.mkdir()
+        plugins = profile_dir / "plugins"
+        plugins.symlink_to(self.plugins)
+        for suffix in ("manual.bak", "dangling"):
+            with self.subTest(suffix=suffix):
+                history = self.backup(suffix)
+                if suffix.endswith(".bak"):
+                    history.write_text("profile-visible history")
+                else:
+                    history.symlink_to("../missing-history")
+                visible = plugins / history.name
+                before = (plugins.lstat(), visible.lstat())
+                for dry in (True, False):
+                    with mock.patch.object(profile, "DRY", dry):
+                        with self.assertRaisesRegex(ValueError, "contains ledger backup history"):
+                            profile.ensure_structure(profile_dir)
+                    self.assertEqual((plugins.lstat().st_ino, visible.lstat().st_ino),
+                                     tuple(entry.st_ino for entry in before))
+                    self.assertEqual(plugins.readlink(), self.plugins)
+                if history.is_symlink():
+                    self.assertEqual(visible.readlink(), Path("../missing-history"))
+                else:
+                    self.assertEqual(visible.read_text(), "profile-visible history")
+                history.unlink()
+
+    def test_profile_cache_links_resolve_history_chains_and_handle_cycles(self):
+        profile = self.profile_owner()
+        history = self.history(1)[0]
+        (self.plugins / "cache").mkdir()
+        (self.plugins / "data").mkdir()
+        profiles = self.root / "profile"
+        plugins = profiles / "plugins"
+        plugins.mkdir(parents=True)
+        (plugins / profile.KM).write_text("{}")
+        middle = self.root / "historic-view"
+        middle.symlink_to(history.relative_to(self.root))
+        alias = plugins / "cache"
+        alias.symlink_to("../../historic-view")
+        missing_alias = plugins / "missing-history-view"
+        middle_missing = self.plugins / "historic-view-missing"
+        middle_missing.symlink_to(self.backup("missing").name)
+        missing_alias.symlink_to(middle_missing)
+        cache_cycle = plugins / "data"
+        cache_cycle.symlink_to(cache_cycle.name)
+        ordinary_stale = plugins / "ordinary-stale"
+        ordinary_stale.symlink_to(self.plugins / "vanished")
+        before = [(path.readlink(), path.lstat().st_ino) for path in (alias, missing_alias)]
+        for dry in (True, False):
+            with mock.patch.object(profile, "DRY", dry), contextlib.redirect_stdout(io.StringIO()):
+                profile.ensure_structure(profiles)
+            self.assertEqual([(path.readlink(), path.lstat().st_ino)
+                              for path in (alias, missing_alias)], before)
+            self.assertEqual(alias.resolve(strict=True), history)
+        self.assertEqual(cache_cycle.resolve(strict=True), self.plugins / "data")
+        self.assertFalse(os.path.lexists(ordinary_stale))
+
+    def test_profile_refuses_history_collisions_before_writing_metadata(self):
+        profile = self.profile_owner()
+        canonical = self.plugins / profile.KM
+        canonical.write_text("{}")
+        (self.claude / profile.SETTINGS).write_text("{}")
+        profiles = self.root / "profiles"
+        plugins = profiles / "sample/plugins"
+        plugins.mkdir(parents=True)
+        historic = plugins / self.backup("20000101-000088").name
+        historic.symlink_to("../missing")
+        marketplace = plugins / profile.KM
+        original = canonical.read_bytes(), canonical.lstat().st_ino
+        with mock.patch.multiple(profile, BASE=self.claude, PROFILES_DIR=profiles):
+            for target_marketplace_alias in (False, True):
+                with self.subTest(target_marketplace_alias=target_marketplace_alias):
+                    if target_marketplace_alias:
+                        marketplace.symlink_to(historic.name)
+                    error = io.StringIO()
+                    with redirect_stderr(error), contextlib.redirect_stdout(io.StringIO()):
+                        self.assertEqual(profile.main(), 2)
+                    self.assertIn("ledger backup", error.getvalue())
+                    self.assertEqual((canonical.read_bytes(), canonical.lstat().st_ino), original)
+                    self.assertEqual(os.readlink(historic), "../missing")
+                    self.assertEqual(marketplace.is_symlink(), target_marketplace_alias)
+
+    def test_combined_sync_refuses_legacy_layout_before_source_writes(self):
+        profile = self.root / "profiles" / "sample" / "plugins"
+        profile.mkdir(parents=True)
+        alias = profile / self.backup("missing").name
+        alias.symlink_to("missing")
+        env = {**os.environ, "CLAUDE_BASE_DIR": str(self.claude),
+               "CLAUDE_PROFILES_DIR": str(profile.parent.parent)}
+        result = subprocess.run(
+            [sys.executable, str(SCRIPT), "--claude-dir", str(self.claude),
+             "--apply", "--sync-profiles", "--profile", "sample"],
+            env=env, text=True, capture_output=True, timeout=10,
+        )
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("contains ledger backup history", result.stderr)
+        self.assertEqual(self.ledger.read_bytes(), self.original)
+        self.assertEqual(list(self.claude.iterdir()), [self.plugins])
+        self.assertEqual(list(self.plugins.iterdir()), [self.ledger])
+        self.assertEqual(alias.readlink(), Path("missing"))
+
+    def test_backup_copy_failure_leaves_original_and_history(self):
+        old = self.history(3)
+        with mock.patch.object(sync.shutil, "copy2", side_effect=OSError("copy failed")):
+            with self.assertRaisesRegex(OSError, "copy failed"):
+                self.run_cache(True)
+        self.assertEqual(self.ledger.read_bytes(), self.original)
+        self.assertTrue(all(path.is_file() for path in old))
+        self.assertFalse(self.backup("20000102-000000").exists())
+        self.assertEqual(list(self.plugins.glob("*.bak-*")), [])
+
+    def test_replace_failure_retains_recovery_and_same_stamp_retry(self):
+        history = self.history(3)
+        tested = self.backup("20000102-000000")
+        old_inode = self.ledger.stat().st_ino
+        with mock.patch.object(sync.os, "replace", side_effect=OSError("ledger replace failed")):
+            with self.assertRaisesRegex(OSError, "ledger replace failed"):
+                self.run_cache(True)
+        self.assertEqual(self.ledger.read_bytes(), self.original)
+        self.assertEqual(self.ledger.stat().st_ino, old_inode)
+        self.assertTrue(all(path.is_file() for path in history))
+        self.assertEqual(tested.read_bytes(), self.original)
+        self.assertEqual(list(self.plugins.glob("*.tmp")), [])
+
+        self.run_cache(True)
+        retry = self.backup("20000102-000000.retry-1")
+        self.assertEqual(retry.read_bytes(), self.original)
+        self.assertEqual(tested.read_bytes(), self.original)
+        self.assertNotEqual(self.ledger.stat().st_ino, old_inode)
+        restored = self.ledger.with_suffix(".restore")
+        shutil.copy2(retry, restored)
+        os.replace(restored, self.ledger)
+        self.assertEqual(self.ledger.read_bytes(), self.original)
+
+    def test_concurrent_backup_occupant_is_not_overwritten(self):
+        entries = self.history(3)
+        target = self.root / "manual.json"
+        target.write_text("manual backup")
+        publish = os.link
+
+        def occupy(source, destination):
+            destination.symlink_to(target)
+            publish(source, destination)
+
+        with mock.patch.object(sync.os, "link", side_effect=occupy):
+            with self.assertRaises(FileExistsError):
+                self.run_cache(True)
+        self.assertEqual(self.ledger.read_bytes(), self.original)
+        self.assertEqual(self.backup("20000102-000000").resolve(), target)
+        self.assertEqual(target.read_text(), "manual backup")
+        self.assertTrue(all(path.is_file() for path in entries))
+
+    def test_ledger_replacement_leaves_a_concurrent_history_entry_alone(self):
+        oldest, second, *_ = self.history(4)
+        target = self.root / "unrelated.json"
+        target.write_text("preserve me")
+        replace = os.replace
+
+        def replace_and_swap(source, destination):
+            replace(source, destination)
+            oldest.unlink()
+            oldest.symlink_to(target)
+
+        with mock.patch.object(sync.os, "replace", side_effect=replace_and_swap):
+            output = self.run_cache(True)
+        self.assertEqual(self.reported_paths(output, "prune"), [])
+        self.assertEqual(oldest.resolve(), target)
+        self.assertEqual(target.read_text(), "preserve me")
+        self.assertTrue(second.is_file())
+        self.assertEqual(self.backup("20000102-000000").read_bytes(), self.original)
+        self.assertNotEqual(self.ledger.read_bytes(), self.original)
+
+
 class SourcePreferenceTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
@@ -215,22 +689,28 @@ class SourcePreferenceTests(unittest.TestCase):
 
 
 class ActiveManifestTests(unittest.TestCase):
-    def test_cmks_marketplace_is_managed_and_discovered_from_common_workspace(self) -> None:
+    def test_default_discovery_excludes_optional_registered_source(self) -> None:
         with tempfile.TemporaryDirectory(prefix="tinkle_skill_sync_") as raw:
             root = Path(raw)
             fake_home = root / "home"
-            repo = fake_home / "workspace" / "md" / "cemakanshan-skills"
+            repo = fake_home / "workspace" / "md" / "optional-checkout"
             (repo / ".claude-plugin").mkdir(parents=True)
             (repo / ".claude-plugin" / "marketplace.json").write_text(
-                json.dumps({"name": "cmks-skills", "plugins": []}),
+                json.dumps({"name": "optional-market", "plugins": []}),
                 encoding="utf-8",
             )
 
+            public = repo.with_name("claude-code-skills")
+            (public / ".claude-plugin").mkdir(parents=True)
+            (public / ".claude-plugin" / "marketplace.json").write_text(
+                json.dumps({"name": "daymade-skills", "plugins": []}), encoding="utf-8"
+            )
+            registry = root / "claude" / "plugins" / "known_marketplaces.json"
+            registry.parent.mkdir(parents=True)
+            registry.write_text(json.dumps({"optional-market": {"installLocation": str(repo)}}))
             with mock.patch.object(sync, "HOME", fake_home):
                 repos = sync.infer_repos(root / "outside" / "sync.py", root / "claude")
-
-            self.assertIn("cmks-skills", sync.LOCAL_MARKETPLACE_NAMES)
-            self.assertEqual(repos, [repo.resolve()])
+            self.assertEqual(repos, [public.resolve()])
 
     def test_active_marketplaces_defaults_to_empty_when_absent(self) -> None:
         """An existing manifest without the key must keep per-skill curation."""
@@ -280,13 +760,13 @@ class ActiveManifestTests(unittest.TestCase):
                     {
                         "schema_version": 2,
                         "active_skills": ["alpha"],
-                        "active_marketplaces": ["cmks-skills"],
+                        "active_marketplaces": ["optional-market"],
                     }
                 ),
                 encoding="utf-8",
             )
-            policy = sync.load_skill_activation_policy(manifest)
-            self.assertEqual(policy.active_marketplaces, ("cmks-skills",))
+            policy = sync.load_skill_activation_policy(manifest, ("optional-market",))
+            self.assertEqual(policy.active_marketplaces, ("optional-market",))
 
     def test_unknown_active_marketplace_fails_before_any_mutation(self) -> None:
         """A typo must abort at manifest load, not silently select nothing."""
@@ -315,11 +795,11 @@ class ActiveManifestTests(unittest.TestCase):
                 plugin_id=f"{name}@{marketplace}",
             )
 
-        alpha = skill("alpha", "cmks-skills")
-        beta = skill("beta", "cmks-skills")
+        alpha = skill("alpha", "optional-market")
+        beta = skill("beta", "optional-market")
         curated = skill("curated", "daymade-skills")
         whole = sync.MarketplaceSource(
-            name="cmks-skills",
+            name="optional-market",
             repo=Path("/tmp/cmks"),
             plugins={},
             skills={"alpha": alpha, "beta": beta},
@@ -331,7 +811,7 @@ class ActiveManifestTests(unittest.TestCase):
             skills={"curated": curated},
         )
         sources = [whole, other]
-        policy = sync.SkillActivationPolicy(("curated",), (), ("cmks-skills",))
+        policy = sync.SkillActivationPolicy(("curated",), (), ("optional-market",))
 
         selected = {
             name
@@ -722,7 +1202,7 @@ class MarketplaceManifestStateTests(unittest.TestCase):
                 "foreign",
             )
             managed = self._manifest_repo(
-                root, json.dumps({"name": "cmks-skills", "plugins": []}), "managed"
+                root, json.dumps({"name": "daymade-skills", "plugins": []}), "managed"
             )
             self.assertEqual(sync.marketplace_name(foreign), "someone-elses-marketplace")
 
@@ -916,7 +1396,7 @@ class MarketplaceManifestStateTests(unittest.TestCase):
                 root, '{"name": "daymade-skills", ', "daymade-skills"
             )
             invalid_repo = self._manifest_repo(
-                root, '{"plugins": []}', "daymade-skills-pro"
+                root, '{"plugins": []}', "other-marketplace"
             )
             with self.assertRaises(sync.UnreadableMarketplaceManifest) as unreadable:
                 sync.marketplace_name(unreadable_repo)
@@ -936,7 +1416,7 @@ class MarketplaceManifestStateTests(unittest.TestCase):
             root = Path(raw)
             absent = self._manifest_repo(root, '{"plugins": []}', "daymade-skills")
             empty = self._manifest_repo(
-                root, '{"name": "", "plugins": []}', "daymade-skills-pro"
+                root, '{"name": "", "plugins": []}', "other-marketplace"
             )
             with self.assertRaises(sync.InvalidMarketplaceManifest) as absent_error:
                 sync.marketplace_name(absent)
@@ -994,7 +1474,7 @@ class MarketplaceManifestStateTests(unittest.TestCase):
             deep = root / "a" / "b" / "c" / "scripts"
             deep.mkdir(parents=True)
             managed = self._manifest_repo(
-                root, json.dumps({"name": "cmks-skills", "plugins": []}), "managed"
+                root, json.dumps({"name": "daymade-skills", "plugins": []}), "managed"
             )
             (root / "claude").mkdir()
             env = {"DAYMADE_SKILL_SOURCE_REPOS": str(managed)}
