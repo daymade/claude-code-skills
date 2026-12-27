@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **skill-creator** (`daymade-skill` v1.85.10 → v1.85.11). Resolve the task's subject and permitted sources before reading reusable context. Keep one-time answers task-scoped, support explicitly authorized and reversible defaults, and verify project switches, continuations, legacy profiles and existing provider authorization gates.
+
 - **skill-governance** (`daymade-skill` v1.85.9 → v1.85.10). Validate frozen Codex Skill audits against the captured marketplace inventory and source preferences. Keep live managed source declarations in force for synchronization.
 
 - **claude-switch-models-setup** (`daymade-claude-code` v5.3.84 → v5.3.86). Preserve all installation ledger backups and existing profile links during ordinary sync, including dangling history links. Preview the new backup alongside the entire retained history, publish the copy without overwriting an existing entry, and atomically replace the ledger. Bind pre-existing managed sources through a private declaration shared by the launcher, watcher, audit and separate cleanup. Discover only the public marketplace by default and require a matching source to prove a backup link reproducible.

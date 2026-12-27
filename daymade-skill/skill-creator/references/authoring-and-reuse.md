@@ -778,7 +778,7 @@ Analyze each example by:
 2. Determining the appropriate level of freedom for Claude
 3. Identifying what scripts, references, and assets would be helpful when executing these workflows repeatedly
 4. Deciding how a user will inspect the result: a concise reply, an existing domain artifact or viewer, or a conditional handoff to `report-with-html` when a visual report would clarify evidence, comparisons, or decisions. For recurring customer reports, plan a first real report and a **post-review template decision**; the approved form lives in user-local data outside the Skill package, never in its `assets/` or an update-owned cache.
-5. Separating self-contained methodology from volatile domain, brand, compliance, or workspace facts: when the Skill must work across projects or clients without hardcoding private repositories or repeating onboarding every session, plan explicit blocking vs. optional context slots and a user-local profile store outside the bundle using [context inversion and persistent local state](context-inversion-and-state.md).
+5. Separate self-contained methodology from volatile domain, brand, compliance, or workspace facts. Plan the minimum blocking and optional slots, bind permitted sources per task, and use a profile store only when authorized persistence is needed. Follow [context inversion and persistent local state](context-inversion-and-state.md).
 
 **Match specificity to task risk:**
 - **High freedom (text instructions)**: Multiple valid approaches exist
