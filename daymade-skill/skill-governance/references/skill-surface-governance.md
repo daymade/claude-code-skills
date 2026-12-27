@@ -691,7 +691,10 @@ list. A source-only or package-only delivery does not authorize local activation
    For a whole-host audit, omit `--required-only`. The audit expands
    `active_marketplaces` through the
    source owner's `--print-source-inventory` resolver. `--source-sync-script`
-   selects that resolver; `--source-inventory-json` supplies a frozen fixture.
+   selects that resolver. For a frozen read-only audit, pass
+   `--source-inventory-json` to validate preferences, selected sources and
+   links against the captured inventory. Use the live resolver and its
+   managed source declaration for live checks on managed installations.
 5. For a retained cold entry, prove it stays absent at each exact discovery alias
    and that its router still resolves a representative resource. Codex exact-path
    disables apply only to those lexical paths, not to new aliases of the source.

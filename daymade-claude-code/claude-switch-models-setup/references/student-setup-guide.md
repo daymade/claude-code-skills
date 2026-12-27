@@ -36,12 +36,11 @@ If you prefer to understand before running, here is the full manual flow:
 
 ### 1. Install the profile manager
 
-Copy these files to `~/.config/claude-switch-models-setup/`:
-
-- `claude-profiles.sh`
-- `claude-plugins-sync.py`
-- `sync-local-skill-sources.py`
-- `sync-local-skill-sources-daemon.sh`
+Follow the
+[installed-bundle source preflight](local-source-sync-architecture.md#first-use-from-an-installed-bundle)
+and run the bundled [setup installer](../scripts/setup.sh) from a stable copy of
+the Skill. It links the helper set and seeds the activation policy. Scan the
+read-only source inventory before starting a profile.
 
 ### 2. Add to your shell config
 
@@ -107,8 +106,8 @@ the exact `ANTHROPIC_BASE_URL` and model name.
 claude-profiles-init
 ```
 
-This creates `~/.claude-profiles/<provider>/` for each settings file.
-It also keeps plugin install state and enabled plugin settings aligned with the default Claude profile.
+This creates `~/.claude-profiles/<provider>/` for each settings file and can run
+the [combined source and profile sync](local-source-sync-architecture.md#first-use-from-an-installed-bundle).
 
 ### 5. Launch
 
@@ -143,7 +142,10 @@ Make sure you reloaded your shell config (`source ~/.zshrc`) or opened a new ter
 
 ### Is this safe? Will it delete my existing Claude setup?
 
-No. The profile manager creates new directories and symlinks. It does not delete or modify your existing `~/.claude/` directory except to add new `settings/<provider>.json` files.
+Initialization creates profile state and shared links. With the source helper
+present, the combined entry can also update the default profile's plugin state.
+Read the [source preflight and write scope](local-source-sync-architecture.md#first-use-from-an-installed-bundle)
+before you initialize or launch.
 
 ### I only want one extra provider, not five
 

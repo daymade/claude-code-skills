@@ -85,8 +85,6 @@ CODEX_MANIFEST = Path(
 # GitHub-sourced marketplaces are third-party and out of scope for this audit.
 REGISTRY_REPOS = [
     ("daymade-skills", HOME / "workspace" / "md" / "claude-code-skills"),
-    ("daymade-skills-pro", HOME / "workspace" / "md" / "claude-code-skills-pro"),
-    ("cemakanshan-skills", HOME / "workspace" / "md" / "cemakanshan-skills"),
 ]
 # The background syncer deliberately executes a pinned plugin copy rather than a live
 # checkout, so editing the source cannot change what a running daemon does. Nothing
@@ -111,13 +109,15 @@ def source_sync():
             raise RuntimeError(f"cannot load source resolver: {path}")
         module = importlib.util.module_from_spec(spec)
         sys.modules[name] = module
-        spec.loader.exec_module(module)
+        exec(compile(path.read_bytes(), str(path), "exec"), module.__dict__)
     return sys.modules[name]
 
 
-def registered_sources():
+def registered_sources(repos=None):
+    if repos is None:
+        repos = REGISTRY_REPOS
     resolver = source_sync()
-    return [resolver.load_marketplace(repo) for _, repo in REGISTRY_REPOS
+    return [resolver.load_marketplace(repo) for _, repo in repos
             if (repo / ".claude-plugin" / "marketplace.json").is_file()]
 
 
@@ -132,10 +132,10 @@ def validate_plugin_identity(identity):
         raise ValueError(f"invalid qualified plugin identity: {identity!r}")
 
 
-def load_registry():
+def load_registry(repos=None):
     """{marketplace_name: set(plugin_names)} for every local repo's marketplace.json."""
     registry = {}
-    for label, repo in REGISTRY_REPOS:
+    for label, repo in REGISTRY_REPOS if repos is None else repos:
         mp = repo / ".claude-plugin" / "marketplace.json"
         if not mp.exists():
             print(f"WARNING: {mp} missing; registry '{label}' skipped", file=sys.stderr)
@@ -175,10 +175,13 @@ def load_enabled():
     return enabled
 
 
-def load_codex():
+def load_codex(sources=None, marketplaces=None):
     resolver = source_sync()
-    policy = resolver.load_skill_activation_policy(CODEX_MANIFEST)
-    sources = registered_sources()
+    if sources is None:
+        sources = registered_sources()
+    if marketplaces is None:
+        marketplaces = {source.name for source in sources} | set(resolver.LOCAL_MARKETPLACE_NAMES)
+    policy = resolver.load_skill_activation_policy(CODEX_MANIFEST, marketplaces)
     found = {source.name for source in sources}
     unknown = set(policy.active_marketplaces) - found
     if unknown:
@@ -204,7 +207,7 @@ def load_codex():
     return manifest, pool
 
 
-def load_daemon_runtime_lag():
+def load_daemon_runtime_lag(repos=None):
     """Compare the version the daemon executes against the source registry.
 
     Advisory only: returns [] when current, undeployed, or unparseable, so a machine
@@ -222,7 +225,7 @@ def load_daemon_runtime_lag():
     running = match.group(1)
 
     source = None
-    for _label, repo in REGISTRY_REPOS:
+    for _label, repo in REGISTRY_REPOS if repos is None else repos:
         for plugin in read_json(repo / ".claude-plugin" / "marketplace.json").get("plugins", []):
             if plugin.get("name") == DAEMON_PLUGIN:
                 source = plugin.get("version")
@@ -247,7 +250,7 @@ def load_daemon_runtime_lag():
     ]
 
 
-def load_source_checkout_freshness():
+def load_source_checkout_freshness(repos=None):
     """Report registry checkouts that lag the ref they were last fetched against.
 
     Every layer of this audit is judged against the working tree of a local repo.
@@ -265,7 +268,7 @@ def load_source_checkout_freshness():
     section people learn to skip protects nothing.
     """
     behind = []
-    for label, repo in REGISTRY_REPOS:
+    for label, repo in REGISTRY_REPOS if repos is None else repos:
         if not (repo / ".git").exists():
             continue
         probe = subprocess.run(
@@ -316,11 +319,19 @@ def load_profile_only_keys():
 
 
 def audit():
-    registry = load_registry()
-    sources = registered_sources()
+    resolver = source_sync()
+    managed = resolver.managed_source_snapshot(BASE)
+    repos = tuple(zip(managed.marketplaces, managed.repos)) if managed else REGISTRY_REPOS
+    sources = registered_sources(repos)
+    if managed is not None and tuple(src.name for src in sources) != managed.marketplaces:
+        raise resolver.ManagedSourceError("managed marketplace identity changed while loading audit sources")
+    registry = (
+        {src.name: {plugin.name for plugin in src.plugins.values()} for src in sources}
+        if managed else load_registry(repos)
+    )
     installed = load_installed()
     enabled = load_enabled()
-    manifest, pool = load_codex()
+    manifest, pool = load_codex(sources, managed.marketplaces if managed else None)
     profile_only = load_profile_only_keys()
 
     rows = []  # (name, marketplace, state, orphan)
@@ -366,6 +377,9 @@ def audit():
     codex_unlisted = sorted(enabled_skill_names - manifest - pool)
     codex_missing = sorted(manifest - pool)
 
+    daemon_lag = load_daemon_runtime_lag(repos)
+    behind = load_source_checkout_freshness(repos)
+    resolver.recheck_managed_sources(managed, BASE)
     return {
         "ENABLED": sorted(r[0] for r in rows if r[2] == "ENABLED"),
         "INSTALLED_DISABLED": sorted(r[0] for r in rows if r[2] == "INSTALLED_DISABLED"),
@@ -376,8 +390,8 @@ def audit():
         "MANUAL_LINK_RISK": sorted(manual_risk),
         "CODEX_UNLISTED_ENABLED": codex_unlisted,
         "CODEX_SELECTED_MISSING": codex_missing,
-        "DAEMON_RUNTIME_LAG": load_daemon_runtime_lag(),
-        "SOURCE_CHECKOUT_BEHIND": load_source_checkout_freshness(),
+        "DAEMON_RUNTIME_LAG": daemon_lag,
+        "SOURCE_CHECKOUT_BEHIND": behind,
     }
 
 
@@ -390,7 +404,11 @@ def main():
     )
     args = ap.parse_args()
 
-    result = audit()
+    try:
+        result = audit()
+    except source_sync().ManagedSourceError as error:
+        print(f"ERROR: {error}", file=sys.stderr)
+        return 2
 
     if args.json:
         print(json.dumps(result, ensure_ascii=False, indent=2))

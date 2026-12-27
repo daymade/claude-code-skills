@@ -6,6 +6,7 @@ import sys
 import tempfile
 import textwrap
 import unittest
+from unittest.mock import patch
 
 
 SCRIPT = (
@@ -737,17 +738,17 @@ class CodexSkillSurfaceAuditTests(unittest.TestCase):
         prompt, options, source, agents = self.market_case()
         alternate = self.write_skill("alternate", "actual-name", "Alternate.")
         preferred = "actual-name@daymade-skills"
-        other = "actual-name@cmks-skills"
+        other = "actual-name@fixture-alternate"
         preferences = {"actual-name": {"prefer": preferred, "over": [other]}}
         self.manifest.write_text(json.dumps({
             "schema_version": 3, "active_skills": [],
-            "active_marketplaces": ["daymade-skills", "cmks-skills"],
+            "active_marketplaces": ["daymade-skills", "fixture-alternate"],
             "source_preferences": preferences,
         }))
         member = {"source_dir": str(source.parent), "plugin_id": preferred}
         inventory = {"schema_version": 2, "source_preferences": preferences,
             "marketplaces": {"daymade-skills": {"actual-name": member},
-                "cmks-skills": {"actual-name": {"source_dir": str(alternate.parent), "plugin_id": other}}},
+                "fixture-alternate": {"actual-name": {"source_dir": str(alternate.parent), "plugin_id": other}}},
             "selected_skills": {"actual-name": member}}
         (self.root / "sources.json").write_text(json.dumps(inventory))
         return prompt, options, source, agents, alternate, inventory
@@ -768,7 +769,7 @@ class CodexSkillSurfaceAuditTests(unittest.TestCase):
         prompt, options, _, agents, alternate, inventory = self.selected_case()
         result, report = self.run_audit(prompt, *options)
         self.assertEqual(result.returncode, 0, report)
-        inventory["selected_skills"]["actual-name"] = inventory["marketplaces"]["cmks-skills"]["actual-name"]
+        inventory["selected_skills"]["actual-name"] = inventory["marketplaces"]["fixture-alternate"]["actual-name"]
         (self.root / "sources.json").write_text(json.dumps(inventory))
         (agents / "actual-name").unlink()
         (agents / "actual-name").symlink_to(alternate.parent)
@@ -780,11 +781,17 @@ class CodexSkillSurfaceAuditTests(unittest.TestCase):
 
     def test_frozen_preferences_require_exact_registered_candidates(self):
         prompt, options, _, _, _, inventory = self.selected_case()
-        del inventory["marketplaces"]["cmks-skills"]
+        del inventory["marketplaces"]["fixture-alternate"]
         (self.root / "sources.json").write_text(json.dumps(inventory))
         manifest = json.loads(self.manifest.read_text())
         manifest["active_marketplaces"] = ["daymade-skills"]
         self.manifest.write_text(json.dumps(manifest))
+        result, report = self.run_audit(prompt, *options)
+        self.assertEqual(result.returncode, 2, report)
+        self.assertIn("unknown managed marketplace", report["error"])
+
+        inventory["marketplaces"]["fixture-alternate"] = {}
+        (self.root / "sources.json").write_text(json.dumps(inventory))
         result, report = self.run_audit(prompt, *options)
         self.assertEqual(result.returncode, 2, report)
         self.assertIn("candidate mismatch", report["error"])
@@ -802,6 +809,46 @@ class CodexSkillSurfaceAuditTests(unittest.TestCase):
                 (self.root / "sources.json").write_text(json.dumps({**inventory, **delta}))
                 result, report = self.run_audit(prompt, *options)
                 self.assertEqual(result.returncode, 2, report)
+
+    def test_frozen_inventory_rejects_duplicate_keys(self):
+        prompt, options, _, _, _, inventory = self.selected_case()
+        (self.root / "sources.json").write_text(
+            '{"marketplaces": {},' + json.dumps(inventory)[1:],
+        )
+        result, report = self.run_audit(prompt, *options)
+        self.assertEqual(result.returncode, 2, report)
+        self.assertIn("duplicate JSON key", report["error"])
+
+    def test_frozen_audit_and_managed_apply_use_separate_source_authority(self):
+        prompt, options, source, _, _, _ = self.selected_case()
+        claude = self.root / ".claude"
+        claude.mkdir()
+        marker = claude / ".daymade-managed-sources"
+        enrolled = json.dumps({"declaration": str(claude / "managed.json"), "sha256": "0" * 64})
+        marker.write_text(enrolled, encoding="utf-8")
+        marker.chmod(0o600)
+        sync = Path(SCRIPT.parents[3] / "daymade-claude-code/claude-switch-models-setup"
+                    / "scripts/sync-local-skill-sources.py")
+        with patch.dict(os.environ, {"CLAUDE_BASE_DIR": str(claude)}):
+            os.environ.pop("DAYMADE_MANAGED_SOURCE_FILE", None)
+            result, report = self.run_audit(prompt, *options)
+            self.assertEqual(result.returncode, 0, report)
+            self.assertEqual(report["activation_manifest"]["expected_sources"],
+                             {"actual-name": str(source.resolve())})
+
+            result, report = self.run_audit(prompt, *options[:2])
+            self.assertEqual(result.returncode, 2, report)
+            self.assertIn("requires its declaration environment binding", report["error"])
+
+            result = subprocess.run(
+                [sys.executable, str(sync), "--apply", "--claude-dir", str(claude),
+                 "--active-skills-manifest", str(self.manifest)],
+                cwd=self.root, capture_output=True, text=True,
+            )
+            self.assertEqual(result.returncode, 2, result.stderr)
+            self.assertIn("requires its declaration environment binding", result.stderr)
+        self.assertEqual(list(claude.iterdir()), [marker])
+        self.assertEqual(marker.read_bytes(), enrolled.encode())
 
     def test_v3_unknown_fields_follow_owner_rejection(self):
         prompt, options, _, _, _, _ = self.selected_case()

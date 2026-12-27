@@ -4,7 +4,7 @@
 Runs the real script via subprocess against synthetic main/profile dirs in a tmp root
 (CLAUDE_BASE_DIR / CLAUDE_PROFILES_DIR), never touching real ~/.claude. Exit 0 = green.
 
-Covers the 2026-09-03 loss incident: `claude plugin install` writes the new enabledPlugins
+Covers a synthetic profile-local install: `claude plugin install` writes the new enabledPlugins
 key into the ACTIVE profile only; the replace-style mirror then wiped it from every
 profile. The fix adopts profile-only keys back into main before mirroring.
 
@@ -97,7 +97,7 @@ def test_noop_when_no_extras():
 
 
 def test_adopt_true_survives_mirror_everywhere():
-    """The incident shape: install ran in the active profile, key absent from main."""
+    """Install ran in the fixture's active profile. The key is absent from main."""
     root, run, read_json = make_world(
         {"a@x": True},
         {"kimi": {"a@x": True, "daymade-audio@daymade-skills": True}, "deepseek": {"a@x": True}},

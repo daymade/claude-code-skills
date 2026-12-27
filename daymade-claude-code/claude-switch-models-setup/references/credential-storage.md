@@ -53,9 +53,8 @@ its job, so configs stay isolated while all profiles read and write one
 credential store. Authorize an MCP server once and every profile is connected —
 no copying, and no divergent snapshots to refresh when a token rotates.
 
-Measured 2026-09-18 on a 14-profile machine: one browser authorization on the
-default profile, after which `claude mcp list` reported `✔ Connected` for that
-server from profiles that had never been authorized.
+Use `claude mcp list` in each intended profile to confirm the shared entry
+reaches the server.
 
 **Variant, if the shared store should not be the account's own entry:** point
 the variable at a dedicated path (`export CLAUDE_SECURESTORAGE_CONFIG_DIR=

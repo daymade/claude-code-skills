@@ -1,12 +1,8 @@
 #!/bin/bash
 # Failure recorder for the marketplace skill-source sync daemon.
 #
-# Problem it solves: the upstream daemon runs under `set -euo pipepipefail` and
-# prints its "verified" line only after every step succeeded. A failed pass
-# therefore writes NOTHING to source-sync.out.log, so 4000+ lines of "verified"
-# are indistinguishable from a healthy run. The traceback does land in
-# source-sync.err.log, but nothing reads that file, so a pass can fail every
-# 5 minutes for an hour with no signal anywhere.
+# A failed source sync can leave the previous success line in the stdout log.
+# Read the failure log for the current pass.
 #
 # What this does — and only this: on a non-zero exit, append ONE line
 # (timestamp + exit code + the last stderr line THIS pass wrote, or an explicit

@@ -89,9 +89,9 @@ class InstallAuditTests(unittest.TestCase):
         self.write(self.base / "plugins/installed_plugins.json", {"plugins": {}})
         self.write(self.base / "settings.json", {"enabledPlugins": {}})
         self.write(self.policy, {"schema_version": 1, "active_skills": [],
-                                 "active_marketplaces": ["cmks-skills"]})
+                                 "active_marketplaces": ["optional-market"]})
         self.write(self.repo / ".claude-plugin/marketplace.json", {
-            "name": "cmks-skills", "plugins": [{"name": "suite", "version": "1.0.0",
+            "name": "optional-market", "plugins": [{"name": "suite", "version": "1.0.0",
             "source": "./bundle", "skills": ["./first", "./second"]}]})
         for folder, name in [("first", "first-skill"), ("second", "second-skill")]:
             p = self.repo / "bundle" / folder / "SKILL.md"
@@ -120,7 +120,7 @@ class InstallAuditTests(unittest.TestCase):
         self.assertEqual([], result["MANUAL_LINK_RISK"])
         self.assertEqual([], result["CODEX_SELECTED_MISSING"])
         self.assertEqual({"first-skill", "second-skill"}, audit.load_codex()[0])
-        self.assertEqual({"cmks-skills": {"suite"}}, audit.load_registry())
+        self.assertEqual({"optional-market": {"suite"}}, audit.load_registry())
 
     def test_missing_member_of_selected_marketplace_is_reported(self):
         self.link("first-skill", "first")
@@ -156,7 +156,7 @@ class InstallAuditTests(unittest.TestCase):
 
     def test_declared_marketplace_with_unavailable_source_fails(self):
         self.write(self.policy, {"schema_version": 1, "active_skills": [],
-                                 "active_marketplaces": ["daymade-skills-pro"]})
+                                 "active_marketplaces": ["daymade-skills"]})
         with self.assertRaisesRegex(ValueError, "no source"):
             audit.audit()
 
@@ -217,23 +217,23 @@ class InstallAuditTests(unittest.TestCase):
     def test_suite_is_not_mistaken_for_a_missing_skill(self):
         self.link("first-skill", "first")
         self.link("second-skill", "second")
-        self.write(self.base / "settings.json", {"enabledPlugins": {"suite@cmks-skills": True}})
+        self.write(self.base / "settings.json", {"enabledPlugins": {"suite@optional-market": True}})
         self.assertEqual([], audit.audit()["CODEX_UNLISTED_ENABLED"])
 
     def test_enabled_suite_reports_its_missing_members(self):
         self.write(self.policy, {"schema_version": 1, "active_skills": []})
-        self.write(self.base / "settings.json", {"enabledPlugins": {"suite@cmks-skills": True}})
+        self.write(self.base / "settings.json", {"enabledPlugins": {"suite@optional-market": True}})
         self.assertEqual(["first-skill", "second-skill"], audit.audit()["CODEX_UNLISTED_ENABLED"])
 
     def test_same_name_plugins_do_not_borrow_enablement(self):
         self.write(self.base / "plugins/installed_plugins.json", {"plugins": {
-            "suite@cmks-skills": [{}], "suite@another": [{}]}})
+            "suite@optional-market": [{}], "suite@another": [{}]}})
         self.write(self.base / "settings.json", {"enabledPlugins": {
-            "suite@cmks-skills": True, "suite@another": False}})
+            "suite@optional-market": True, "suite@another": False}})
         result = audit.audit()
-        self.assertEqual(["suite@cmks-skills"], result["ENABLED"])
+        self.assertEqual(["suite@optional-market"], result["ENABLED"])
         self.assertEqual(["suite@another"], result["INSTALLED_DISABLED"])
-        self.assertNotIn("suite@cmks-skills", result["REGISTERED_NOT_INSTALLED"])
+        self.assertNotIn("suite@optional-market", result["REGISTERED_NOT_INSTALLED"])
 
     def test_unqualified_plugin_identity_is_invalid(self):
         self.write(self.base / "plugins/installed_plugins.json", {"plugins": {"suite": [{}]}})
@@ -241,7 +241,7 @@ class InstallAuditTests(unittest.TestCase):
             audit.audit()
 
     def test_non_boolean_enablement_is_invalid(self):
-        self.write(self.base / "settings.json", {"enabledPlugins": {"suite@cmks-skills": "true"}})
+        self.write(self.base / "settings.json", {"enabledPlugins": {"suite@optional-market": "true"}})
         with self.assertRaises(ValueError):
             audit.audit()
 

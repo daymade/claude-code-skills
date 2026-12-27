@@ -38,17 +38,8 @@ mkdir -p "$CLAUDE_SETTINGS_DIR"
 
 echo "Installing Claude Code profile manager..."
 
-# Symlink rather than copy. $CONFIG_DIR is what actually runs — the LaunchAgent
-# and claude-profile invoke these by that path — while this checkout holds the
-# source, and a copy is indistinguishable from its source by looking at it. Both
-# directions of drift have happened here for real: a lock-placement fix sat in
-# the repo for 26 days while the deployed copy kept running the bug, and two
-# cleanup routines written straight into a deployed copy never reached version
-# control at all. This installer runs FROM the checkout, so the source is
-# guaranteed present and there is no reason to duplicate it.
-#
-# sync-profile-settings.py was missing from this list while step 6 of the skill
-# depends on it, so a machine set up by this script had no settings converger.
+# Link the helpers from the selected source. Updating copies independently can
+# leave the installed runtime on an older implementation.
 #
 # A machine whose LaunchAgent runs the PINNED plugin copy (references/
 # local-source-sync-architecture.md, "pinned plugin copy") points these links at
