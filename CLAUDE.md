@@ -1009,6 +1009,8 @@ If the canonical checkout must keep its current HEAD and has local edits, use
 If HEAD must move, use the guarded recovery procedure under Git Operations.
 For shared-helper or required-launch preparation changes, use its
 [fixture verification route](daymade-claude-code/claude-switch-models-setup/references/local-source-sync-architecture.md#verification-checklist).
+For installed-plugin ledger backup changes, use its
+[retention plan and profile-link checks](daymade-claude-code/claude-switch-models-setup/references/local-source-sync-architecture.md#installation-ledger-backup-retention).
 Intentional same-name source variants follow that owner's
 [explicit source preferences](daymade-claude-code/claude-switch-models-setup/references/local-source-sync-architecture.md#explicit-source-preferences).
 For Skill authoring in an approved independent Fleet clone, follow the
@@ -1026,6 +1028,8 @@ for source, README, and cross-repo drift, then reconcile multi-host hook dedupli
 Before upgrading a profile launcher or source-sync daemon linked to a pinned
 plugin copy, follow the
 [pin-update workflow](daymade-claude-code/claude-switch-models-setup/references/troubleshooting.md#advance-the-pin).
+For a scoped ledger-retention repair, use the
+[ledger sync cutover and write-resumption gates](daymade-claude-code/claude-switch-models-setup/references/troubleshooting.md#cut-over-the-ledger-backup-sync-entries).
 
 The syncer's managed marketplace identities, conventional checkout candidates,
 and generated watch paths are owned by `sync-local-skill-sources.py`; derive them

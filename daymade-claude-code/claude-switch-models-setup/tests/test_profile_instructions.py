@@ -1,10 +1,14 @@
 from __future__ import annotations
 
+import fcntl
 import os
 from pathlib import Path
 import shlex
+import shutil
 import subprocess
+import sys
 import tempfile
+import time
 import unittest
 
 
@@ -25,13 +29,17 @@ class ProfileInstructionTests(unittest.TestCase):
         (self.base / "rules").mkdir()
         self.main_instructions = self.base / "CLAUDE.md"
         self.main_instructions.write_text("# global sentinel\n", encoding="utf-8")
+        helpers = self.root / "profile helpers"
+        helpers.mkdir()
+        for name in (SCRIPT.name, "claude-plugins-sync.py"):
+            shutil.copy2(SCRIPT.with_name(name), helpers / name)
         self.env = {
             "HOME": str(self.home),
             "PATH": os.environ["PATH"],
             "ZDOTDIR": str(self.home),
             "CLAUDE_BASE_DIR": str(self.base),
             "CLAUDE_PROFILES_DIR": str(self.profiles),
-            "CLAUDE_PROFILES_CONFIG_DIR": str(self.root / "no-helpers"),
+            "CLAUDE_PROFILES_CONFIG_DIR": str(helpers),
         }
 
     def add_profile(self, name: str, content: str | None = None) -> Path:
@@ -53,6 +61,145 @@ class ProfileInstructionTests(unittest.TestCase):
             timeout=20,
             check=False,
         )
+
+    def test_init_refuses_missing_helper_before_creating_profile_state(self) -> None:
+        profile = self.add_profile("missing")
+        self.env["CLAUDE_PROFILES_CONFIG_DIR"] = str(self.root / "no-helpers")
+        result = self.run_profile("claude-profiles-init --repair")
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertEqual(list(profile.iterdir()), [])
+
+    def test_direct_init_refuses_unavailable_callback_before_sync(self) -> None:
+        profile = self.add_profile("unavailable")
+        plugins = self.base / "plugins"
+        plugins.mkdir()
+        marketplace = plugins / "known_marketplaces.json"
+        marketplace.write_text("{}")
+        (self.base / "settings.json").write_text("{}")
+        before = marketplace.lstat().st_ino
+        helpers = Path(self.env["CLAUDE_PROFILES_CONFIG_DIR"])
+        launcher = helpers / SCRIPT.name
+        launcher.unlink()
+        guard = self.base / ".daymade-skill-sync.lock.guard"
+        for script, diagnostic in (
+            (None, "cannot load profile initialization callback"),
+            ("return 1\n", "cannot load profile initialization callback"),
+            ("exit 10\n", "cannot load profile initialization callback"),
+            (":\n", "profile initialization entry missing"),
+            ("_initialize_profile_state() { return 1; }\n", "callback did not report completion"),
+        ):
+            with self.subTest(script=script):
+                if script is not None:
+                    launcher.write_text(script)
+                result = subprocess.run(
+                    [sys.executable, str(helpers / "claude-plugins-sync.py"), "--init-profiles", "repair"],
+                    env=self.env, text=True, capture_output=True, timeout=10,
+                )
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertIn(diagnostic, result.stderr)
+                self.assertEqual(list(profile.iterdir()), [])
+                self.assertEqual(marketplace.lstat().st_ino, before)
+                self.assertFalse((self.base / ".daymade-skill-sync.lock").exists())
+                with guard.open("rb") as released:
+                    fcntl.flock(released, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+    def test_direct_init_with_instruction_warning_completes_sync(self) -> None:
+        profile = self.add_profile("warning")
+        instruction_dir = profile / "CLAUDE.md"
+        instruction_dir.mkdir()
+        (instruction_dir / "keep").write_text("local")
+        (self.base / "settings.json").write_text("{}")
+        plugins = self.base / "plugins"
+        plugins.mkdir()
+        (plugins / "known_marketplaces.json").write_text("{}")
+        backup = plugins / "installed_plugins.json.source-sync-backup-old"
+        backup.write_text("history")
+        helper = Path(self.env["CLAUDE_PROFILES_CONFIG_DIR"]) / "claude-plugins-sync.py"
+        result = subprocess.run(
+            [sys.executable, str(helper), "--init-profiles", "repair"],
+            env=self.env, text=True, capture_output=True, timeout=10,
+        )
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("CLAUDE.md import issue", result.stderr)
+        self.assertEqual((instruction_dir / "keep").read_text(), "local")
+        self.assertEqual((profile / "plugins" / backup.name).resolve(strict=True), backup)
+        self.assertTrue((profile / ".claude.json").is_file())
+        self.assertFalse((self.base / ".daymade-skill-sync.lock").exists())
+
+    def test_init_preflights_all_profiles_before_creating_state(self) -> None:
+        healthy = self.add_profile("a-ready")
+        blocked = self.add_profile("z-blocked")
+        collision = blocked / ".claude.json"
+        collision.mkdir()
+        sentry = collision / "sentry"
+        sentry.write_bytes(b"preserve me")
+        before = collision.lstat().st_ino
+        result = self.run_profile("claude-profiles-init --repair")
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn(str(collision), result.stderr)
+        self.assertEqual(list(healthy.iterdir()), [])
+        self.assertEqual(list(blocked.iterdir()), [collision])
+        self.assertEqual(collision.lstat().st_ino, before)
+        self.assertEqual(sentry.read_bytes(), b"preserve me")
+        self.assertFalse((self.base / ".daymade-skill-sync.lock").exists())
+
+    def test_init_repair_waits_before_writes_and_refuses_late_history(self) -> None:
+        profile = self.add_profile("race")
+        (self.base / "commands").mkdir()
+        local = profile / "commands"
+        local.mkdir()
+        command = local / "local.txt"
+        command.write_bytes(b"local command")
+        before = command.lstat().st_ino
+        plugins = profile / "plugins"
+        plugins.mkdir()
+        market = plugins / "known_marketplaces.json"
+        market.write_text("{}")
+        signal = self.root / "contended"
+        (self.root / "sitecustomize.py").write_text(
+            "import fcntl, os\n"
+            "from pathlib import Path\n"
+            "original = fcntl.flock\n"
+            "def observed(fd, op):\n"
+            "    try: return original(fd, op)\n"
+            "    except BlockingIOError:\n"
+            "        Path(os.environ['INIT_TEST_SIGNAL']).touch()\n"
+            "        raise\n"
+            "fcntl.flock = observed\n"
+        )
+        env = {**self.env, "INIT_TEST_SIGNAL": str(signal), "PYTHONPATH": str(self.root)}
+        guard = self.base / ".daymade-skill-sync.lock.guard"
+        marker = self.base / ".daymade-skill-sync.lock"
+        guard.touch(mode=0o600)
+        with guard.open("rb") as held:
+            fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            marker.mkdir(mode=0o700)
+            (marker / "pid").write_text(str(os.getpid()))
+            argv = ["/bin/bash", "-c", 'source "$1"; claude-profiles-init --repair', "probe", str(SCRIPT)]
+            child = subprocess.Popen(argv, env=env, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            try:
+                deadline = time.monotonic() + 5
+                while not signal.exists() and child.poll() is None and time.monotonic() < deadline:
+                    time.sleep(0.02)
+                self.assertTrue(signal.exists(), "init never waited on the existing guard")
+                self.assertEqual(set(profile.iterdir()), {local, plugins})
+                self.assertEqual(command.read_bytes(), b"local command")
+                market.unlink()
+                history = plugins / "installed_plugins.json.source-sync-backup-test"
+                history.write_text("history")
+            finally:
+                (marker / "pid").unlink()
+                marker.rmdir()
+                fcntl.flock(held, fcntl.LOCK_UN)
+                _, error = child.communicate(timeout=10)
+        self.assertEqual(child.returncode, 2, error)
+        self.assertIn("contains ledger backup history", error)
+        self.assertEqual(set(profile.iterdir()), {local, plugins})
+        self.assertFalse(local.is_symlink())
+        self.assertEqual(command.lstat().st_ino, before)
+        self.assertEqual(command.read_bytes(), b"local command")
+        self.assertEqual(list(plugins.iterdir()), [history])
+        self.assertFalse(marker.exists())
 
     def test_init_creates_and_preserves_imports_idempotently(self) -> None:
         for shell in ("/bin/bash", "/bin/zsh"):

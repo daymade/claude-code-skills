@@ -46,7 +46,7 @@ into every profile's settings.json. Claude Code treats enabled plugin state as
 config-dir-local, so sharing the cache is not enough: without this mirror, Kimi/GLM/etc.
 see the files but silently don't load most skills.
 
-ADOPTION (the write-back half of the mirror; added after the 2026-09-03 loss incident)
+ADOPTION (the write-back half of the mirror)
 ------------------------
 `claude plugin install/enable` writes enabledPlugins keys into the ACTIVE profile's
 settings.json only — main never learns the key, so the replace-style mirror above then
@@ -85,11 +85,14 @@ Env overrides (match claude-profiles.sh):
 
 from __future__ import annotations
 
+import errno
 import fcntl
 import json
 import os
+import runpy
 import shutil
 import stat
+import subprocess
 import sys
 import time
 from contextlib import contextmanager
@@ -100,6 +103,7 @@ BASE_PLUGINS = BASE / "plugins"
 PROFILES_DIR = Path(os.environ.get("CLAUDE_PROFILES_DIR", str(Path.home() / ".claude-profiles")))
 KM = "known_marketplaces.json"
 INSTALLED_PLUGINS = "installed_plugins.json"
+LEDGER_BACKUP_PREFIX = f"{INSTALLED_PLUGINS}.source-sync-backup-"
 SETTINGS = "settings.json"
 MARKER = "/plugins/marketplaces/"
 MIGRATE_REAL_SHARED_ITEMS = {"installed_plugins.json", "plugin-catalog-cache.json"}
@@ -192,7 +196,7 @@ def sync_lock():
                 if time.monotonic() - start >= SYNC_LOCK_TIMEOUT_SECONDS:
                     raise TimeoutError(f"timed out waiting for sync lock: {lock_dir}")
                 time.sleep(0.2)
-        yield
+        yield fd
     finally:
         try:
             if acquired is not None:
@@ -202,19 +206,19 @@ def sync_lock():
         finally:
             os.close(fd)
 
+def share_plugin_item(name: str) -> bool:
+    return (
+        name not in {KM, SYNC_LOCK_NAME}
+        and ".bak" not in name
+        and not name.startswith("plugins.pre-sync-")
+    )
+
+
 def shared_item_names():
     """Items under <base>/plugins to share (symlink) into each profile.
     Excludes the per-profile known_marketplaces.json and any *.bak* / pre-sync backups."""
-    names = []
-    for entry in os.scandir(BASE_PLUGINS):
-        if entry.name == KM:
-            continue
-        if ".bak" in entry.name or entry.name.startswith("plugins.pre-sync-"):
-            continue
-        if entry.name == SYNC_LOCK_NAME:  # legacy lock residue from older versions
-            continue
-        names.append(entry.name)
-    return names
+    with os.scandir(BASE_PLUGINS) as entries:
+        return [entry.name for entry in entries if share_plugin_item(entry.name)]
 
 
 def _iter_profile_dirs(target: str | None = None):
@@ -232,6 +236,57 @@ def _iter_profile_dirs(target: str | None = None):
         if target and profile_dir.name != target:
             continue
         yield profile_dir
+
+
+def managed_profile_locations(target: str | None, roots: dict[str, Path]) -> dict[Path, dict[str, str]]:
+    """Retain the verified default locations and validate existing profile overrides."""
+    shared = set(shared_item_names())
+    # The source owner already verified the default registry against these roots.
+    locations = {BASE: {name: str(repo) for name, repo in roots.items()}}
+    for profile in _iter_profile_dirs(target):
+        registry = profile / "plugins" / KM
+        try:
+            with registry.open(encoding="utf-8") as stream:
+                entries = json.load(stream)
+        except FileNotFoundError:
+            if not registry.is_symlink():
+                continue
+            raise ValueError("managed profile marketplace registry is unreadable") from None
+        except (OSError, ValueError):
+            raise ValueError("managed profile marketplace registry is unreadable") from None
+        if not isinstance(entries, dict):
+            raise ValueError("managed profile marketplace registry is invalid")
+        profile_locations = {}
+        for name, repo in roots.items():
+            if name not in entries:
+                continue
+            try:
+                entry = entries[name]
+                source = entry["source"]
+                location = entry["installLocation"]
+                if source["source"] != "directory":
+                    raise ValueError("expected a directory source")
+                for value in (source["path"], location):
+                    raw = Path(value)
+                    if not raw.is_absolute() or raw.resolve(strict=True) != repo:
+                        raise ValueError("expected the approved physical checkout")
+                raw_location = Path(location)
+                plugins = profile / "plugins"
+                if raw_location.is_relative_to(plugins):
+                    parts = raw_location.relative_to(plugins).parts
+                    if not parts:
+                        raise ValueError("install location occupies the profile plugin store")
+                    item = plugins / parts[0]
+                    if plugins.is_symlink() or not is_new_structure(plugins) or (
+                        parts[0] in shared and (item.is_symlink() or parts[0] in MIGRATE_REAL_SHARED_ITEMS)
+                    ):
+                        if (BASE_PLUGINS / Path(*parts)).resolve(strict=True) != repo:
+                            raise ValueError("profile mirroring would move the verified install location")
+            except (KeyError, TypeError, OSError, ValueError, RuntimeError):
+                raise ValueError("managed profile marketplace points to a different or unreadable checkout") from None
+            profile_locations[name] = location
+        locations[profile] = profile_locations
+    return locations
 
 
 def _merge_entries(entries: dict, d):
@@ -288,11 +343,131 @@ def is_new_structure(plugins: Path) -> bool:
     return km.is_file() and not km.is_symlink()
 
 
+def is_ledger_backup_name(name: str) -> bool:
+    return name.casefold().startswith(LEDGER_BACKUP_PREFIX)
+
+
+def is_ledger_backup_entry(path: Path) -> bool:
+    """Recognize any ledger backup name along a link chain, including missing targets."""
+    seen: set[tuple[int, int, Path]] = set()
+    while not is_ledger_backup_name(path.name):
+        try:
+            entry = path.lstat()
+        except OSError as error:
+            if error.errno in {errno.ENOENT, errno.ENOTDIR, errno.ELOOP}:
+                return False
+            raise
+        if not stat.S_ISLNK(entry.st_mode):
+            return False
+        parent = path.parent.resolve(strict=True)
+        identity = (entry.st_dev, entry.st_ino, parent)
+        if identity in seen:
+            return False
+        seen.add(identity)
+        path = parent / os.readlink(path)
+    return True
+
+
+def init_history_targets():
+    """Read identities from the immediate managed plugin stores under the sync lock."""
+    stores = {BASE_PLUGINS.resolve(), *((profile / "plugins").resolve() for profile in _iter_profile_dirs())}
+    paths: set[Path] = set()
+    identities: set[tuple[int, int]] = set()
+    for store in stores:
+        if not store.is_dir():
+            continue
+        for entry in store.iterdir():
+            if not is_ledger_backup_name(entry.name):
+                continue
+            try:
+                target = entry.resolve()
+            except RuntimeError:
+                # A loop has no reachable target. The named entry is still protected.
+                continue
+            paths.add(target)
+            try:
+                info = target.stat()
+            except (FileNotFoundError, NotADirectoryError):
+                continue
+            identities.add((info.st_dev, info.st_ino))
+    return stores, paths, identities
+
+
+def init_write_target(path: Path, history, *, config: bool = False, subtree: bool = False) -> Path:
+    """Bind an init write to its current path without consuming ledger history."""
+    stores, protected_paths, protected_ids = history
+    destination = path.resolve()
+    names = (path, *path.parents, destination, *destination.parents)
+    try:
+        info = destination.stat()
+    except (FileNotFoundError, NotADirectoryError):
+        identity = None
+    else:
+        identity = (info.st_dev, info.st_ino)
+    if (
+        any(is_ledger_backup_entry(part) for part in names)
+        or identity in protected_ids
+        or any(destination.is_relative_to(saved) for saved in protected_paths)
+        or (subtree and any(saved.is_relative_to(destination) for saved in protected_paths))
+    ):
+        raise ValueError(f"{path} reaches protected ledger backup history at {destination}")
+    if config and any(destination.is_relative_to(store) for store in stores):
+        raise ValueError(f"{path} points into plugin storage at {destination}")
+    return destination
+
+
+def preflight_init_write_targets(profile_names: list[str]) -> None:
+    """Validate destinations that init or its subsequent sync may update."""
+    history = init_history_targets()
+    profiles = set(_iter_profile_dirs())
+    profiles.update(PROFILES_DIR / name for name in profile_names)
+    init_write_target(PROFILES_DIR, history)
+    init_write_target(BASE / SETTINGS, history, config=True)
+    init_write_target(BASE_PLUGINS / KM, history)
+    init_write_target(BASE_PLUGINS / INSTALLED_PLUGINS, history)
+    for profile in sorted(profiles):
+        init_write_target(profile / SETTINGS, history, config=True)
+        init_write_target(profile / "plugins" / KM, history)
+    for name in profile_names:
+        profile = PROFILES_DIR / name
+        init_write_target(profile, history)
+        init_write_target(profile / ".claude.json", history, config=True)
+        instructions = profile / "CLAUDE.md"
+        # The instructions writer leaves symlinks alone and can report a soft warning.
+        if not instructions.is_symlink():
+            init_write_target(instructions, history)
+        if profile.is_dir():
+            for entry in profile.iterdir():
+                if (not entry.name.startswith(".") and entry.is_symlink() and not entry.exists()
+                        and os.readlink(entry).startswith(f"{BASE}/")):
+                    init_write_target(entry, history)
+
+
+def verify_backup_safe_profile_layout(plugins: Path) -> None:
+    if is_ledger_backup_entry(plugins / KM):
+        raise ValueError(f"marketplace JSON points to a ledger backup: {plugins / KM}")
+    if not plugins.is_dir() or is_new_structure(plugins):
+        return
+    if plugins.is_symlink() and plugins.resolve() == BASE_PLUGINS.resolve():
+        # A mirror preserves regular shared history at the same lookup path, but
+        # filters some names and inserts a new symlink over existing shared links.
+        unsafe = any(
+            is_ledger_backup_entry(entry)
+            and (not share_plugin_item(entry.name) or entry.is_symlink())
+            for entry in plugins.iterdir()
+        )
+    else:
+        unsafe = any(is_ledger_backup_entry(entry) for entry in plugins.iterdir())
+    if unsafe:
+        raise ValueError(f"legacy plugin layout contains ledger backup history: {plugins}")
+
+
 def ensure_structure(profile_dir: Path):
     """Make profile_dir/plugins the per-profile structure. Safe & idempotent.
     NEVER touches <base> (the real store)."""
     plugins = profile_dir / "plugins"
     name = profile_dir.name
+    verify_backup_safe_profile_layout(plugins)
 
     if plugins.is_symlink():
         # Old whole-dir symlink -> remove the LINK only (never the target / real store).
@@ -315,6 +490,18 @@ def ensure_structure(profile_dir: Path):
     for item in shared_item_names():
         link = plugins / item
         src = BASE_PLUGINS / item
+        if is_ledger_backup_name(item):
+            if not os.path.lexists(link):
+                if DRY:
+                    log(f"      + symlink {item}")
+                else:
+                    try:
+                        link.symlink_to(src)
+                    except FileExistsError:
+                        pass  # An occupied history name must keep its existing entry.
+            continue
+        if is_ledger_backup_entry(link):
+            continue
         if DRY:
             if not (link.is_symlink() or link.exists()):
                 log(f"      + symlink {item}")
@@ -343,7 +530,8 @@ def ensure_structure(profile_dir: Path):
         for entry in os.scandir(plugins):
             if entry.name == KM:
                 continue
-            if entry.is_symlink() and not os.path.exists(entry.path):  # dangling (target gone)
+            if (entry.is_symlink() and not is_ledger_backup_entry(Path(entry.path))
+                    and not os.path.exists(entry.path)):
                 if os.readlink(entry.path).startswith(str(BASE_PLUGINS)):
                     os.unlink(entry.path)
                     log(f"      - pruned dangling symlink {entry.name}")
@@ -359,14 +547,16 @@ def rewrite_loc(loc: str, target_marketplaces: str) -> str:
     return f"{target_marketplaces}/{suffix}"
 
 
-def write_profile_json(config_dir: Path, canonical: dict):
+def write_profile_json(config_dir: Path, canonical: dict, locations=None):
     """Write config_dir/plugins/known_marketplaces.json with this config dir's own prefix."""
     plugins = config_dir / "plugins"
     target_mk = str(plugins / "marketplaces")
     data = {}
     for name, entry in canonical.items():
         e = json.loads(json.dumps(entry))  # deep copy
-        if "installLocation" in e:
+        if locations is not None and name in locations:
+            e["installLocation"] = locations[name]
+        elif "installLocation" in e:
             e["installLocation"] = rewrite_loc(e["installLocation"], target_mk)
         data[name] = e
     out = plugins / KM
@@ -614,12 +804,125 @@ def _target_profile():
     return None
 
 
+def preflight_profile_layout(target: str | None) -> bool:
+    """Reject layouts where ordinary sync would rewrite or hide ledger history."""
+    try:
+        if is_ledger_backup_entry(BASE_PLUGINS / KM):
+            raise ValueError(f"marketplace JSON points to a ledger backup: {BASE_PLUGINS / KM}")
+        for profile_dir in _iter_profile_dirs(target):
+            verify_backup_safe_profile_layout(profile_dir / "plugins")
+    except (OSError, ValueError) as e:
+        err(f"ERROR: refusing to restructure profile plugins ({e})")
+        return False
+    return True
+
+
+def verify_init_lock(fd: int, parent_pid: int) -> None:
+    """Check the inherited guard before allowing the shell init body to write."""
+    lock_dir = BASE / SYNC_LOCK_NAME
+    owner = lock_owner(lock_dir)
+    if owner is None or owner[1] != parent_pid:
+        raise ValueError("profile initialization requires the sync lock owner")
+    guard = BASE / (SYNC_LOCK_NAME + ".guard")
+    inherited = os.fstat(fd)
+    probe_fd = os.open(guard, os.O_RDWR | os.O_NOFOLLOW | os.O_CLOEXEC)
+    with os.fdopen(probe_fd, "rb") as probe:
+        visible = os.fstat(probe.fileno())
+        if (inherited.st_dev, inherited.st_ino) != (visible.st_dev, visible.st_ino):
+            raise ValueError("profile initialization guard changed")
+        try:
+            fcntl.flock(probe, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            pass
+        else:
+            raise ValueError("profile initialization guard is unlocked")
+        # On the inherited open file description this verifies the existing
+        # lock immediately. A different descriptor would fail with EWOULDBLOCK.
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+
+def initialize_profiles_locked(mode: str, guard_fd: int) -> int:
+    """Run the bundled shell initialization while the Python owner holds its lock."""
+    launcher = Path(__file__).with_name("claude-profiles.sh")
+    command = r"""
+trap 'printf "ERROR: cannot load profile initialization callback: %s\n" "$1" >&2; exit 2' EXIT
+source "$1" || exit 2
+trap - EXIT
+if ! declare -F _initialize_profile_state >/dev/null; then
+    printf 'ERROR: profile initialization entry missing in %s\n' "$1" >&2
+    exit 2
+fi
+_initialize_profile_state "$2" "$3"
+"""
+    try:
+        result = subprocess.run(
+            ["/bin/bash", "-c", command, "profile-init", str(launcher), mode, str(guard_fd)],
+            pass_fds=(guard_fd,),
+        )
+    except OSError as error:
+        err(f"ERROR: cannot start profile initialization callback {launcher}: {error}")
+        return 2
+
+    # The shell body emits these statuses only after completing initialization.
+    if result.returncode == 10:
+        return 0
+    if result.returncode == 11:
+        return 1
+    if result.returncode in (0, 1):
+        err(f"ERROR: profile initialization callback did not report completion: {launcher}")
+        return 2
+    return result.returncode if result.returncode >= 0 else 128 - result.returncode
+
+
 def main():
-    with sync_lock():
-        return _main_locked()
+    init_mode = None
+    if "--init-profiles" in sys.argv:
+        if sys.argv[1:] not in (["--init-profiles", "ensure"], ["--init-profiles", "repair"]):
+            err("ERROR: --init-profiles requires ensure or repair and no other options")
+            return 2
+        init_mode = sys.argv[2]
+    target = _target_profile()
+    if not preflight_profile_layout(target):
+        return 2
+    if "--check-layout" in sys.argv:
+        return 0
+    source_owner = None
+    managed = None
+    binding = BASE / ".daymade-managed-sources"
+    if "DAYMADE_MANAGED_SOURCE_FILE" in os.environ or os.path.lexists(binding):
+        try:
+            source_owner = runpy.run_path(str(Path(__file__).with_name("sync-local-skill-sources.py")))
+            managed = source_owner["managed_source_snapshot"](BASE, require_enrolled=not DRY)
+            if managed is not None:
+                source_owner["preflight_sync_inputs"](BASE, registry=True, ledger=True, settings=True)
+                managed_profile_locations(target, dict(zip(managed.marketplaces, managed.repos)))
+        except (OSError, ValueError) as error:
+            err(f"ERROR: cannot use managed profile sources: {error}")
+            return 2
+    with sync_lock() as guard_fd:
+        if source_owner is None and os.path.lexists(binding):
+            err("ERROR: managed source binding appeared while waiting for the profile sync lock")
+            return 2
+        profile_locations = None
+        if source_owner is not None:
+            try:
+                source_owner["recheck_managed_sources"](managed, BASE, require_enrolled=not DRY)
+                if managed is not None:
+                    source_owner["preflight_sync_inputs"](BASE, registry=True, ledger=True, settings=True)
+                    profile_locations = managed_profile_locations(target, dict(zip(managed.marketplaces, managed.repos)))
+            except ValueError as error:
+                err(f"ERROR: {error}")
+                return 2
+        if not preflight_profile_layout(target):
+            return 2
+        init_status = initialize_profiles_locked(init_mode, guard_fd) if init_mode else 0
+        if init_status > 1:
+            return init_status
+        return sync_profiles_locked(target, profile_locations) or init_status
 
 
-def _main_locked():
+def sync_profiles_locked(target: str | None, managed_locations=None) -> int:
+    """Converge profiles after layout validation under the shared sync lock."""
     if not (BASE_PLUGINS / KM).exists():
         log(f"No canonical {KM} at {BASE_PLUGINS}; nothing to do.")
         return 0
@@ -646,17 +949,22 @@ def _main_locked():
     #    mirroring, so a `claude plugin install` done inside any profile survives the mirror
     #    instead of being wiped from every profile, while uninstalled orphan keys are skipped
     #    here and pruned from sibling profiles below. Mutates default_enabled in place.
-    target = _target_profile()
+    profiles = list(_iter_profile_dirs(target))
     adopt_profile_only_enabled_keys(default_enabled, target, installed_ids)
 
     # 1) default (~/.claude): canonicalise its JSON only, never restructure the real store.
-    write_profile_json(BASE, canonical)
+    default_locations = managed_locations.get(BASE, {}) if managed_locations is not None else None
+    write_profile_json(BASE, canonical, default_locations)
     log(f"  [default] synced {BASE_PLUGINS / KM}")
 
     # 2) profiles: ensure structure + write own JSON (one if --profile given, else all).
-    for profile_dir in _iter_profile_dirs(target):
+    for profile_dir in profiles:
         ensure_structure(profile_dir)
-        write_profile_json(profile_dir, canonical)
+        if default_locations is not None:
+            locations = {**default_locations, **managed_locations.get(profile_dir, {})}
+            write_profile_json(profile_dir, canonical, locations)
+        else:
+            write_profile_json(profile_dir, canonical)
         write_profile_settings(profile_dir, default_enabled, installed_ids)
 
     log("Done." + (" (dry-run)" if DRY else ""))

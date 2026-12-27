@@ -33,20 +33,23 @@ from collections.abc import Callable
 import ctypes
 from contextlib import ExitStack, contextmanager, nullcontext
 import fcntl
+import hashlib
 import json
 import os
 import re
+import runpy
 import shutil
 import stat
 import subprocess
 import sys
+import tempfile
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
 
 HOME = Path.home()
-DEFAULT_CLAUDE_DIR = HOME / ".claude"
+DEFAULT_CLAUDE_DIR = Path(os.environ.get("CLAUDE_BASE_DIR", str(HOME / ".claude")))
 DEFAULT_CODEX_SKILLS = HOME / ".codex" / "skills"
 DEFAULT_AGENTS_SKILLS = HOME / ".agents" / "skills"
 DEFAULT_ACTIVE_SKILLS_MANIFEST = (
@@ -57,10 +60,13 @@ DEFAULT_AUTHORING_POOLS_MANIFEST = (
 )
 ACTIVE_SKILLS_SCHEMA_VERSION = 3
 SKILL_NAME_PATTERN = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
-LOCAL_MARKETPLACE_NAMES = ("daymade-skills", "daymade-skills-pro", "cmks-skills")
+LOCAL_MARKETPLACE_NAMES = ("daymade-skills",)
+MANAGED_SOURCE_ENV = "DAYMADE_MANAGED_SOURCE_FILE"
+MANAGED_SOURCE_BINDING = ".daymade-managed-sources"
 SYNC_LOCK_NAME = ".daymade-skill-sync.lock"
 SYNC_LOCK_TIMEOUT_SECONDS = 120
-KEEP_JSON_BACKUPS = 20
+JSON_BACKUP_PREFIX = "installed_plugins.json.source-sync-backup-"
+JSON_BACKUP_STAMP = r"[0-9]{8}-[0-9]{6}"
 QUIET = False
 
 
@@ -261,7 +267,7 @@ def sync_lock(claude_dir: Path):
                 if time.monotonic() - start >= SYNC_LOCK_TIMEOUT_SECONDS:
                     raise TimeoutError(f"timed out waiting for sync lock: {lock_dir}")
                 time.sleep(0.2)
-        yield
+        yield fd
     finally:
         try:
             if acquired is not None:
@@ -758,8 +764,8 @@ def _load_skill_name_array(
     return tuple(names)
 
 
-def validate_source_preferences(raw: object) -> dict[str, dict]:
-    """Validate exact per-name exceptions; no implicit ordering or fallback."""
+def validate_source_preferences(raw: object, marketplaces=None) -> dict[str, dict]:
+    """Check preference syntax and any explicitly supplied marketplace scope."""
     if not isinstance(raw, dict):
         raise ValueError("source_preferences must be an object")
     preferences = {}
@@ -778,7 +784,7 @@ def validate_source_preferences(raw: object) -> dict[str, dict]:
                 raise ValueError(f"source_preferences[{name!r}]: invalid qualified plugin identity {identity!r}")
             plugin, market = identity.split("@")
             validate_skill_name(plugin, f"source_preferences[{name!r}]: plugin")
-            if market not in LOCAL_MARKETPLACE_NAMES:
+            if marketplaces is not None and market not in marketplaces:
                 raise ValueError(f"source_preferences[{name!r}]: unknown managed marketplace {market!r}")
         if len(set(identities)) != len(identities):
             raise ValueError(f"source_preferences[{name!r}]: duplicate plugin identity")
@@ -795,8 +801,11 @@ def _unique_policy_keys(pairs: list[tuple[str, object]]) -> dict:
     return result
 
 
-def load_skill_activation_policy(path: Path) -> SkillActivationPolicy:
+def load_skill_activation_policy(path: Path, marketplaces=None) -> SkillActivationPolicy:
     """Read active user Skills and the bounded legacy compatibility subset."""
+    if marketplaces is None:
+        managed = managed_source_snapshot(DEFAULT_CLAUDE_DIR)
+        marketplaces = managed.marketplaces if managed else LOCAL_MARKETPLACE_NAMES
     if not path.is_file():
         raise FileNotFoundError(
             f"active-skill manifest is missing: {path}. "
@@ -820,7 +829,7 @@ def load_skill_activation_policy(path: Path) -> SkillActivationPolicy:
         unknown = sorted(set(data) - allowed)
         if unknown:
             raise ValueError(f"{path}: unknown activation fields: {', '.join(unknown)}")
-    preferences = validate_source_preferences(data.get("source_preferences", {}))
+    preferences = validate_source_preferences(data.get("source_preferences", {}), marketplaces)
     active_names = _load_skill_name_array(
         data,
         path,
@@ -852,12 +861,12 @@ def load_skill_activation_policy(path: Path) -> SkillActivationPolicy:
         data, path, "exclude_skills", "excluded skill", required=False,
     )
     unknown_marketplaces = sorted(
-        (set(active_marketplaces) | set(claude_marketplaces)) - set(LOCAL_MARKETPLACE_NAMES)
+        (set(active_marketplaces) | set(claude_marketplaces)) - set(marketplaces)
     )
     if unknown_marketplaces:
         raise ValueError(
             f"{path}: active_marketplaces and claude_active_marketplaces must name managed marketplaces "
-            f"({', '.join(LOCAL_MARKETPLACE_NAMES)}); unknown: "
+            f"({', '.join(sorted(marketplaces))}); unknown: "
             f"{', '.join(unknown_marketplaces)}"
         )
     overlapping = sorted(set(include_names) & set(exclude_names))
@@ -887,10 +896,15 @@ def write_json(path: Path, data: object, apply: bool) -> None:
         log(f"DRY write JSON: {path}")
         return
     tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
-    with open(tmp, "w", encoding="utf-8") as fh:
-        json.dump(data, fh, indent=2, ensure_ascii=False)
-        fh.write("\n")
-    os.replace(tmp, path)
+    fh = tmp.open("x", encoding="utf-8")
+    try:
+        with fh:
+            json.dump(data, fh, indent=2, ensure_ascii=False)
+            fh.write("\n")
+        os.replace(tmp, path)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
 
 
 def marketplace_name(repo: Path) -> str | None:
@@ -946,10 +960,8 @@ def marketplace_name(repo: Path) -> str | None:
             "unreadable the file is corrupt in that checkout and has to be repaired "
             "there. A concurrent writer rewriting the file in place is a common "
             "cause, and in a shared checkout a git branch switch is one of those: "
-            "measured on a 160 KB CJK manifest, a concurrent reader saw torn reads "
-            "and momentary FileNotFoundError while a switch was in flight, because "
-            "git unlinks and rewrites rather than swapping atomically. That names a "
-            "class of writer, not the cause of this particular read — no writer is "
+            "a concurrent reader can see incomplete JSON or a temporary missing path. "
+            "That names a class of writer. No writer is "
             "established by the read having failed."
         ) from exc
     if not isinstance(data, dict):
@@ -1011,10 +1023,6 @@ def infer_repos(script_path: Path, claude_dir: Path) -> list[Path]:
             add_repo(repos, parent)
             break
 
-    for repo in list(repos):
-        if repo.name == "claude-code-skills":
-            add_repo(repos, repo.parent / "claude-code-skills-pro")
-
     known = claude_dir / "plugins" / "known_marketplaces.json"
     if known.is_file():
         data = load_json(known)
@@ -1039,8 +1047,6 @@ def infer_repos(script_path: Path, claude_dir: Path) -> list[Path]:
         HOME / "Workspace",
     ]:
         add_repo(repos, base / "claude-code-skills")
-        add_repo(repos, base / "claude-code-skills-pro")
-        add_repo(repos, base / "cemakanshan-skills")
 
     if not repos:
         raise RuntimeError(
@@ -1226,9 +1232,6 @@ def merge_source_skills(
     plugin must register that Skill. Missing/extra candidates fail, even for cold
     names. Multiple checkouts of one marketplace remain ambiguous and fail.
     """
-    preferences = validate_source_preferences(
-        {} if source_preferences is None else source_preferences
-    )
     candidates: dict[str, dict[str, SkillSource]] = {}
     marketplaces: set[str] = set()
     for source in sources:
@@ -1237,6 +1240,9 @@ def merge_source_skills(
         marketplaces.add(source.name)
         for name, skill in source.skills.items():
             candidates.setdefault(name, {})[skill.plugin_id] = skill
+    preferences = validate_source_preferences(
+        {} if source_preferences is None else source_preferences
+    )
     for name, rule in preferences.items():
         actual = set(candidates.get(name, {}))
         expected = {rule["prefer"], *rule["over"]}
@@ -1309,11 +1315,9 @@ def select_active_skills(
 
     An unresolved name does not abort the pass. The manifest is written against
     the marketplace as published, while the syncer reads a working tree that may
-    sit on a branch predating the skill: a merged skill then stays invisible until
-    that checkout catches up. Refusing the whole pass here froze every other link,
-    and the daemon's enabledPlugins mirror queued behind it, until a human noticed
-    (2026-09-05). Skipping the name keeps the rest converging and links the skill
-    on the first pass after it becomes resolvable. A misspelled or retired name
+    sit on a branch predating the skill. Skip the unresolved name while other
+    links and the plugin mirror converge. Link the missing name on the first
+    pass after that checkout makes it resolvable. A misspelled or retired name
     shows the same symptom and is reported the same way on every pass until the
     manifest is corrected. Callers must surface the second element.
     """
@@ -1412,22 +1416,68 @@ def backup_path(dest: Path, root: Path, stamp: str) -> Path:
     return root / ".source-sync-backups" / stamp / dest.name
 
 
-def prune_json_backups(installed_path: Path, keep: int, apply: bool) -> None:
-    """Drop all but the newest `keep` installed_plugins.json backups.
+@dataclass(frozen=True)
+class JsonBackupPlan:
+    added: Path
+    retained: tuple[Path, ...]
 
-    Every run that changes the JSON writes one backup and nothing ever removed
-    them: one month of runs left 453 files / 21 MB behind. Names end in a
-    YYYYMMDD-HHMMSS stamp, so lexical sort is chronological.
-    """
-    if keep < 0:
+
+def plan_json_backups(installed_path: Path, stamp: str) -> JsonBackupPlan:
+    """Retain the entire backup namespace, including this run's addition."""
+    if not re.fullmatch(JSON_BACKUP_STAMP, stamp):
+        raise ValueError(f"invalid JSON backup stamp: {stamp!r}")
+    stem = JSON_BACKUP_PREFIX + stamp
+    same_stamp = re.compile(rf"{re.escape(stem)}(?:\.retry-([1-9][0-9]*))?")
+    backups = []
+    sequence = 0
+    for path in installed_path.parent.iterdir():
+        name = path.name.casefold()
+        if not name.startswith(JSON_BACKUP_PREFIX):
+            continue
+        backups.append(path)
+        match = same_stamp.fullmatch(name)
+        if match:
+            sequence = max(sequence, int(match[1] or 0) + 1)
+
+    while True:
+        suffix = f".retry-{sequence}" if sequence else ""
+        added = installed_path.with_name(stem + suffix)
+        try:
+            added.lstat()
+        except FileNotFoundError:
+            return JsonBackupPlan(added=added, retained=tuple(sorted([*backups, added])))
+        sequence += 1
+
+
+def write_backed_up_ledger(
+    installed_path: Path, installed: object, plan: JsonBackupPlan, apply: bool,
+) -> None:
+    if not apply:
+        log(f"DRY backup JSON: {installed_path} -> {plan.added}")
+        for path in plan.retained:
+            log(f"DRY retain JSON backup: {path}")
+        write_json(installed_path, installed, apply=False)
         return
-    prefix = f"{installed_path.name}.source-sync-backup-"
-    backups = sorted(p for p in installed_path.parent.glob(f"{prefix}*") if p.is_file())
-    for stale in backups[: len(backups) - keep] if keep else backups:
-        if apply:
-            stale.unlink()
-        else:
-            log(f"DRY prune JSON backup: {stale}")
+
+    # Publish complete backup bytes without replacing a concurrent occupant.
+    with tempfile.NamedTemporaryFile(
+        prefix=f".{installed_path.name}.bak-", dir=installed_path.parent,
+    ) as temporary:
+        shutil.copy2(installed_path, temporary.name)
+        os.link(temporary.name, plan.added)
+        published = os.fstat(temporary.fileno())
+    added_entry = plan.added.lstat()
+    if (added_entry.st_dev, added_entry.st_ino) != (published.st_dev, published.st_ino):
+        raise RuntimeError(f"new JSON backup changed before ledger replacement: {plan.added}")
+    write_json(installed_path, installed, apply=True)
+    log(f"backup JSON: {installed_path} -> {plan.added}")
+    for path in plan.retained:
+        log(f"retain JSON backup: {path}")
+
+
+def refuse_ledger_backup_alias(path: Path) -> None:
+    if path.is_symlink() and Path(os.readlink(path)).name.casefold().startswith(JSON_BACKUP_PREFIX):
+        raise ValueError(f"live plugin JSON points to a ledger backup; refusing to replace: {path}")
 
 
 def replace_with_symlink(dest: Path, src: Path, backup_root: Path, stamp: str, apply: bool) -> str:
@@ -1529,16 +1579,13 @@ def path_is_under(path: Path, roots: list[Path]) -> bool:
 
 def sync_known_marketplaces(claude_dir: Path, sources: list[MarketplaceSource], apply: bool) -> None:
     path = claude_dir / "plugins" / "known_marketplaces.json"
+    refuse_ledger_backup_alias(path)
     data = load_json(path)
     if not isinstance(data, dict):
         raise ValueError(f"{path}: root must be an object")
     changed = False
     for src in sources:
-        desired = {
-            "source": {"source": "directory", "path": str(src.repo)},
-            "installLocation": str(src.repo),
-            "autoUpdate": True,
-        }
+        desired = marketplace_directory_registration(src.repo)
         current = data.get(src.name)
         current_stable = {
             key: current.get(key)
@@ -1562,6 +1609,7 @@ def sync_claude_cache(
     apply: bool,
 ) -> None:
     installed_path = claude_dir / "plugins" / "installed_plugins.json"
+    refuse_ledger_backup_alias(installed_path)
     installed = load_json(installed_path)
     if not isinstance(installed, dict) or not isinstance(installed.get("plugins"), dict):
         raise ValueError(f"{installed_path}: missing plugins object")
@@ -1569,6 +1617,7 @@ def sync_claude_cache(
     source_plugins = {pid: plugin for src in sources for pid, plugin in src.plugins.items()}
     records = installed["plugins"]
     changed_json = False
+    cache_updates = []
     for plugin_id, plugin in sorted(source_plugins.items()):
         versions = records.get(plugin_id)
         if not isinstance(versions, list) or not versions:
@@ -1578,6 +1627,19 @@ def sync_claude_cache(
         if not isinstance(latest, dict):
             continue
         dest = claude_dir / "plugins" / "cache" / plugin.marketplace / plugin.name / plugin.version
+        cache_updates.append((plugin_id, plugin, dest))
+        desired_install = str(dest)
+        if latest.get("version") != plugin.version or latest.get("installPath") != desired_install:
+            log(
+                f"installed_plugins {plugin_id}: "
+                f"{latest.get('version')} -> {plugin.version}"
+            )
+            latest["version"] = plugin.version
+            latest["installPath"] = desired_install
+            changed_json = True
+
+    plan = plan_json_backups(installed_path, stamp) if changed_json else None
+    for plugin_id, plugin, dest in cache_updates:
         action = replace_with_symlink(
             dest,
             plugin.source_dir,
@@ -1588,23 +1650,8 @@ def sync_claude_cache(
         if action != "already-linked":
             log(f"claude cache {plugin_id}: {action}")
         prune_stale_version_links(dest, plugin.source_dir, apply)
-        desired_install = str(dest)
-        if latest.get("version") != plugin.version or latest.get("installPath") != desired_install:
-            log(
-                f"installed_plugins {plugin_id}: "
-                f"{latest.get('version')} -> {plugin.version}"
-            )
-            latest["version"] = plugin.version
-            latest["installPath"] = desired_install
-            changed_json = True
-    if changed_json:
-        backup = installed_path.with_name(f"installed_plugins.json.source-sync-backup-{stamp}")
-        if apply:
-            shutil.copy2(installed_path, backup)
-        else:
-            log(f"DRY backup JSON: {installed_path} -> {backup}")
-        prune_json_backups(installed_path, KEEP_JSON_BACKUPS, apply)
-        write_json(installed_path, installed, apply)
+    if plan is not None:
+        write_backed_up_ledger(installed_path, installed, plan, apply)
 
 
 def select_claude_direct_skills(
@@ -2346,7 +2393,201 @@ def authoring_git_path_matches(raw: object, expected: Path) -> bool:
         return False
 
 
-def authoring_inventory(sources: list[MarketplaceSource], path: Path) -> dict:
+class ManagedSourceError(ValueError):
+    """The configured managed source set cannot be used."""
+
+
+@dataclass(frozen=True)
+class ManagedSources:
+    declaration_identity: tuple[int, int, str, str]
+    enrollment_identity: tuple[int, int, str] | None
+    repos: tuple[Path, ...]
+    marketplaces: tuple[str, ...]
+
+
+def source_git(repo: Path, *args: str) -> subprocess.CompletedProcess:
+    # Inherited Git overrides must not redirect an identity or object lookup.
+    env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+    env["GIT_NO_REPLACE_OBJECTS"] = "1"
+    env["GIT_NO_LAZY_FETCH"] = "1"
+    env["GIT_TERMINAL_PROMPT"] = "0"
+    return subprocess.run(
+        ["git", "--no-optional-locks", "-C", str(repo), *args],
+        env=env, text=True, capture_output=True, timeout=10,
+    )
+
+
+def managed_repo_identity(repo: Path) -> dict:
+    def directory_identity(path: Path) -> list[int]:
+        info = path.lstat()
+        if not stat.S_ISDIR(info.st_mode):
+            raise ValueError("expected a directory")
+        return [info.st_dev, info.st_ino]
+
+    repo = authoring_real_path(str(repo), "source root")
+    result = source_git(
+        repo, "rev-parse", "--path-format=absolute", "--show-toplevel",
+        "--git-common-dir", "--git-path", "objects",
+    )
+    if result.returncode:
+        raise ValueError("Git identity unavailable")
+    checkout, common, objects = (
+        authoring_real_path(raw, "Git identity") for raw in result.stdout.splitlines()
+    )
+    if checkout != repo:
+        raise ValueError("source root is not the Git checkout root")
+    name = authoring_object(repo / ".claude-plugin" / "marketplace.json").get("name")
+    if not isinstance(name, str) or not SKILL_NAME_PATTERN.fullmatch(name):
+        raise ValueError("invalid marketplace name")
+    return {
+        "marketplace": name,
+        "repo": str(repo),
+        "root_identity": directory_identity(repo),
+        "git_common_dir": str(common),
+        "git_common_identity": directory_identity(common),
+        "objects": str(objects),
+        "objects_identity": directory_identity(objects),
+    }
+
+
+def check_managed_set(rows: list[dict]) -> None:
+    # A partial declaration cannot silently become a public-only invocation.
+    names = {row["marketplace"] for row in rows}
+    if len(rows) != 3 or len(names) != 3 or not set(LOCAL_MARKETPLACE_NAMES) <= names:
+        raise ManagedSourceError("managed source declaration requires the public source and two distinct supplementary sources")
+    if len({tuple(row["root_identity"]) for row in rows}) != len(rows):
+        raise ManagedSourceError("managed source roots must be distinct")
+
+
+def marketplace_directory_registration(repo: Path) -> dict:
+    return {
+        "source": {"source": "directory", "path": str(repo)},
+        "installLocation": str(repo),
+        "autoUpdate": True,
+    }
+
+
+def read_managed_file(path: Path, limit: int) -> tuple[int, int, str]:
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(fd, encoding="utf-8", newline="") as stream:
+        info = os.fstat(stream.fileno())
+        if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
+            raise ValueError("managed file must be private and owned by the current user")
+        if info.st_size > limit:
+            raise ValueError("managed file is too large")
+        raw = stream.read(limit + 1)
+        if len(raw) > limit:
+            raise ValueError("managed file is too large")
+    return info.st_dev, info.st_ino, raw
+
+
+def managed_enrollment_record(path: str, raw: str) -> str:
+    return json.dumps({"declaration": path, "sha256": hashlib.sha256(raw.encode()).hexdigest()},
+                      sort_keys=True) + "\n"
+
+
+def managed_source_snapshot(claude_dir: Path, offered=None, *, require_enrolled=False) -> ManagedSources | None:
+    """Validate the required private declaration without deriving grants from registration."""
+    try:
+        enrollment = read_managed_file(claude_dir / MANAGED_SOURCE_BINDING, 65536)
+    except FileNotFoundError:
+        enrollment = None
+    except (OSError, ValueError):
+        raise ManagedSourceError("managed source installation binding is unreadable or invalid") from None
+    if MANAGED_SOURCE_ENV not in os.environ:
+        if enrollment is not None:
+            raise ManagedSourceError("managed source installation requires its declaration environment binding")
+        return None
+    try:
+        path = authoring_real_path(os.environ[MANAGED_SOURCE_ENV], "managed source declaration")
+        device, inode, raw = read_managed_file(path, 65536)
+        data = json.loads(raw, object_pairs_hook=_unique_policy_keys)
+        if (not isinstance(data, dict) or set(data) != {"schema_version", "sources"}
+                or type(data["schema_version"]) is not int or data["schema_version"] != 1
+                or not isinstance(data["sources"], list) or len(data["sources"]) != 3
+                or not all(isinstance(row, dict) and isinstance(row.get("repo"), str) for row in data["sources"])):
+            raise ValueError("invalid declaration structure")
+    except (OSError, ValueError, RuntimeError):
+        raise ManagedSourceError("managed source declaration is missing, unreadable or invalid") from None
+    if enrollment is not None and enrollment[2] != managed_enrollment_record(str(path), raw):
+        raise ManagedSourceError("managed source declaration differs from the installed binding")
+    if require_enrolled and enrollment is None:
+        raise ManagedSourceError("bind the managed source declaration before enabling writers")
+
+    rows = data["sources"]
+    repos = tuple(Path(row["repo"]) for row in rows)
+    if offered is not None and tuple(offered) != repos:
+        raise ManagedSourceError("explicit --repo sequence does not match the managed source declaration")
+    try:
+        current = [managed_repo_identity(repo) for repo in repos]
+        if current != rows:
+            raise ValueError("source identities differ")
+    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError):
+        raise ManagedSourceError("managed checkout, marketplace or Git object directory identity changed") from None
+    check_managed_set(current)
+    try:
+        known = load_json(claude_dir / "plugins" / "known_marketplaces.json")
+        for repo, row in zip(repos, current):
+            entry = known[row["marketplace"]]
+            expected = marketplace_directory_registration(repo)
+            if not isinstance(entry, dict) or any(entry.get(key) != value for key, value in expected.items()):
+                raise ValueError("registration differs")
+            if entry["autoUpdate"] is not True:
+                raise ValueError("registration update policy differs")
+    except (OSError, KeyError, TypeError, ValueError):
+        raise ManagedSourceError("managed marketplace registration or automatic update policy changed") from None
+    return ManagedSources(
+        (device, inode, str(path), raw), enrollment, repos, tuple(row["marketplace"] for row in current)
+    )
+
+
+def recheck_managed_sources(snapshot: ManagedSources | None, claude_dir: Path, *, require_enrolled=False) -> None:
+    if managed_source_snapshot(claude_dir, require_enrolled=require_enrolled) != snapshot:
+        raise ManagedSourceError("managed source declaration changed during this invocation")
+
+
+def bind_managed_sources(claude_dir: Path, snapshot: ManagedSources | None) -> None:
+    if snapshot is None:
+        raise ManagedSourceError("an explicit managed source declaration is required for binding")
+    with sync_lock(claude_dir):
+        recheck_managed_sources(snapshot, claude_dir)
+        preflight_sync_inputs(claude_dir, registry=True, ledger=True, settings=True)
+        if snapshot.enrollment_identity is not None:
+            return
+        _, _, path, raw = snapshot.declaration_identity
+        try:
+            with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=claude_dir) as temporary:
+                temporary.write(managed_enrollment_record(path, raw))
+                temporary.flush()
+                os.fsync(temporary.fileno())
+                os.link(temporary.name, claude_dir / MANAGED_SOURCE_BINDING)
+        except OSError:
+            raise ManagedSourceError("could not publish the managed source binding without replacing existing state") from None
+
+
+def preflight_sync_inputs(claude_dir: Path, *, registry: bool, ledger: bool, settings: bool) -> None:
+    inputs = []
+    if registry:
+        inputs.append((claude_dir / "plugins" / "known_marketplaces.json", None))
+    if ledger:
+        inputs.append((claude_dir / "plugins" / "installed_plugins.json", "plugins"))
+    if settings:
+        inputs.append((claude_dir / "settings.json", "enabledPlugins"))
+    for path, field in inputs:
+        try:
+            refuse_ledger_backup_alias(path)
+            value = load_json(path)
+            if not isinstance(value, dict):
+                raise ValueError("expected a JSON object")
+            if field is not None and not isinstance(value.get(field, {} if field == "enabledPlugins" else None), dict):
+                raise ValueError("expected a nested JSON object")
+            if field is None and settings and any(not isinstance(entry, dict) for entry in value.values()):
+                raise ValueError("expected marketplace registration objects")
+        except (OSError, ValueError):
+            raise ManagedSourceError(f"required sync input {path.name} is missing or invalid; prepare the default Claude installation first") from None
+
+
+def authoring_inventory(sources: list[MarketplaceSource], path: Path, marketplaces=None) -> dict:
     """Add only explicitly enrolled, currently leased independent clones.
 
     This inventory is authoring evidence. Canonical selection and installation
@@ -2362,12 +2603,14 @@ def authoring_inventory(sources: list[MarketplaceSource], path: Path) -> dict:
     if set(data) != {"schema_version", "pools"} or type(data["schema_version"]) is not int or data["schema_version"] != 1 or not isinstance(data["pools"], list):
         raise ValueError(f"{path}: expected authoring schema 1 and pools array")
     registered = {src.name: src for src in sources}
+    if marketplaces is None:
+        marketplaces = LOCAL_MARKETPLACE_NAMES
     seen = set()
     for enrollment in data["pools"]:
         if not isinstance(enrollment, dict) or set(enrollment) != {"marketplace", "canonical_repo", "origin", "pool_root"}:
             raise ValueError(f"{path}: malformed authoring pool enrollment")
         market = enrollment["marketplace"]
-        if not isinstance(market, str) or market not in registered or market not in LOCAL_MARKETPLACE_NAMES:
+        if not isinstance(market, str) or market not in registered or market not in marketplaces:
             raise ValueError(f"{path}: authoring marketplace is not a registered managed source")
         src = registered[market]
         canonical = authoring_real_path(enrollment["canonical_repo"], "canonical repo")
@@ -2448,6 +2691,10 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--claude-skills", type=Path, help="Personal root; defaults to <claude-dir>/skills")
     parser.add_argument("--skip-claude-skills", action="store_true", help="Leave the Claude personal Skill root unchanged; plugin cache sync is independent")
     parser.add_argument("--print-source-inventory", action="store_true", help="Print registered source identities as JSON, without syncing")
+    parser.add_argument("--print-managed-source-identities", action="store_true",
+                        help="Print a private declaration for three explicitly approved --repo roots without syncing")
+    parser.add_argument("--bind-managed-sources", action="store_true",
+                        help="Bind the verified declaration to this Claude installation before enabling writers")
     parser.add_argument("--authoring-pools-manifest", type=Path, default=DEFAULT_AUTHORING_POOLS_MANIFEST,
                         help="Owner enrollment for leased Fleet authoring clones; only print-source-inventory reads it")
     parser.add_argument(
@@ -2457,6 +2704,11 @@ def main(argv: list[str]) -> int:
         help="Host activation manifest: Codex individual/marketplace selection, Claude marketplace selection, and explicit legacy compatibility",
     )
     parser.add_argument("--apply", action="store_true", help="Apply changes; default is dry-run")
+    parser.add_argument("--sync-profiles", action="store_true",
+                        help="Apply source and sibling profile sync under one lock")
+    parser.add_argument("--profile", help="Limit --sync-profiles to the named profile")
+    parser.add_argument("--init-profiles", choices=("ensure", "repair"),
+                        help="Initialize all profiles under the combined writer lock")
     parser.add_argument("--quiet", action="store_true", help="Suppress normal progress output")
     parser.add_argument(
         "--print-watch-paths",
@@ -2480,21 +2732,79 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--skip-marketplace-source", action="store_true")
     args = parser.parse_args(argv)
     QUIET = args.quiet
+    if args.print_managed_source_identities:
+        if not args.repo or args.apply or args.sync_profiles or args.print_watch_paths or args.print_source_inventory or args.bind_managed_sources:
+            parser.error("--print-managed-source-identities requires explicit --repo and a standalone read-only invocation")
+        try:
+            rows = [managed_repo_identity(repo.expanduser()) for repo in args.repo]
+        except (OSError, ValueError, RuntimeError, subprocess.SubprocessError):
+            raise ManagedSourceError("cannot read the identity of an explicitly supplied source root") from None
+        check_managed_set(rows)
+        print(json.dumps({"schema_version": 1, "sources": rows}, indent=2))
+        return 0
+    offered = [repo.expanduser().resolve() for repo in args.repo] if args.repo else None
+    managed = managed_source_snapshot(args.claude_dir, offered, require_enrolled=args.apply)
+    if args.bind_managed_sources:
+        if args.apply or args.sync_profiles or args.print_watch_paths or args.print_source_inventory:
+            parser.error("--bind-managed-sources must run separately from sync and inventory commands")
+        preflight_sync_inputs(args.claude_dir, registry=True, ledger=True, settings=True)
+        bind_managed_sources(args.claude_dir, managed)
+        return 0
+    if args.profile is not None and not args.sync_profiles:
+        parser.error("--profile requires --sync-profiles")
+    if args.init_profiles and (not args.sync_profiles or args.profile is not None):
+        parser.error("--init-profiles requires --sync-profiles for all profiles")
+    profile_writer = None
+    if args.sync_profiles:
+        if not args.apply or args.print_watch_paths or args.print_source_inventory:
+            parser.error("--sync-profiles requires --apply and cannot be combined with print-only modes")
+        helper = Path(__file__).with_name("claude-plugins-sync.py")
+        try:
+            profile_sync = runpy.run_path(str(helper))
+            if profile_sync["BASE"].resolve() != args.claude_dir.resolve():
+                raise ValueError("source and profile sync must use the same base directory")
+            preflight_profile_layout = profile_sync["preflight_profile_layout"]
+            profile_writer = profile_sync["sync_profiles_locked"]
+            if args.init_profiles:
+                initialize_profiles_locked = profile_sync["initialize_profiles_locked"]
+        except (OSError, KeyError, ValueError) as error:
+            print(f"ERROR: cannot use profile sync helper {helper}: {error}", file=sys.stderr)
+            return 2
+        if not preflight_profile_layout(args.profile):
+            return 2
+        def checked_profile_locations():
+            try:
+                return profile_sync["managed_profile_locations"](
+                    args.profile, dict(zip(managed.marketplaces, managed.repos))
+                )
+            except ValueError as error:
+                raise ManagedSourceError(str(error)) from None
 
-    repos = [repo.expanduser().resolve() for repo in args.repo] if args.repo else infer_repos(Path(__file__), args.claude_dir)
+        if managed is not None:
+            checked_profile_locations()
+
+    if managed is not None:
+        offered = list(managed.repos)
+    repos = offered or infer_repos(Path(__file__), args.claude_dir)
     sources = [load_marketplace(repo) for repo in repos]
+    if managed is not None and tuple(source.name for source in sources) != managed.marketplaces:
+        raise ManagedSourceError("managed marketplace identity changed while loading sources")
     if args.print_watch_paths:
+        recheck_managed_sources(managed, args.claude_dir)
         print(args.active_skills_manifest.expanduser())
         for src in sources:
             print(src.repo / ".claude-plugin" / "marketplace.json")
         return 0
     manifest = args.active_skills_manifest.expanduser().resolve()
-    policy = load_skill_activation_policy(manifest)
+    policy = load_skill_activation_policy(manifest, tuple(source.name for source in sources))
     skills = merge_source_skills(sources, policy.source_preferences)
     if args.print_source_inventory:
+        recheck_managed_sources(managed, args.claude_dir)
         print(json.dumps({
             "schema_version": 2,
-            "marketplaces": authoring_inventory(sources, args.authoring_pools_manifest.expanduser()),
+            "marketplaces": authoring_inventory(
+                sources, args.authoring_pools_manifest.expanduser(), managed.marketplaces if managed else None
+            ),
             "selected_skills": {
                 name: {"source_dir": str(skill.source_dir), "plugin_id": skill.plugin_id}
                 for name, skill in skills.items()
@@ -2502,6 +2812,12 @@ def main(argv: list[str]) -> int:
             "source_preferences": policy.source_preferences,
         }, sort_keys=True))
         return 0
+    required_inputs = {
+        "registry": args.sync_profiles or not args.skip_marketplace_source,
+        "ledger": args.sync_profiles or not args.skip_claude_cache,
+        "settings": args.sync_profiles,
+    }
+    preflight_sync_inputs(args.claude_dir, **required_inputs)
     if args.skip_agents and not args.skip_codex:
         raise ValueError(
             "--skip-agents requires --skip-codex; refusing to touch the legacy "
@@ -2599,7 +2915,23 @@ def main(argv: list[str]) -> int:
     agents_conflicts: dict[str, str] = {}
     legacy_conflicts: dict[str, str] = {}
     lock_context = sync_lock(args.claude_dir) if args.apply else nullcontext()
-    with lock_context:
+    with lock_context as guard_fd:
+        recheck_managed_sources(managed, args.claude_dir, require_enrolled=args.apply)
+        preflight_sync_inputs(args.claude_dir, **required_inputs)
+        if managed is not None and [load_marketplace(repo) for repo in repos] != sources:
+            raise ManagedSourceError("managed marketplace inventory changed before synchronization")
+        # Check again after waiting for other writers and before opening any
+        # mutating roots. Keep the lock until both writers have finished.
+        if profile_writer is not None and not preflight_profile_layout(args.profile):
+            return 2
+        profile_locations = None
+        if profile_writer is not None and managed is not None:
+            profile_locations = checked_profile_locations()
+        init_status = 0
+        if args.init_profiles:
+            init_status = initialize_profiles_locked(args.init_profiles, guard_fd)
+            if init_status > 1:
+                return init_status
         with ExitStack() as root_stack:
             agents_pinned: PinnedSkillRoot | None = None
             codex_pinned: PinnedSkillRoot | None = None
@@ -2755,11 +3087,19 @@ def main(argv: list[str]) -> int:
                     unconflicted_skills(legacy_compat_skills, agents_conflicts | legacy_conflicts),
                 )
 
-    raise_skill_conflicts(claude_conflicts, agents_conflicts, legacy_conflicts)
+        raise_skill_conflicts(claude_conflicts, agents_conflicts, legacy_conflicts)
+        if profile_writer is not None:
+            if profile_locations is not None:
+                return profile_writer(args.profile, profile_locations) or init_status
+            return profile_writer(args.profile) or init_status
     if not args.apply:
         log("Dry-run only. Re-run with --apply to make these changes.")
     return 0
 
 
 if __name__ == "__main__":
-    raise SystemExit(main(sys.argv[1:]))
+    try:
+        raise SystemExit(main(sys.argv[1:]))
+    except ManagedSourceError as error:
+        print(f"ERROR: {error}", file=sys.stderr)
+        raise SystemExit(2)

@@ -57,7 +57,7 @@ After any `claude plugin install`, verify against the file, not the CLI receipt:
 grep -c plugin-name ~/.claude/plugins/installed_plugins.json
 ```
 
-Count 0 → reinstall from the config dir that owns the real file (`CLAUDE_CONFIG_DIR=~/.claude claude plugin install name@marketplace`), or add the entry manually. Full failure signature, three-way reproduction, and ghost-enable cleanup: [`claude-skills-troubleshooting/references/known_issues.md`](../claude-skills-troubleshooting/references/known_issues.md) → "Symlinked installed_plugins.json Silently Skipped on Install".
+Count 0 → reinstall from the config dir that owns the real file (`CLAUDE_CONFIG_DIR=~/.claude claude plugin install name@marketplace`), or add the entry manually. Full failure signature, three-way reproduction, and ghost-enable cleanup: [`claude-skills-troubleshooting/references/known_issues.md`](https://github.com/daymade/claude-code-skills/blob/main/daymade-claude-code/claude-skills-troubleshooting/references/known_issues.md) → "Symlinked installed_plugins.json Silently Skipped on Install".
 
 ## Third-party model gets Anthropic errors
 
@@ -76,8 +76,7 @@ Related boundary: `advisorModel` (a top-level settings.json key holding an
 Anthropic model name like `"fable"`) is in the converger's DENYLIST alongside
 `model` — third-party endpoints cannot serve that literal, so it is treated
 as provider identity and never synced. If a profile's settings.json still
-carries `advisorModel` from before 2026-08-18 (when it was synced by
-mistake), delete the key from that profile's settings.json.
+carries a stale inherited `advisorModel`, delete the key from that profile's settings.json.
 
 ## Subagents use the wrong model
 
@@ -85,69 +84,28 @@ Set `CLAUDE_CODE_SUBAGENT_MODEL` explicitly to an approved model on the same pro
 
 ## Statusline ctx jumps or reads far above the real context
 
-Symptom: the statusline's `ctx` figure leaps by hundreds of thousands of
-tokens in one turn with no large content entering (observed 2026-09-15:
-94,087 → 719,177 across a turn whose only new input was a ~2 KB hook
-message), or climbs well above what the transcript actually contains.
+Compare the statusline numerator with input known to have reached the model.
+Statusline scripts use the latest response's reported input and cache token
+counts. A relay can report a jump that exceeds the input added on that turn.
+The denominator is the configured or assumed context window. Verify the two
+figures separately.
 
-Cause: the numerator is the endpoint's own usage report, not a measurement of
-the conversation. Statusline scripts sum the provider-reported
-`input_tokens` / `cache_read_input_tokens` / `cache_creation_input_tokens` of
-the last response, and some Anthropic-compatible relays and shims inflate or
-double-count those fields on long sessions (observed the same day: one turn
-reported `input_tokens=359,753` plus `cache_read_input_tokens=359,424` for a
-real prompt of roughly 96K, and a long session's `cache_read` drifted to
-~2.4x its actual content). The denominator — the configured or assumed
-window — is a separate number and is fine. Fresh single-shot requests are
-unaffected: with no cache history, reported usage matched the sent prompt
-within tens of tokens.
-
-Fix: treat the `ctx` figure on third-party endpoints as a magnitude hint, not
-a measurement. To learn a provider's real context size, send known-size
-inputs and compare reported vs. sent — a ladder (e.g. 150K / 300K / 700K /
-1M tokens, with a needle early in the filler and a question about it at the
-end) also verifies the model actually reads that deep. Claude Code's own
-compaction does not appear to consume these inflated reports — it fired far
-later than the inflated figure implied — but the mechanism is unverified
-here. Anchor the window explicitly (`[1m]` marker or
-`CLAUDE_CODE_MAX_CONTEXT_TOKENS` / `CLAUDE_CODE_AUTO_COMPACT_WINDOW`) instead
-of trusting the displayed number.
+To measure provider capacity, send controlled inputs of increasing size on
+an authorized route. Include a known marker and verify recall as well as
+reported usage. Check the client's compaction settings and its configured
+window independently. See [request and context verification](context-window-config.md).
 
 ## The advisor answers on the same model as the session
 
-Symptom: the session runs on the flagship tier and every advisor call comes
-back from that same model — each advisor record in the session JSONL carries
-an `advisorModel` equal to the session's `model` string (observed 2026-09-05
-on a `claude-fable-5-1` session) — and it looks as if the pairing is
-misconfigured.
+Check `advisorModel` and the session model separately if both answers use the
+same model. Changing the session model can leave the advisor setting in place,
+including when that makes the models equal. Read the settings and test the exact
+pair before relying on a stronger second opinion.
 
-Cause: an equal pair is allowed and nothing announces it. `advisorModel` is
-its own setting; `/model` rewrites `model` and leaves it alone (observed
-2026-09-05). The pairing check rejects an advisor that is *less* capable than
-the main model or one the main model does not support — those are the only
-two `/advisor` warnings in the 2.1.260 binary — so raising the main model to
-the advisor's tier silently turns the advisor into a same-model second read.
-It still gets the whole transcript as a separate call; it just brings no
-stronger reasoning.
-
-Fix — pick one:
-
-- Pin a different advisor: `/advisor <model>`. **It writes the top-level
-  `advisorModel` key into the global `~/.claude/settings.json`**, not the
-  project's `.claude/settings.json` (observed 2026-08-13: run inside one
-  project checkout, the key appeared in the global file), so the choice
-  follows every project — and, as a DENYLIST key, reaches no third-party
-  profile.
-- Turn it off: `/advisor off` removes that key from the same global file
-  (observed 2026-09-05: run inside another project, the global file's mtime
-  matched the command to the second and the key was gone). It takes effect
-  in the session that ran it and in every session started afterwards — that
-  session made no further advisor calls, and later sessions on the same
-  model carry no `advisorModel` on any record — but a *different* session
-  that was already running kept calling the advisor (all observed
-  2026-09-05). Restart those windows if the `off` must reach them.
-  `CLAUDE_CODE_DISABLE_ADVISOR_TOOL` also exists in the 2.1.260 binary; it
-  has not been exercised here.
+- Pin a different advisor with `/advisor <model>`. Read back the top-level
+  `advisorModel` setting. The profile converger keeps it isolated.
+- Use `/advisor off` to clear the setting. Verify the current invocation and
+  restart any other open sessions that continue using the advisor.
 
 Which model answered a given call is on the assistant record itself
 (`advisorModel`, next to `effort`) — see
@@ -179,8 +137,7 @@ skill source changes do not appear in Claude Code or Codex" below) — `claude
 plugin enable/disable --scope user` writes to `~/.claude/settings.json`, which
 is itself a watched path, and the watcher's sync pass calls this same script.
 Run the command above manually when the watcher is not installed, or to force
-convergence without waiting (verified 2026-08-22: `launchctl`'s per-agent run
-counter incremented within 5s of a bare `touch` on the watched file).
+convergence without waiting.
 
 Restart the affected Claude Code window after syncing — a running session
 does not re-read `enabledPlugins` mid-session, whether the file was synced by
@@ -188,27 +145,15 @@ hand or by the watcher.
 
 ## Default-profile behavior settings don't reach third-party profiles
 
-Symptom: a behavior preference set on the default profile has no effect in
-third-party profiles — e.g. a workflow launched in a Kimi window fans out far
-beyond the size guideline you configured on the default profile.
+A default-profile behavior preference can be absent from a new profile even
+though their `settings.json` files agree. For example, a missing
+`workflowSizeGuideline` can leave a workflow without size guidance.
 
-Cause: those settings do not live in `settings.json`. Claude Code keeps a
-second per-profile file, and its path is **asymmetric** (verified on disk
-2026-08-17): the main profile's is `~/.claude.json` (a sibling of the config
-dir), while each third-party profile's is `~/.claude-profiles/<name>/.claude.json`
-(inside the config dir). A stale pre-migration copy at `~/.claude/.claude.json`
-is not the live file. Nothing in the symlink layout or the settings.json sync
-covers this layer, so a key like `workflowSizeGuideline` set on main silently
-exists on zero third-party profiles.
+Check the second config layer. Claude Code uses `~/.claude.json` for the default
+profile and `<profile>/.claude.json` for separate profiles. Read the active
+profile's file rather than a copy left under the default config directory.
 
-Incident that established this (2026-08-17): `workflowSizeGuideline: small`
-was set on the default profile; 10/11 third-party profiles had no copy of the
-key at all. A Kimi session launched a Dynamic Workflow whose system prompt
-therefore contained no size guidance, and fanned out to 30+ agents. Hooks and
-every other `settings.json` key were fully converged at the time — the drift
-was exclusively in this second layer, invisible to the old sync.
-
-Fix: `sync-profile-settings.py` (2026-08-17 onward) converges an allowlist of
+Use `sync-profile-settings.py` to converge the allowlist of
 confirmed behavior keys (`BEHAVIOR_KEYS` in the script) into each profile's
 `.claude.json` at session start. Manual re-convergence:
 
@@ -275,22 +220,11 @@ ignoring it. Open the script and classify the key:
 - It is known but deliberately per-profile → `GRAY_ACKNOWLEDGED` with the
   reason, so it stays silent.
 
-The classifier was calibrated against the live key census on 2026-08-17:
-main's file held 102 top-level keys, classified 7 behavior / 91 state /
-4 acknowledged-gray / 0 unclassified (reproduce: classify every top-level
-key of `~/.claude.json` with `BEHAVIOR_KEYS` + `is_state_key()` +
-`GRAY_ACKNOWLEDGED`). One accepted blind spot, in the fail-safe direction:
-a FUTURE behavior key whose name happens to contain a state substring
-(`last`/`tip`/`count`/`seen`/`usage`/`token`/...) is classified as state —
-silently never synced, and NOT covered by the tripwire report. The backstop
-is an occasional manual census (same one-liner as above): eyeball the state
-bucket for preference-looking names. Sync writes are backup + atomic
-replace (backup chmod 600 regardless of source permissions), and were
-verified to survive a live harness session rewriting the file (a marker key
-written into an active profile persisted 30+ minutes of harness writes) —
-but re-verification is cheap if a future Claude Code release changes write
-semantics: write a marker into an active profile's `.claude.json`, keep
-using the session, check the marker an hour later.
+A behavior key that matches a state-name pattern is left alone. Inspect the
+classifier's state bucket for preference-like names when checking new Claude
+Code releases. The writer uses a private backup and atomic replacement.
+Verify contested live-writer behavior in a disposable profile before changing
+the write policy.
 
 ## A real profile's guard hooks vanished and its `env` has unfamiliar keys
 
@@ -384,6 +318,9 @@ Use this procedure only when the deployed helper links resolve into an installed
 plugin cache. Checkout-linked deployments already read their source; do not switch
 layouts as a version repair.
 
+For a repair limited to ledger backup retention, use the
+[ledger sync cutover](#cut-over-the-ledger-backup-sync-entries) as a separate path.
+
 1. Read the deployed symlink targets, the corresponding installation record, and
    the source revision. Identify the daemon's separate configuration directory,
    qualified plugin identity, and the intended published revision before updating.
@@ -452,6 +389,60 @@ python3 ~/.config/claude-switch-models-setup/sync-local-skill-sources.py --apply
 Inspect the dry-run between those commands. Follow the source architecture's
 collision and recovery rules; legacy entries are not automatically retired.
 Restart affected existing sessions after repairing metadata discovery.
+
+### Cut over the ledger backup sync entries
+
+1. Trace the paths the deployed watcher and launcher actually use. Bind
+   `sync-local-skill-sources-daemon.sh`, `claude-profiles.sh`,
+   `sync-local-skill-sources.py`, and `claude-plugins-sync.py` to their current
+   digests and approved replacements from the same safe revision. Confirm
+   the daemon and launcher use the combined sync entry. Use durable replacement locations.
+2. Obtain the writer handoff before touching any link. Verify the watcher
+   cannot run and wait for any in-flight pass to finish. Block the profile
+   launcher, including version probes, direct profile sync, manual source
+   `--apply`, and indirect writers such as daemon installation with `--install`.
+   Save the original absolute link targets and digests.
+3. Atomically switch each affected link while the writer hold is in force.
+   Read back all four resolved targets and digests without invoking them.
+   **End the scoped cutover here with writes still paused.**
+   Keep the full pin installation and launcher checks outside this branch.
+
+For a link rollback, maintain the same writer hold, atomically restore the
+saved targets as required, verify the path and digest of each, and stop. Keep
+every write entry point blocked while either helper can delete ledger backup
+files or remove or retarget historical profile links, or either wrapper can
+write source state before checking the profile layout. Resume only after all
+four safe entries are in place and the checks below pass. Recover ledger and
+backup contents through the separately authorized recovery for those files.
+
+### Resume ledger writes after the sync cutover
+
+Keep the writer hold while checking these prerequisites:
+
+1. Verify the four sync entries that the watcher and launcher actually resolve
+   against the approved safe revisions and digests.
+2. Read `plugins/installed_plugins.json` under the affected source syncer's
+   Claude config root. Parse the registry and inspect the last record for
+   each affected plugin. Resolve each current `installPath` through its cache
+   links and read a required plugin resource at the expected target. A missing,
+   dangling, unreadable, or unexpected path blocks resumption. Matching ledger
+   bytes alone leave this check open.
+3. Run the verified source and profile helpers in direct dry-run mode with
+   their affected source, config, profile, and activation inputs. Require
+   successful exits. If a legacy layout is refused, keep writes paused and
+   verify history bytes and link targets through their original profile paths
+   before arranging a separate migration. Review the complete retained history and any addition
+   to the ledger backups or profile links. Require zero removals and zero
+   changes to existing history links. For the source plan's pending backup,
+   check its matching names in the affected profiles. Expect a new profile
+   link only at a vacant name once the base backup exists. Keep the existing
+   lock and ownership protections in place.
+
+Resume the approved write entry points only after all checks pass and the
+operator authorizes release of the writer hold. Compare all existing backup
+paths and bytes and all existing history link targets before and after the
+first authorized sync. Read back the actual daemon and Claude profile
+entry points and confirm the observed additions.
 
 ### Canonical checkout is behind and dirty
 
@@ -541,13 +532,9 @@ their state.
 If every checkout is on a current `main` and the warning persists, the name is
 misspelled or the skill was renamed or retired. Correct the manifest.
 
-Before daymade-claude-code v3.15.0 the same condition was a traceback,
-`ValueError: unknown active skill name(s)`, that aborted the pass: the daemon
-exited 1 on every trigger, and `~/.agents/skills` and the `enabledPlugins` mirror
-stayed frozen for every skill (observed 2026-09-05, after a manifest edit made
-against a checkout parked on another session's branch). A daemon still printing
-that traceback runs a pinned copy older than the fix; advance the pin as the
-previous section describes.
+An older pinned daemon can abort the entire pass with
+`ValueError: unknown active skill name(s)`. If it does, read back the invoked
+version and follow the pin update procedure above.
 
 ## Source sync aborts with `duplicate source skill name`
 
@@ -570,21 +557,11 @@ A `candidate mismatch` means the declared identities and observed registrations
 no longer match. Inspect both before changing policy; never choose by discovery
 order or delete content to silence this error.
 
-For an explicitly approved ownership transfer, adding to the target and removing
-from the source are separate commits, so both registrations may coexist temporarily
-for the transfer window (typically 15–60 minutes between adding to the destination
-repo and removing from the legacy repo).
-
-The two measured incidents were main-to-main: all four commits above are ancestors
-of `main`. Confirm your own pair the same way. A feature branch is not the cause of
-*these two*, but it can still be the cause of yours: the syncer registers skills from
-each checkout's **working tree**, so a checkout forked before the removal still exposes
-the name — and a local branch that added the name does the same. The scanned-branch
-WARN lines in this log are a different mode (previous section), not evidence either way:
-
-```bash
-git -C <checkout> merge-base --is-ancestor <sha> main && echo "on main"
-```
+For an approved ownership transfer, the source and destination can both
+register the name until the removal reaches the source checkout. Inspect each
+checkout's working tree and branch. A checkout with an unpublished addition or
+missing a landed removal can produce the same collision as a main-to-main
+transfer.
 
 For an approved transfer, follow its content-preservation and retirement plan;
 this error alone does not authorize source removal. While the window is open

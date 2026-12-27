@@ -1,18 +1,10 @@
 #!/usr/bin/env python3
 """prune-source-sync-backups.py — remove only the sync backups git can reproduce.
 
-Both synchronizers move entries aside into timestamped `.source-sync-backups/`
-buckets and never clean them, so the directories grow without bound. They also
-look exactly like disposable cache from the outside, which invites a cleanup that
-is not safe: a survey on 2026-09-05 found that 6 of 10 buckets held files present
-in no repository's object store at all — one carried a 75-file variant of a skill
-whose shipped version has 13.
-
-So "delete the backups" and "keep the backups" are both wrong. The question is
-per-bucket and has a mechanical answer: hash every file with `git hash-object` and
-ask the owning repository whether it already has that blob. A bucket whose every
-file is already in git is a redundant second copy. A bucket with even one absent
-blob is the only copy of something.
+Cache sync can leave timestamped `.source-sync-backups/` buckets. A
+bucket can contain local edits, so compare each file by Git blob identity.
+Remove a bucket only when every file is already reproducible from the
+repositories under review. Preserve buckets with unverified files.
 
 Dry-run by default, matching `sync-local-skill-sources.py`. `--apply` removes only
 the buckets proven redundant; everything else is reported and left alone.
@@ -21,9 +13,12 @@ the buckets proven redundant; everything else is reported and left alone.
 from __future__ import annotations
 
 import argparse
+from contextlib import nullcontext
 import json
 import os
 from pathlib import Path
+import re
+import runpy
 import shutil
 import subprocess
 import sys
@@ -31,75 +26,84 @@ import sys
 
 HOME = Path.home()
 AGENTS_SKILLS = Path(os.environ.get("AGENTS_SKILLS_DIR", str(HOME / ".agents" / "skills")))
+CLAUDE_DIR = Path(os.environ.get("CLAUDE_BASE_DIR", str(HOME / ".claude")))
 CLAUDE_PLUGIN_CACHE = Path(
-    os.environ.get("CLAUDE_PLUGIN_CACHE_DIR", str(HOME / ".claude" / "plugins" / "cache"))
+    os.environ.get("CLAUDE_PLUGIN_CACHE_DIR", str(CLAUDE_DIR / "plugins" / "cache"))
 )
 BACKUP_DIR_NAME = ".source-sync-backups"
-REGISTRY_REPOS = [
-    ("daymade-skills", HOME / "workspace" / "md" / "claude-code-skills"),
-    ("daymade-skills-pro", HOME / "workspace" / "md" / "claude-code-skills-pro"),
-    ("cmks-skills", HOME / "workspace" / "md" / "cemakanshan-skills"),
-]
-# Never treated as evidence of unique content.
+REGISTRY_REPOS = [("daymade-skills", HOME / "workspace" / "md" / "claude-code-skills")]
 IGNORED_NAMES = {".DS_Store", ".orphaned_at"}
-
-
-def repositories() -> list[Path]:
-    return [repo for _label, repo in REGISTRY_REPOS if (repo / ".git").exists()]
+SYNC_OWNER = runpy.run_path(str(Path(__file__).with_name("sync-local-skill-sources.py")))
 
 
 def blob_is_known(repo: Path, path: Path) -> bool:
-    """Does this repository's object store already contain this file's content?"""
-    hashed = subprocess.run(
-        ["git", "-C", str(repo), "hash-object", str(path)],
-        capture_output=True,
-        text=True,
-    )
-    if hashed.returncode != 0:
+    """Prove byte-for-byte content using the selected local object store."""
+    git = SYNC_OWNER["source_git"]
+    try:
+        lookup = git(repo, "rev-parse", "--path-format=absolute", "--git-path", "objects")
+        if lookup.returncode:
+            return False
+        objects = Path(lookup.stdout.rstrip("\n"))
+        if any((objects / "info" / name).exists() for name in ("alternates", "http-alternates")):
+            return False
+        if any((objects / "pack").glob("*.promisor")):
+            return False
+        hashed = git(repo, "hash-object", "--no-filters", "--", str(path))
+        if hashed.returncode:
+            return False
+        found = git(repo, "cat-file", "-t", hashed.stdout.strip())
+        return found.returncode == 0 and found.stdout.strip() == "blob"
+    except (OSError, subprocess.SubprocessError):
         return False
-    sha = hashed.stdout.strip()
-    if not sha:
-        return False
-    return (
-        subprocess.run(
-            ["git", "-C", str(repo), "cat-file", "-e", sha],
-            capture_output=True,
-        ).returncode
-        == 0
-    )
 
 
-def classify(bucket: Path, repos: list[Path]) -> dict:
-    """A bucket is redundant only when every entry can be reproduced.
+def link_is_reproducible(path: Path, bucket: Path, sources, cache_key: str | None) -> bool:
+    relative = path.relative_to(bucket)
+    name = path.name
+    if cache_key is not None:
+        expected = {
+            plugin.source_dir for source in sources for plugin in source.plugins.values()
+            if plugin.plugin_id == cache_key and plugin.version == name
+        }
+        if len(relative.parts) != 1:
+            return False
+    else:
+        if len(relative.parts) == 2 and name == "entry":
+            match = re.fullmatch(r"(.+)\.[0-9]+\.[0-9]+", relative.parts[0])
+            if match is None:
+                return False
+            name = match.group(1)
+        elif len(relative.parts) != 1:
+            return False
+        expected = {source.skills[name].source_dir for source in sources if name in source.skills}
+    raw = os.readlink(path)
+    for target in expected:
+        if raw == str(target) and target.is_dir():
+            try:
+                return target.resolve(strict=True) == target
+            except (OSError, RuntimeError):
+                return False
+    return False
 
-    Two entry shapes occur, and only one is about content. The current format
-    stores the pruned **symlink**, whose whole information is "this name pointed
-    there" -- reproducible whenever the target still exists, since the syncer
-    recreates such links from the manifest. An older mechanism stored real
-    directories, and those are judged by content: every file's blob must already
-    be in some repository's object store.
 
-    A symlink whose target is gone is kept. It is then the only surviving record
-    that the name once resolved somewhere.
-    """
+def classify(bucket: Path, repos: list[Path], sources=(), cache_key: str | None = None) -> dict:
+    """Keep the whole bucket whenever an entry has no positive reproduction proof."""
     unique: list[str] = []
     entries = 0
     for path in sorted(bucket.rglob("*")):
-        if path.name in IGNORED_NAMES or "__pycache__" in path.parts:
-            continue
+        relative = path.relative_to(bucket)
         if path.is_symlink():
             entries += 1
-            target = Path(os.readlink(path))
-            if not target.is_absolute():
-                target = path.parent / target
-            if not target.exists():
-                unique.append(f"{path.relative_to(bucket)} -> {target} (target gone)")
+            if not link_is_reproducible(path, bucket, sources, cache_key):
+                unique.append(f"{relative} (link has no matching source entry)")
             continue
-        if not path.is_file():
+        if path.is_dir():
+            continue
+        if path.is_file() and (path.name in IGNORED_NAMES or "__pycache__" in relative.parts):
             continue
         entries += 1
-        if not any(blob_is_known(repo, path) for repo in repos):
-            unique.append(str(path.relative_to(bucket)))
+        if not path.is_file() or not any(blob_is_known(repo, path) for repo in repos):
+            unique.append(str(relative))
     return {
         "bucket": str(bucket),
         "files": entries,
@@ -108,14 +112,42 @@ def classify(bucket: Path, repos: list[Path]) -> dict:
     }
 
 
-def find_backup_roots() -> list[Path]:
+def cleanup_scope() -> tuple[Path, Path, tuple[int, int] | None]:
+    base = CLAUDE_DIR.resolve()
+    cache = base / "plugins" / "cache"
+    if cache.resolve() != cache or CLAUDE_PLUGIN_CACHE.resolve() != cache:
+        raise SYNC_OWNER["ManagedSourceError"]("cleanup cache must belong to the same Claude configuration as its registry and lock")
+    try:
+        info = base.stat()
+        identity = (info.st_dev, info.st_ino)
+    except FileNotFoundError:
+        identity = None
+    return base, cache, identity
+
+
+def find_backup_roots(cache: Path) -> list[Path]:
     roots: list[Path] = []
     agents = AGENTS_SKILLS / BACKUP_DIR_NAME
     if agents.is_dir():
         roots.append(agents)
-    if CLAUDE_PLUGIN_CACHE.is_dir():
-        roots.extend(sorted(CLAUDE_PLUGIN_CACHE.glob(f"*/*/{BACKUP_DIR_NAME}")))
-    return roots
+    if cache.is_dir():
+        roots.extend(sorted(cache.glob(f"*/*/{BACKUP_DIR_NAME}")))
+    return [root for root in roots if root.is_dir() and root.resolve() == root.absolute()]
+
+
+def plan_backups(sources, cache: Path) -> list[dict]:
+    results = []
+    for root in find_backup_roots(cache):
+        candidate_sources = sources
+        cache_key = None
+        if root != AGENTS_SKILLS / BACKUP_DIR_NAME:
+            plugin, market = root.parent.name, root.parent.parent.name
+            cache_key = f"{plugin}@{market}"
+            candidate_sources = [source for source in sources if cache_key in source.plugins]
+        repos = [source.repo for source in candidate_sources]
+        for bucket in sorted(p for p in root.iterdir() if p.is_dir() and not p.is_symlink()):
+            results.append(classify(bucket, repos, candidate_sources, cache_key))
+    return results
 
 
 def main() -> int:
@@ -126,24 +158,41 @@ def main() -> int:
     parser.add_argument("--json", action="store_true", help="emit JSON instead of a report")
     args = parser.parse_args()
 
-    repos = repositories()
-    if not repos:
-        sys.stderr.write("no registry repositories found; refusing to judge anything\n")
+    try:
+        scope = cleanup_scope()
+        base, cache, identity = scope
+        if args.apply and (identity is None or not base.is_dir()):
+            raise SYNC_OWNER["ManagedSourceError"]("cleanup requires an existing Claude configuration for the writer lock")
+        managed = SYNC_OWNER["managed_source_snapshot"](base, require_enrolled=args.apply)
+        repos = managed.repos if managed else [
+            repo for _, repo in REGISTRY_REPOS if (repo / ".git").exists()
+        ]
+        if not repos:
+            raise SYNC_OWNER["ManagedSourceError"]("no registry repositories found; refusing to judge anything")
+        sources = [SYNC_OWNER["load_marketplace"](repo) for repo in repos]
+        if managed is not None and tuple(src.name for src in sources) != managed.marketplaces:
+            raise SYNC_OWNER["ManagedSourceError"]("managed marketplace identity changed while loading cleanup sources")
+        guard = SYNC_OWNER["sync_lock"](base) if args.apply else nullcontext()
+        with guard:
+            SYNC_OWNER["recheck_managed_sources"](managed, base, require_enrolled=args.apply)
+            if cleanup_scope() != scope:
+                raise SYNC_OWNER["ManagedSourceError"]("cleanup configuration or cache changed while waiting for the lock")
+            if args.apply and [SYNC_OWNER["load_marketplace"](repo) for repo in repos] != sources:
+                raise SYNC_OWNER["ManagedSourceError"]("marketplace inventory changed before backup cleanup")
+            results = plan_backups(sources, cache)
+            redundant = [entry for entry in results if entry["redundant"]]
+            kept = [entry for entry in results if not entry["redundant"]]
+            removed = []
+            if args.apply:
+                SYNC_OWNER["recheck_managed_sources"](managed, base, require_enrolled=True)
+                if cleanup_scope() != scope:
+                    raise SYNC_OWNER["ManagedSourceError"]("cleanup configuration or cache changed before removal")
+                for entry in redundant:
+                    shutil.rmtree(entry["bucket"])
+                    removed.append(entry["bucket"])
+    except SYNC_OWNER["ManagedSourceError"] as error:
+        print(f"ERROR: {error}", file=sys.stderr)
         return 2
-
-    results = []
-    for root in find_backup_roots():
-        for bucket in sorted(p for p in root.iterdir() if p.is_dir()):
-            results.append(classify(bucket, repos))
-
-    redundant = [r for r in results if r["redundant"]]
-    kept = [r for r in results if not r["redundant"]]
-
-    removed = []
-    if args.apply:
-        for entry in redundant:
-            shutil.rmtree(entry["bucket"])
-            removed.append(entry["bucket"])
 
     if args.json:
         json.dump(
@@ -158,7 +207,7 @@ def main() -> int:
     print(f"== source-sync backups ({len(results)} bucket(s))")
     for entry in kept:
         print(f"\n[KEEP] {entry['bucket']}")
-        print(f"  {len(entry['unique'])} of {entry['files']} file(s) exist in no repository:")
+        print(f"  {len(entry['unique'])} of {entry['files']} entry or entries lack a source proof:")
         for name in entry["unique"][:5]:
             print(f"    {name}")
         if len(entry["unique"]) > 5:

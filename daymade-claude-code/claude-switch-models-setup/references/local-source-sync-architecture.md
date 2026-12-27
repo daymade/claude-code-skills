@@ -76,15 +76,118 @@ A repo is identified by `.claude-plugin/marketplace.json`, read by `marketplace_
 | The manifest path exists but cannot even be looked at (`EACCES` on `.claude-plugin`) | Same `UnreadableMarketplaceManifest`. `Path.is_file()` raises `PermissionError` here; `os.path.lexists()` would return False, which is the "no manifest" answer, so a checkout with drifted ownership would silently drop out of discovery. Ask `os.lstat` directly and treat everything except `FileNotFoundError`/`NotADirectoryError` as "exists but unusable". |
 | It reads whole, but declares no usable non-empty string `name` | Raises `InvalidMarketplaceManifest`, naming the manifest path and that the file itself is malformed in that checkout, so retrying will not help. |
 
-An unreadable manifest is not a missing repository. Git branch switches can
-unlink and rewrite working-tree files: a concurrent-reader experiment on a
-160 KB CJK manifest observed torn reads and momentary `FileNotFoundError`s;
-its no-writer control observed neither. A changed inode does not establish
-atomicity. This demonstrates a possible writer class, not the cause of a
-particular failed read. `git commit` does not rewrite the working-tree file.
-Retry once after the writer finishes; a malformed complete file needs repair.
+Git branch switches can unlink and rewrite working-tree files. An overlapping
+read may see incomplete JSON or a missing path. Retry once after the writer
+finishes. A malformed complete file needs repair.
 
 A manifest that names a marketplace outside `LOCAL_MARKETPLACE_NAMES` is a normal answer, not a failure: `add_repo()` skips it and keeps the others. A name padded with whitespace falls into that same silent path by design — `marketplace_name()` does not know the activation manifest, so it cannot tell "an unmanaged foreign marketplace" from "our marketplace with a typo'd name". `skill-install-audit.py` checks manifest presence with `.is_file()`, so a dangling-symlink or directory manifest is silently skipped there; the audit and discovery reader have distinct error coverage.
+
+## First use from an installed bundle
+
+The installed bundle supplies the helpers and activation template. Prepare the
+default Claude installation and a same-version checkout of the
+[public marketplace](https://github.com/daymade/claude-code-skills). Run the
+normal Claude CLI as your user in the default configuration, with
+`CLAUDE_CONFIG_DIR` unset.
+
+```bash
+claude plugin marketplace add "/absolute/path/to/public-checkout"
+claude plugin install daymade-claude-code@daymade-skills --scope user
+```
+
+Read back these default-configuration inputs before initialization.
+
+- `~/.claude/plugins/known_marketplaces.json` contains the intended
+  `daymade-skills` registration.
+- `~/.claude/plugins/installed_plugins.json` has a `plugins` object with the
+  user-scope `daymade-claude-code@daymade-skills` installation and a readable
+  current `installPath`.
+- `~/.claude/settings.json` is a readable JSON object. For a new default
+  setup with no preferences, an empty object `{}` is valid. Keep existing
+  settings intact.
+
+Set `DAYMADE_SKILL_SOURCE_REPOS` to the absolute public checkout root if the
+launcher needs a discovery hint. A compatible existing public registration
+can also supply the checkout. Repeated `--repo <checkout>` selects explicit
+roots in order for one source invocation with the selected markets' activation
+policy. An enrolled installation still requires its declared sources.
+See [Claude Code's installation guide](https://code.claude.com/docs/en/plugins/install).
+
+Run the bundled [setup installer](../scripts/setup.sh) from a stable source or
+bundle directory. It links the deployed helper set and seeds an empty activation
+policy if one is absent. Keep any existing policy. Before the first launch, run
+`--print-source-inventory` as shown above. A bundle with no reachable managed
+marketplace source cannot complete combined initialization. Stop and supply a
+source before retrying.
+
+Run the first launch with Claude's normal permission checks. Combined sync can
+write profile state and links, per-profile marketplace registrations, and
+enabled plugin settings. It can also update the default profile's marketplace
+registry, installation ledger and plugin cache, and create a backup when the
+ledger changes. User Skill links follow the host activation policy. Inspect
+the source plan in dry-run mode before initializing if you need to review those
+writes.
+
+## Bind the existing three-source managed installation
+
+Use this opt-in when migrating an existing installation with the public source
+and two administrator-approved supplementary sources. Start with the exact
+already-approved physical checkout roots, in the existing source order. Compare
+the current registry's directory source, install location and automatic update
+state, and check the roots and Git object stores against the original approval.
+Keep the three active entries, activation policy, profile scope and original
+launch configuration on hand. Keep writers stopped during the cutover.
+
+Create a private declaration from those roots with the same-version helper.
+For example, substitute three physical paths in an administrator-owned directory
+and capture the successful command's output in a new file with mode `0600`.
+
+```bash
+python3 scripts/sync-local-skill-sources.py --print-managed-source-identities \
+  --repo /absolute/path/to/public-checkout \
+  --repo /absolute/path/to/approved-checkout-a \
+  --repo /absolute/path/to/approved-checkout-b
+```
+
+Set and export `DAYMADE_MANAGED_SOURCE_FILE` to the absolute physical path of
+that file in the administrator-owned launcher entry and in manual managed
+invocations. The value is required whenever present, including when empty.
+Run the managed source helper's `--print-source-inventory` and
+`--print-watch-paths` to read back the decision without business writes. If
+supplying explicit `--repo` arguments as well, pass the same ordered roots.
+At the authorized cutover, run the helper with `--bind-managed-sources` and
+the exported declaration, or use the managed watcher installer, which performs
+this step before activation. The marker in the Claude configuration binds
+the exact declaration path and content. Keep it private with the declaration
+and preserve it when uninstalling or pausing the watcher. A missing environment
+binding, missing declaration, changed content, different roots or registration,
+checkout replacement or object-store drift stops managed writers. Resolve any
+binding change separately with writers paused.
+
+At the authorized cutover, install the watcher from the reviewed paired runtime
+with the same environment binding. Check the generated and loaded LaunchAgent
+for the binding, the original recorder entry, the owned interpreter, and the
+three marketplace manifest triggers. The LaunchAgent stores the binding for
+subsequent runs. Check the Claude launcher's actual invocation separately;
+checking the daemon environment alone does not bind an interactive launcher.
+Run the installation audit and independent cleanup preview with the same
+binding. A profile launch still selects one profile; the watcher and init
+converge all profiles. The selected profile's managed registrations must
+resolve to their approved physical checkouts. Retain valid profile install
+locations and resolve any conflicting registration before retrying. Cleanup
+uses the cache under the same Claude configuration as the registry and guard.
+The standalone source helper's no-`--apply` plan is the
+read-only write preview. Use a fixture for profile dry-run because the profile
+helper opens its persistent guard.
+
+Compare the installed plugin IDs, cache destinations, marketplace directories,
+automatic update policy, enabled settings, selected Skill targets and profile
+scope against the saved readback. Verify original historical ledger files and
+links byte-for-byte across the first controlled write. If any required binding
+or result differs, hold all sync and cleanup writers. Restore the saved
+launcher binding, LaunchAgent, declaration and eligible helper pins as a unit
+under the [cutover and rollback procedure](troubleshooting.md#cut-over-the-ledger-backup-sync-entries).
+Keep writes stopped with an older helper that can remove history.
 
 ## Host-Specific User-Skill Activation
 
@@ -551,9 +654,10 @@ Uninstall:
 ## Verification Checklist
 
 For shared-helper or required-launch preparation changes, use the source-owned
-fixture matrices in [`test_sync_state.py`](../tests/test_sync_state.py) and
-[`test_native_command.py`](../tests/test_native_command.py). Run these test entries
-with Python 3 from the selected source bundle; they create disposable profiles,
+fixture matrices `tests/test_sync_state.py` and `tests/test_native_command.py`.
+Use the matching release checkout of the
+[public source repository](https://github.com/daymade/claude-code-skills), under
+`daymade-claude-code/claude-switch-models-setup/`. Run them with Python 3; they create disposable profiles,
 registries and lock markers rather than using the maintainer's live state. Keep
 lock recovery, registry/settings refusal and native-launch expectations in those
 tests instead of maintaining a second case list here.
@@ -594,10 +698,86 @@ lookup.
 
 If a `claude-profile <name> -p ...` probe starts successfully, debug logs should show plugin and skill loading before any API call. Network or TLS errors after lines such as `Loaded ... installed plugins` and `Loaded ... unique skills` are provider connectivity problems, not skill-sync failures.
 
+### Installation ledger backup retention
+
+Use the source syncer's default dry run to inspect the new backup and the
+full retained history for a changed `installed_plugins.json`. Compare those
+paths against the pre-run directory entries. Expect zero removals at every
+history size. Treat any ledger backup removal as a failed check. An unchanged
+ledger produces no new backup. Handle any authorized retirement of ledger
+history as a separate recovery operation.
+
+Apply through the existing source-sync lock. The writer publishes a complete
+copy of the pre-write ledger at a free name, atomically replaces the ledger,
+and keeps all existing history. On a failed ledger write, retain existing
+history and any published recovery copy. Preview again before retrying.
+A same-stamp retry gets its own name.
+
+Run the profile sync to add links at vacant history names. Expect existing
+history links to retain their original targets, including dangling links and
+aliases that reach a named ledger backup through other links. The profile sync
+refuses a legacy layout if migration would hide history or replace a historic
+link. A whole-directory link to the base store can migrate when every visible
+history entry is a mirrorable regular entry. Inspect any refused layout in
+place before resuming.
+
+For daemon runs and profile launches, check the affected profile layouts
+before changing source state. The source helper repeats the check under the
+shared writer lock and holds it through profile convergence. A layout already
+unsafe at that check prevents source ledger, backup, and profile writes.
+
+Run `claude-profiles-init` and `claude-profiles-init --repair` with the installed
+profile helper. The same guard and PID marker cover profile setup, shared-link
+repair and the following sync. Initialization waits before creating state or
+archiving an existing shared directory, then stops before writes if the
+locked layout check rejects. Both direct initialization modes require the
+matching `claude-profiles.sh` beside the profile helper. If the callback cannot
+load or run, expect an error before source or profile sync writes. A completed
+initialization with an instruction import warning still runs sync and returns
+status 1 if sync succeeds. Restore the matched runtime entries before retrying
+an initialization with a missing or unusable helper.
+
+Before creating any profile state, validate the selected profiles' required
+directories, JSON state and shared paths while holding the writer lock. Resolve
+an occupied path or repair archive before retrying. A required state write,
+shared-link repair or configured statusLine write failure stops initialization
+and skips source and profile sync. Inspect the reported path before retrying.
+Completed steps may already be present. If repair cannot create a link after
+archiving the original, restore the original entry when the path is vacant.
+Keep ordinary real-directory drift and instruction import warnings in their
+existing non-destructive flows.
+
+Before initialization writes, check config, registry and shared-path destinations
+against the history entries visible in the managed plugin stores. Preserve
+history links and their resolved targets. An existing settings alias can still
+name a regular profile configuration outside plugin storage. Revalidate that
+alias, its resolved target and the target's identity before replacing the
+statusLine configuration. Resolve a destination that reaches ledger history
+before retrying initialization.
+
+Cache links are updated before the ledger replacement. After a failed write or
+ledger restoration, a previously recorded `installPath` can point to a pruned
+cache link even when every ledger byte matches the recovery copy. Follow the
+[ledger and cache readback](troubleshooting.md#resume-ledger-writes-after-the-sync-cutover)
+before resuming writes.
+
+For maintenance regressions, use `LedgerBackupTests` in
+`tests/test_sync_local_skill_sources.py` under the matching public release
+checkout described in [Verification Checklist](#verification-checklist).
+Default installed bundles omit the top-level `tests/` directory. For a
+bundle-only check, use the [read-only ledger and cache checks](troubleshooting.md#resume-ledger-writes-after-the-sync-cutover)
+and the deployed helper's dry-run plan.
+Check exact backup bytes and paths, plan parity, the failure and retry path,
+and the existing link names and targets after both a changed-ledger pass and
+an unchanged pass. Use the [ledger sync cutover](troubleshooting.md#cut-over-the-ledger-backup-sync-entries)
+for a separately authorized runtime update of the four affected sync entries.
+
 ## Design Boundaries
 
 - This system does not hot-reload already-running Claude Code or Codex sessions. Restart the session when skill metadata needs to be re-read.
-- This system does not install arbitrary new marketplaces. It only manages source repositories accepted by the syncer's implementation-owned marketplace policy.
+- The public default discovers the public marketplace. Direct `--repo` selects
+  explicit roots for one invocation. The managed opt-in requires the validated
+  private declaration at each configured entry.
 - This system does not delete or automatically move real Skill copies. A real
   object or third-party link at a selected `~/.agents/skills` name fails visibly
   and remains in place for explicit `skill-governance` classification.
@@ -606,8 +786,11 @@ If a `claude-profile <name> -p ...` probe starts successfully, debug logs should
   active set. Pruning atomically moves that exact entry into
   `.source-sync-backups/`; it does not delete the object. The background pass does not clean those
   buckets. A backup can contain source variants absent from every repository's
-  object store. Judge it with `prune-source-sync-backups.py`, which hashes every entry and keeps any bucket
-  it cannot prove reproducible; never clear the directory wholesale. Classification and
+  object store. Use `prune-source-sync-backups.py` separately with the same
+  managed binding. It checks files against selected local Git objects and
+  requires an exact registered source match for links. A reachable foreign
+  target is insufficient. Keep any bucket with an unproved entry and never
+  clear the directory wholesale. Classification and
   identity come from one entry snapshot, and the move uses the platform's
   no-replace rename primitive. If an unrelated writer replaces the entry after
   classification, the syncer restores that winner to the original name when it

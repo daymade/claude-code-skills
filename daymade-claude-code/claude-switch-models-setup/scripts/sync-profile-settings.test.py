@@ -162,11 +162,7 @@ check("removal reported", removed == ["B"], removed)
 check("env listed among changed keys", "env" in changed, changed)
 
 print("== env deletion propagation: residue removed, identity exempt, both main-env shapes ==")
-# Deletion propagation is the 2026-09-24 fix this suite pins: under the old
-# additive-only merge, three tokens removed from main's env survived in all
-# 15 profile files and had to be cleared by hand. Both sides of each
-# boundary below: residue IS removed vs identity keys are NOT; main carries
-# an env key vs main carries none at all.
+# Cover deletions, exempt identity keys, and both shapes of main's env.
 root_r = Path(tempfile.mkdtemp(prefix="sync-test-del-"))
 sps.MAIN_DIR = root_r / "main"
 sps.MAIN_DIR.mkdir()
@@ -341,17 +337,8 @@ ABSENT = "<absent>"
 def _converger_writable(data) -> tuple:
     """The .claude.json subset the converger may write, value-or-ABSENT per key.
 
-    Deliberately NOT the whole file. The harness rewrites `.claude.json`
-    continuously for a live session — measured 2026-09-19 during a fixture run:
-    exactly the two profiles with an open session changed, and no non-live
-    profile did — so a byte or key-count comparison would redden every run on any
-    machine that has a session open, which is how a tripwire gets trained into
-    noise. Comparing only what the converger is allowed to write needs no oracle
-    for "is this profile live", which has no reliable machine-readable signal.
-
-    ABSENT rather than "only the keys that are present": a synthetic main
-    carrying a key the real profile lacks ADDS it, and an absent-vs-present map
-    catches that where a present-only map would miss it.
+    Limit comparison to the keys the converger can write. The harness can
+    independently change other fields during an active session.
     """
     if not isinstance(data, dict):
         return ("<not-an-object>",)
@@ -623,7 +610,7 @@ print("== an unset or non-profile CLAUDE_CONFIG_DIR fabricates nothing ==")
 # Path("") is Path("."), and Path(".").is_dir() is always True — so without a
 # membership test an unset variable makes the CWD a profile, and the settings
 # layer then CREATES a settings.json in whatever directory the session started
-# in (reproduced 2026-09-19: a stray settings.json landed in a git repo).
+# in.
 r3e, e3e = cli_tree3()
 scratch = r3e / "a-project-dir"
 scratch.mkdir()
@@ -742,7 +729,7 @@ r = run_cli(["--bogus"], e3)
 check("unknown arg refused with exit 2, no writes", r.returncode == 2 and "unknown arg" in r.stdout,
       f"rc={r.returncode} out={r.stdout!r}")
 
-print("== mcpServers: merged across profiles, never replaced (2026-09-18) ==")
+print("== mcpServers: merged across profiles, never replaced ==")
 MCP_MAIN = dict(BASE_MAIN, mcpServers={"anydo": {"type": "sse", "url": "A"},
                                        "exa": {"type": "http", "url": "E"}})
 
@@ -799,9 +786,8 @@ print("== tripwire calibration: it must fire on an injected leak, and stay quiet
 # A tripwire nobody has seen go red is a green square, not a proof. Both sides:
 #
 # FALSE NEGATIVE — inject a converger write into a synthetic tree and require the
-# tripwire to go red AND name which signal caught it. This reproduces the
-# 2026-09-19 incident's mechanism without touching a real profile: the fake
-# profile is reached through $CLAUDE_CONFIG_DIR (which `_profile_dirs_to_converge`
+# tripwire to name the signal that caught it. The fixture profile is reached
+# through $CLAUDE_CONFIG_DIR (which `_profile_dirs_to_converge`
 # unions in) while CLAUDE_PROFILES_ROOT points elsewhere, and the synthetic
 # main's settings.json layer is empty — the shape that left the previous
 # settings.json-only fingerprint blind while the real profile's .claude.json
