@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **frontend-visual-qa** (`frontend-visual-qa` v1.24.7 → v1.24.8). Check that saving from an offline reader preserves its reading and playback context. Verify that scroll-to-video and playback following agree with the rendered frame and active material without repeated repositioning.
+
 - **twitter-reader** (`twitter-reader` v1.4.1 → v1.4.2). Document fxtwitter silent truncation when `is_note_tweet=false` with a clipped `display_text_range`, full-text recovery via `note_tweet` / `twitter-cli --json` / official page, and metadata verification checks for reply restrictions and official AI / paid-partnership badges.
 
 - **skill-creator** (`daymade-skill` v1.85.10 → v1.85.11). Resolve the task's subject and permitted sources before reading reusable context. Keep one-time answers task-scoped, support explicitly authorized and reversible defaults, and verify project switches, continuations, legacy profiles and existing provider authorization gates.

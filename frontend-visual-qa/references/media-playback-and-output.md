@@ -32,15 +32,27 @@ expand the data import or release. A list of titles is not a media browsing resu
 3. **Seek:** use the real timeline and seek well into the item, including a late
    segment for long video. Observe the new time and resumed frames/audio. A Range
    response is supporting transport evidence, not proof that seeking worked.
+   When scrolling is meant to seek, scroll into a section with a recognizable
+   target frame and verify that the displayed time, decoded frame, and active
+   material agree. When playback is meant to move the reading position, play
+   across a section boundary and check that following moves to the matching
+   material without triggering another seek or repeated scroll jumps.
 4. **Download:** click the native download action, observe completion and inspect
    the file actually saved by the browser. Match its expected object/media role,
    byte count and hash where authoritative identity is available; probe and fully
    decode it, then open it in the intended recipient player. A copied URL, request
    log, fetched replacement file or programmatic handler call does not pass this
    browser-output journey. Signed source URLs and credentials stay out of reports.
+   For an offline reader, start from the delivered file in the supported browser.
+   Before saving, note the search text, selection, playhead, and play/pause state
+   where present. Verify that the save leaves the original reader tab in place
+   and the playhead advances without jumping when playing or holds when paused.
 5. **Return/recovery:** return to the same object and filter scope. Exercise the
    relevant missing/error branch without manufacturing a bad review. The source
    may be unavailable while its historical business judgment remains valid.
+   On return from the file action, recheck search, selection, and playback context.
+   At a supported narrow width, open and collapse any panel used for the action
+   through its visible controls and verify the same reading and playback context.
 
 ## Embedded-to-system browser downloads
 
