@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **twitter-reader** (`twitter-reader` v1.4.1 → v1.4.2). Document fxtwitter silent truncation when `is_note_tweet=false` with a clipped `display_text_range`, full-text recovery via `note_tweet` / `twitter-cli --json` / official page, and metadata verification checks for reply restrictions and official AI / paid-partnership badges.
+
 - **skill-creator** (`daymade-skill` v1.85.10 → v1.85.11). Resolve the task's subject and permitted sources before reading reusable context. Keep one-time answers task-scoped, support explicitly authorized and reversible defaults, and verify project switches, continuations, legacy profiles and existing provider authorization gates.
 
 - **skill-governance** (`daymade-skill` v1.85.9 → v1.85.10). Validate frozen Codex Skill audits against the captured marketplace inventory and source preferences. Keep live managed source declarations in force for synchronization.

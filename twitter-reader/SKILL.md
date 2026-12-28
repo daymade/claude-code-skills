@@ -25,6 +25,53 @@ curl -sS --max-time 20 "https://api.fxtwitter.com/<user>/status/<id>" \
 
 `replies` is a count, not the reply thread.
 
+### Caveat: fxtwitter can silently truncate `note_tweet` posts (verified 2026-12-28)
+
+`tweet.text` from fxtwitter is not guaranteed to be the full body. For some Premium
+long posts, X stores the full text in `note_tweet` while reporting
+`is_note_tweet: false` and a truncated `raw_text.display_text_range` (observed
+`[0, 153]` against a 266-character `note_tweet` text). In that shape fxtwitter's
+`tweet.text` contains only those first characters, returns HTTP 200, and looks like
+an ordinary post (especially when the tail is a media `t.co` URL). A `--expect`
+check aimed only at an opening keyword also passes on the truncated body.
+
+Before quoting a post as complete:
+
+- Check `tweet.raw_text.display_text_range` and `tweet.raw_text.text`: a range end
+  below the full text length or a sentence stopping mid-phrase means truncation.
+- Read the full body via GraphQL `note_tweet.note_tweet_results.result.text`, an
+  authenticated `twitter-cli` call in `--json` mode (`user-posts` emits the
+  `note_tweet` text; compact `-c` output still truncates), or the official post page
+  in a logged-in browser.
+- Live `twitter-cli` / GraphQL failure shapes to separate from real absence:
+  - `SearchTimeline` fallback query IDs can go stale (HTTP 404) while `TweetDetail`,
+    `UserTweets`, and `UserByScreenName` still return 200. A search 404 is a channel
+    failure, not evidence that no post mentions a term.
+  - Under a TUN fake-ip network (x.com resolves to `198.18.x.x`), `twitter-cli`'s
+    `curl_cffi` session can fail `x.com:443` with `SSL_ERROR_SYSCALL` while system
+    `curl` gets HTTP 200. For read-only GraphQL GETs, build the URL and headers
+    locally (`twitter_cli.graphql._build_graphql_url` + `FALLBACK_QUERY_IDS`, plus
+    `client._build_headers` on a client created via `__new__` with `_auth_token`,
+    `_ct0`, `_cookie_string`, and `_client_transaction=None` set), write headers to
+    a temporary mode-0600 `curl -K` file for system `curl`, and delete that file
+    afterward. Never print cookies or tokens.
+
+## Metadata checks when verifying claims in a post (verified 2026-12-28)
+
+- **`replies: 0` can mean replies are restricted.** GraphQL
+  `legacy.conversation_control.policy` appears on restricted posts (observed
+  `"Community"`) and is absent (`None`) on default public posts (control-checked on
+  a high-reply public account). The official post page renders a notice such as
+  「只有部分账号可以回复。」. On a high-like post with zero replies, check this
+  notice before concluding there is no public pushback.
+- **Official AI and paid-partnership badges may be absent from `labels`.** X's
+  「由 AI 生成」 and 「付费合作」 badges render below the media and above the
+  timestamp even when GraphQL `labels` is empty or missing. Third-party frontends
+  (for example teapawt's `.disclosure-label`) mirror these badges, but confirm
+  load-bearing claims in the official post page's text or DOM. A blue checkmark
+  (`is_blue_verified: true`) is a paid subscription badge, not identity or
+  credential verification.
+
 **X Articles (text-first via fxtwitter, verified 2026-11):** `api.fxtwitter.com/<user>/status/<id>`
 now also returns full X Article content inside `tweet.article` (`title`, `content.blocks` Draft.js
 paragraphs/headings/lists/quotes, and `content.entityMap` including `MARKDOWN` code blocks and
