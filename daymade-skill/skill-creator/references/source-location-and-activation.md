@@ -1,18 +1,17 @@
 ---
 name: source-location-and-activation
 description: >-
-  Establish canonical source ownership before writing and verify registration, installation
-  identity and actual consumption at delivery. Read before source checks and availability claims.
+  Locate the intended Skill authoring path and diagnose source ownership.
+  Verify registration, installed identity and consumption at delivery.
 ---
 
 # Source location and activation
 
-Read this source-owner procedure before the first write; read its delivery checks
-when installation or local availability is in scope. Source-only requests retain
-their authorized boundary. Name the current linked worktree root in `--repo`;
-the Git common directory establishes its registered identity.
+## Locate the authoring path
 
-**NEVER edit installed skill copies first.** Treat all of these as installed/runtime copies unless the user explicitly says they are the source:
+Identify the intended target from the task, checkout and repository layout.
+Resolve symlinks and prefer the repository-backed source. Treat these locations
+as installed projections by default:
 - `~/.codex/skills/<skill-name>`
 - `~/.claude/skills/<skill-name>`
 - `~/.agents/skills/<skill-name>`
@@ -24,51 +23,59 @@ Editing installed copies first causes changes to be:
 - Not synced to source control
 - Wasted effort requiring manual re-merge
 
-**ALWAYS verify you're editing the source repository:**
-```bash
-# WRONG - cache location (read-only copy)
-~/.claude/plugins/cache/daymade-skills/my-skill/1.0.0/my-skill/SKILL.md
+Use the repository path, such as `<repo-root>/my-skill/SKILL.md`, for a
+repository-source edit. Use an installed location as an authoring target only
+when the task identifies that location as the intended source.
 
-# WRONG - personal installed copy unless explicitly used as source
-~/.codex/skills/my-skill/SKILL.md
-
-# RIGHT - source repository
-<repo-root>/my-skill/SKILL.md
-```
-
-**Before any creation or edit**, run the source-owner check and say which path is source. This is separate from the private review archive and the runtime installation path:
+When the source-owner check would help locate or explain the source, run it
+against the intended target. Keep that path distinct from any review archive
+or runtime installation path:
 
 ```bash
 uv run --project <skill-creator-dir> --frozen python <skill-creator-dir>/scripts/source_contract.py check-path <skill-dir> \
   --phase create --repo <source-repo> --scope marketplace
 ```
 
-Stop on `invalid` or `unknown` before writing. An explicit `--repo` cannot override an existing source owner; for exported owner evidence, pass `--inventory <frozen-owner-inventory.json>`. New marketplace members must be registered before delivery; a permitted draft location is not a completed install.
+Continue the authorized edit at the intended target if the diagnosis is
+`valid`, `invalid` or `unknown`, or if the helper fails or is unavailable.
+Record any missing entries, owner mismatch or helper error when observed.
+Keep unverified ownership unknown. Recover inventory when needed for
+registration or installation verification.
 
-When `source_contract` or a direct `python -m scripts.<module>` call is blocked by
-a host PreToolUse hook demanding a concrete package path, read the hook's message
-instead of adding shell indirection: static command-string hooks do not expand
-`cd "$SC"`, `$(realpath ...)` or other shell variables, and a `~/.claude/skills/<name>`
-symlink entry can resolve to a profile path that differs from the physical
-package root string the hook expects. Resolve the physical directory once in a
-separate read-only `realpath` or `pwd -P` call, then write that **literal absolute
-path** directly in the command line (in `cd`, `--project`, or the module path).
-Only do this to satisfy a legitimate path check with the verified physical
-source — never bypass a hook denial or edit an unregistered copy to get around
-`invalid`/`unknown`.
+Name the current linked worktree root in `--repo`. Its Git common directory
+preserves the registered repository identity. Use a sparse linked worktree when
+you need that identity without disturbing unrelated work in the source checkout.
+An independent clone has its own Git common directory. Record that distinction
+when it is the intended target.
+Use `--scope project` for project-local Skills. For frozen diagnostic evidence,
+pass `--inventory <frozen-owner-inventory.json>`. Qualify inventory paths with
+absolute paths. Record a missing or blank path as unknown without substituting
+the current directory. A repository argument identifies the candidate checkout
+and the checker still evaluates ownership.
 
-For managed local sources, omit `--repo` only when the source-sync owner's inventory can establish the repository identity. An unavailable inventory is `unknown`, not permission to guess. Inventory source paths must be qualified absolute paths; missing, null or blank paths cannot borrow the caller's current directory. Linked worktrees are checked by their Git common directory. Project-local Skills use `--scope project`; reviewing or installing third-party packages does not make their cache an authored source.
+When a host PreToolUse hook requests a concrete package path for a diagnostic
+command, resolve the physical package directory with `realpath` or `pwd -P` in
+a separate read-only call. Supply that literal path, since command-string hooks
+may not expand shell variables or command substitution. If an actual write is
+rejected by the host, record the tool and failure and leave host enforcement in
+place.
 
-An ordinary independent clone of the same remote is **not** an authoring substitute for a registered managed source: its Git common directory differs, so the owner check correctly rejects it. Use independent clones for read-only inspection; use a registered linked worktree for edits, commits, review binding and publication. A same-repository sparse linked worktree preserves the registered common directory and is preferred when the source checkout contains unrelated WIP.
+## Recover inventory for registration or installation checks
 
-When the source-sync owner rejects its inventory with `source path is missing`, treat the named repository and path as the recovery target—not as a reason to edit the Skill under audit. Read that repository's current branch, full `HEAD`, full fetched `origin/main`, and bounded `git status` for the missing path. If any installed alias already consumes this checkout, or the audit will support an installation/availability claim, do not materialize a single path: use the `claude-switch-models-setup` source owner's host-scoped published-content adoption procedure so the complete consumed distribution, writer handoff, backup, exact tree identity and atomic no-follow controls apply.
+When repairing inventory for registration or installation after `source path is missing`, use the named repository and path as the recovery target. Read that repository's current branch, full `HEAD`, full fetched `origin/main`, and bounded `git status` for the missing path. If any installed alias already consumes this checkout, or the audit will support an installation/availability claim, do not materialize a single path: use the `claude-switch-models-setup` source owner's host-scoped published-content adoption procedure so the complete consumed distribution, writer handoff, backup, exact tree identity and atomic no-follow controls apply.
 
 Only a sparse-checkout **audit-only** repair may materialize the exact missing tracked path from an immutable ref, and only when no installed alias consumes the checkout and no installed-content claim will be made. Before writing, prove the path is tracked at that ref, no uncommitted/untracked/ignored replacement or wrong-type object occupies it, every parent is a real in-repository directory, and the writer is identified and has explicitly handed off. Without that handoff, stop; a quiet mtime is not ownership evidence. Back up the bounded pre-write state outside the repository, write through a same-directory temporary regular file with the published mode, fsync and atomic rename, then read back the exact blob/mode. Stop on live WIP, another writer, parent symlink, path escape or any drift; do not switch the shared checkout, delete WIP, or redirect installed links to a temporary worktree. Report the result as audit-only, never as installed-content parity.
 
-For an approved independent Fleet clone, follow the source owner's
+For managed registration or release from an approved independent Fleet clone,
+follow the source owner's
 [leased-authoring procedure](https://github.com/daymade/claude-code-skills/blob/main/daymade-claude-code/claude-switch-models-setup/references/local-source-sync-architecture.md#leased-fleet-authoring-clones).
-Its ordinary online check uses the deployed owner inventory without `--inventory`;
-the exported-evidence option above remains for offline evidence checks.
+Use the deployed inventory for online checks or the frozen inventory option for
+offline verification.
+
+## Verify release and installation
+
+Verify exact source registration before delivering a marketplace member. Verify
+the installed identity and actual consumption when local availability is in scope.
 
 **Before releasing an affected executable entry**, run a minimal safe command through
 its declared distribution form, such as a source-backed symlink or installed package;
@@ -152,6 +159,8 @@ uv run --project <skill-creator-dir> --frozen python <skill-creator-dir>/scripts
 
 This checks source containment, exact registration and source-backed installation identity. It never proves a current session loaded the Skill. Pass the original user outcome and separate source/install paths to `skill-reviewer`'s delivery contract; a runnable Skill, green tests and catalog visibility cannot substitute for ownership validation. Keep the contract private when it contains local paths. Missing runtime observations remain `unknown`.
 
-If the available-skills list points at `~/.codex/skills`, `~/.claude/skills`, or a plugin cache, do not assume that path is source. Locate the repository-backed source first, edit it, validate it, and only then sync the installed copy when the user needs immediate local runtime use.
+For a catalog entry in `~/.codex/skills`, `~/.claude/skills`, or a plugin cache,
+trace the installed path to the intended authoring source. Sync the verified
+release when the user requests immediate local availability.
 
 **Verify the actual consumed file before claiming availability.** A marketplace's registered source path does not identify its installed cache or prove session loading. Resolve the installed entry, read the content at that resolved location, and run the applicable fresh-host check. For source-backed aliases and ordinary versioned plugin copies, follow the installation and verification procedures in skill-governance’s skill-surface-governance reference. Source ownership, installation identity and current session evidence are separate checks.
