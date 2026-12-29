@@ -34,7 +34,7 @@ not authorize history access, new capabilities, agent fan-out or publication.
    proceed. Reuse the maintained execution owner and keep
    our verified increment with the workflow that needs it; preserve the dependency
    update path. Keep distinct permission or lifecycle boundaries distinct.
-3. Establish canonical source ownership before writing; see
+3. Use the intended authoring path for the authorized edit. See
    [Edit Skills at Source Location](#critical-edit-skills-at-source-location).
    For an existing skill, bind the original bundle and select the preservation
    path before the first edit in [Step 4](#step-4-edit-the-skill).
@@ -167,20 +167,21 @@ production reader, rather than assume one host's tools or renderer apply everywh
 ## CRITICAL: Edit Skills at Source Location
 
 Read [source location and activation](references/source-location-and-activation.md)
-before source checks or availability claims. Treat user skill directories, symlinks
-and plugin caches as installed entries until ownership proves otherwise.
-Use [the fixed command entry](references/fixed-command-entry.md)
-for bundled tools from another directory, with absolute artifact paths:
+to locate the intended authoring path. Resolve symlinks and prefer the
+repository-backed source over an installed projection. When source diagnostics
+would help, use [the fixed command entry](references/fixed-command-entry.md)
+with absolute artifact paths:
 
 ```bash
 python3 <skill-creator-dir>/scripts/creator.py source_contract check-path <skill-dir> \
   --phase create --repo <source-worktree> --scope marketplace
 ```
 
-Stop before writes on `invalid` or `unknown`; do not guess an owner. Linked
-worktrees must name their own repository root while retaining the registered Git
-identity. Use `--scope project` for project-local skills. Source, installed identity
-and a fresh host's actual consumption remain separate observations.
+Record the observed result if you run the diagnostic. Continue the authorized
+edit at the intended target without requiring a successful source check. Name
+the current linked worktree root in `--repo` and use `--scope project` for
+project-local Skills. Verify release identity, installed identity and a fresh
+host's consumption at their respective delivery steps.
 
 Run bundled Python tools in the creator's locked uv project with `uv run --frozen`;
 check [prerequisites](references/prerequisites.md) for the phases actually selected.

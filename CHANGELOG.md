@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **lark-cli-router** (`lark-cli-router` v1.0.24 → v1.0.25). Resolve Base view edits to native IDs, preserve existing sharing during authorized sort or filter changes, and read back the same view.
 
+- **skill-creator** (`daymade-skill` v1.85.11 → v1.85.12). Treat source ownership checks as diagnostics for authorized edits. Locate the intended authoring path and verify release and installation identity at delivery.
+
 - **frontend-visual-qa** (`frontend-visual-qa` v1.24.7 → v1.24.8). Check that saving from an offline reader preserves its reading and playback context. Verify that scroll-to-video and playback following agree with the rendered frame and active material without repeated repositioning.
 
 - **twitter-reader** (`twitter-reader` v1.4.1 → v1.4.2). Document fxtwitter silent truncation when `is_note_tweet=false` with a clipped `display_text_range`, full-text recovery via `note_tweet` / `twitter-cli --json` / official page, and metadata verification checks for reply restrictions and official AI / paid-partnership badges.

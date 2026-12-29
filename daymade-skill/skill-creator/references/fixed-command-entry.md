@@ -36,9 +36,10 @@ Read [release readiness](release-readiness.md) before attesting a release, and
 [materialization budget](materialization-budget.md) before preparing or running
 input copies. For Agent-facing calls, select `materialize_agent`; that SOP owns
 its output modes, receipt/log readback, compatibility and complete workflow.
-Use `source_contract check-path` before source edits and
-`source_contract audit` for source/install delivery checks as specified in
-SKILL.md. The entry does not select, prepare or run an operation on its own.
+Use `source_contract check-path` for optional authoring diagnostics and
+`source_contract audit` for source and installation delivery checks. Follow
+[Source location and activation](source-location-and-activation.md) to interpret
+the result in the selected workflow.
 
 Select only a registered tool name. The entry resolves its own file, including a
 symlink, to locate the owner root and starts exactly one child:
