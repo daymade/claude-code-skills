@@ -183,6 +183,20 @@ a replacement.
 6. For writes, use `--dry-run` when the command supports a useful preview. If a
    high-risk write exits `10`, present the proposed action and wait for explicit
    human confirmation; never append `--yes` automatically.
+   For an existing Base view, resolve each relevant entry through the selected
+   guides to its native object type, Base token, table ID and view ID. A Wiki
+   node can point to a different Base with the same title. Use the resolved IDs
+   of the requested view for the write and readback.
+   Use existing audience evidence and, when sharing is in question, check the
+   target's access and link settings through the version-matched Drive guide.
+   Treat an `external` label as a platform classification. Link readability
+   describes access to the linked object. Use direct evidence to identify the
+   business audience or a separate publication.
+   Apply authorized sorting or filtering in place and keep existing access grants
+   and link settings. Treat an action that would expand access as a sharing
+   change, even on the same object. Leave an unrelated same-title object or an
+   out-of-scope sharing change untouched and continue the independently authorized
+   view edit. Handle separately authorized sharing changes through their own guide.
    For a user-identity workflow with later operations whose scopes have not
    been verified, use the [scope preflight](references/auth-recovery.md#check-workflow-scopes)
    before the first operation. Use the same preflight before requesting consent.
