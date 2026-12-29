@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **github-ops** (`github-ops` v1.20.44 → v1.20.45). Verify each original PR's eligibility, shared-file reconciliation, and landed ancestry when integrating overlapping changes.
+
+- **github-review-pr** (`github-review-pr` v1.4.16 → v1.4.17). Re-read the original work item's landing decision and verify its required fixes before writing.
+
 - **lark-cli-router** (`lark-cli-router` v1.0.24 → v1.0.25). Resolve Base view edits to native IDs, preserve existing sharing during authorized sort or filter changes, and read back the same view.
 
 - **skill-creator** (`daymade-skill` v1.85.11 → v1.85.12). Treat source ownership checks as diagnostics for authorized edits. Locate the intended authoring path and verify release and installation identity at delivery.
