@@ -552,6 +552,9 @@ head, check or mergeability change invalidates the receipt.
 
 ### Merging PRs
 
+For a batch that changes the same files, follow
+[Integrating approved PRs with overlapping changes](#integrating-approved-prs-with-overlapping-changes).
+
 For missing checks or a fork run awaiting approval, first follow
 [the run-state diagnosis](workflow_operations.md#resolve-missing-checks-and-fork-approval).
 When a required or path-matched check fails with zero steps or zero jobs due to a
@@ -1069,6 +1072,35 @@ done
 
 Do not bulk-approve by author or label alone. Review each frozen head SHA and its checks; approval
 is an externally visible attestation about that exact revision.
+
+### Integrating approved PRs with overlapping changes
+
+Serialize landing when several PRs change a shared ledger, index, or generated
+file. After each landing, refresh the live base and re-evaluate the remaining
+projections. If shared conflicts call for one integration PR, use it only when
+the repository permits merge commits and the authorized scope covers the batch.
+
+1. Freeze the live base and the exact head of each original PR. Evaluate each
+   separately under the repository's review and check rules. Apply the
+   [original decision and hold checks](https://github.com/daymade/claude-code-skills/blob/main/github-review-pr/references/remediation_and_landing.md#revalidate-before-every-write)
+   before selecting inputs. Record the included and held heads.
+2. Build the integration branch from the verified base. Preserve the original
+   head commits as ancestors when the original PRs need a merged record. Resolve
+   shared files under their owning format or instructions. For an append-only
+   ledger, use its stable keys to keep existing records and add distinct entries.
+   Resolve changes to the same record from the owning evidence. Check that the
+   candidate contains all included heads and introduces none of the held heads,
+   including ancestry brought in by another input.
+3. Run the normal publication, review, and hosted checks for the exact integration
+   candidate. Before landing, re-read the base, each included head, and the latest
+   decisions. Recheck the affected projections and checks if an input changed.
+   Land with the normal reviewed-head merge procedure using a merge commit to
+   retain the original ancestors. Read back the landed tree, each original PR
+   state, and each included head's ancestry from the live base branch. GitHub can
+   mark an original PR merged through
+   [indirect merge](https://docs.github.com/en/pull-requests/reference/pull-request-merges#indirect-merges)
+   even if that PR's branch protection requirements were unmet. Enforce those
+   requirements before including the head.
 
 ---
 

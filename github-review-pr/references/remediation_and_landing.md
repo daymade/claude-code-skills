@@ -47,6 +47,13 @@ Re-query the REST PR object and live base branch. Require:
   has been rerun against the new base.
 - The authorized actor has the required permission.
 
+When the landing decision lives in a linked issue or work item, re-read its latest
+decision and handoff before writing. Identify the approved scope, required fixes,
+and any active draft, sign-off, or timing hold. Verify each required fix in the
+projected merge tree or at the affected consumer. A passing check on the reviewed
+head covers the behavior it tested. Pause the write if the necessary fix is absent
+or a task-side hold still applies.
+
 Before approving or merging, re-read required checks and repository merge settings.
 Require zero unresolved `P0` or `P1` PR-owned/shared findings on the reviewed candidate.
 Use the [repair push prerequisites](#establish-push-authority) for a repair, and
