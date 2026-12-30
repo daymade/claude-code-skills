@@ -379,6 +379,8 @@ For a promised continuous same-map overview-to-detail interaction, load
 and exercise intermediate disclosure, reversal and the affected return paths.
 For previews that should be usable directly on a shared canvas, also run
 [the inline preview check](references/journey-and-page-contracts.md#inline-previews-on-a-shared-canvas).
+For states or revisions compared from the same viewpoint, run
+[shared-view comparisons](references/journey-and-page-contracts.md#shared-view-comparisons).
 
 For a map or decision workbench with a frozen `craft.json`, run the
 [canvas craft audit](references/canvas-craft-audit.md) against the delivered browser entry.
@@ -642,6 +644,8 @@ design-system artifacts, GIS/maps, or review tools. For same-page map scope
 changes, use [Same-Page Scope Switches](references/journey-and-page-contracts.md#same-page-scope-switches).
 For long-running upload or AI-backed search modals and summary/facet-to-list count parity,
 use [Long-running upload/AI modals and facet-to-list parity](references/journey-and-page-contracts.md#long-running-uploadai-modals-and-facet-to-list-parity).
+For viewers that let users revisit a note placed on the scene, follow
+[Reopen a pinned annotation](references/journey-and-page-contracts.md#reopen-a-pinned-annotation).
 
 For citation markers that promise original evidence, run that reference's
 **Cited Source Inspection** against the actual text, image or PDF and its return path.
