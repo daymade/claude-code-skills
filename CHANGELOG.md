@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **agent-message** (`agent-message` v2.2.5 → v2.2.6). Document fallback for Orca `terminal_not_found` replies and single-writer Item locks when coordinating shared network device changes.
+
 - **github-ops** (`github-ops` v1.20.44 → v1.20.45). Verify each original PR's eligibility, shared-file reconciliation, and landed ancestry when integrating overlapping changes.
 
 - **github-review-pr** (`github-review-pr` v1.4.16 → v1.4.17). Re-read the original work item's landing decision and verify its required fixes before writing.
