@@ -42,6 +42,34 @@ For each relevant state, verify:
 Do not require every possible state for a local visual-only change. Cover the
 states affected by the implementation or explicitly requested by the user.
 
+### Shared-view comparisons
+
+Use only when switching between states, configurations or revisions that share
+a viewpoint. Skip this check for a static page.
+
+1. Wait on first open and after each switch until the intended object's
+   distinctive features are visible and stable across frames. Reject a blank
+   canvas or stale frame even if the viewer exists, a request returned 200 or
+   a fixed delay elapsed.
+2. Capture each state alone in full, then each supported split or overlay at
+   the same camera angle, framing and zoom. Check unchanged landmarks for
+   alignment and spacing. Flag any automatic recentering or fit that changes
+   the comparison scale or viewpoint.
+3. Check each full view against its own reference. Count repeated features
+   such as holes and map their positions from a fixed landmark. Trace each
+   side of the split or overlay back to its full view. Inspect both edges of
+   every seam for missing or doubled holes, even when the total matches.
+   Move the divider where possible. If the discrepancy follows it, report a
+   rendering defect. Rule out occlusion, viewport clipping and stitching by
+   repeating the comparison from a shared unobstructed angle before attributing
+   a difference to the object.
+4. On mobile, exercise each supported two-pane layout. Read both settled pane
+   bounds together with `getBoundingClientRect()` or inspect the screenshot.
+   Verify vertical separation for stacked panes and horizontal separation for
+   side-by-side panes, including which state comes first. Reject overlap or
+   reversed order against the layout contract. Never infer the arrangement
+   from viewport width or a CSS breakpoint alone.
+
 ### Operational Asset Review: Select, Understand, Resolve
 
 When the user disputes a workspace's hierarchy, start from their original task,
@@ -1236,3 +1264,28 @@ Verify:
   promises learning;
 - technical files and commands remain available in a secondary handoff surface,
   not as the primary completion action.
+
+### Reopen a pinned annotation
+
+Use only when users can place a note on the scene and return to it through
+another entry, link or artifact. Require authorization for the test write.
+Without it, leave the round trip unverified.
+
+1. Click, tap or drag in the viewer to place one pin off center and away from
+   the default anchor, for example just above and left of a unique notch. Enter
+   distinctive text such as `note-1` and save through the UI. Capture the pin
+   and its asymmetric landmark together. Record the content revision, part or
+   spatial anchor, camera view and configuration or expanded state.
+2. Start a fresh load or session for each applicable path. Use the ordinary
+   user entry, each supported historical link and each actual recipient output
+   promised to carry annotations. Open the copied share link, downloaded export or
+   offline package itself. Follow the normal control to locate the note.
+3. Verify the visible text and all four recorded values on each path. Compare
+   the pin's horizontal and vertical offsets from the landmark at matching
+   scale. Fail a missing note or any mismatch, including a fallback revision,
+   a reset view or state, or a pin on a mirrored or adjacent part. Mark untested
+   paths unverified.
+
+Treat injected JavaScript or `localStorage` records, HTTP 200 and saved backend
+rows as diagnostics only. Require both UI creation and visible readback after
+reopening.

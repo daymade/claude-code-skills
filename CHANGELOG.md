@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **frontend-visual-qa** (`frontend-visual-qa` v1.24.8 → v1.24.9). Check split and overlay views against each full view at the same camera angle and scale to catch missing or doubled features. Reopen an off-center note through each supported entry and verify its revision, anchor, view and state.
+
 - **agent-message** (`agent-message` v2.2.5 → v2.2.6). Document fallback for Orca `terminal_not_found` replies and single-writer Item locks when coordinating shared network device changes.
 
 - **github-ops** (`github-ops` v1.20.44 → v1.20.45). Verify each original PR's eligibility, shared-file reconciliation, and landed ancestry when integrating overlapping changes.
