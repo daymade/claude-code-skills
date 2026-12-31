@@ -14,6 +14,8 @@
 
 Professional Claude Code skills marketplace for development, research, content, and residential floor plan searches.
 
+Use [CCPM to search skills by task and check source evidence](https://ccpm.dev), then copy a verified project-level install command (`.claude/skills/`).
+
 For ordinary file reads and command-output capture, use the standalone
 [bounded I/O tools](references/bounded-io.md). These commands do not enter Skill development.
 
@@ -103,6 +105,8 @@ Claude Code, with skill-creator loaded, will guide you through the entire skill 
 ---
 
 ## 🚀 Quick Installation
+
+Prefer one skill rather than a whole plugin? Visit https://ccpm.dev to search by task, review source verification evidence and upstream notes, and copy the verified project-level install command. For moved paths or suites, the page's Current upstream option (or a Dated upstream reference snapshot) section gives verified suite install commands rather than a single package; withdrawn packages show Withdrawn upstream with no install command.
 
 ### Install Inside Claude Code (In-App)
 
@@ -1054,7 +1058,7 @@ Find Skills in configurable local repositories first, then approved sources and 
 - **Local-first discovery**: Persist repository paths and trust tiers outside the Skill package; inspect every configured owned source before expanding
 - **Progressive reading**: Search cached name/description metadata, then open the selected Skill at its exact Git commit
 - **Registry search**: Search CCPM registry with `ccpm search <query>`
-- **Skill installation**: Install skills with `ccpm install <skill-name>`
+- **Skill installation**: Read CCPM `sourceStatus` before installing — run its non-empty `projectInstallCommand` (`--project`), or use a verified suite/upstream option for `missing`, `suite`, or version-mismatched entries (`https://ccpm.dev/help#check-source`)
 - **Version support**: Install specific versions with `@version` syntax
 - **Bundle installation**: Install pre-configured skill bundles (web-dev, content-creation, developer-tools)
 - **Multiple formats**: Supports registry names, GitHub owner/repo, and full URLs
@@ -1069,10 +1073,9 @@ uv run --script <skill-dir>/scripts/local_sources.py search pdf --tier owned
 ccpm search pdf              # Find PDF-related skills
 ccpm search "code review"    # Find code review skills
 
-# Install skills
-ccpm install skill-creator                # From registry
-ccpm install daymade/skill-creator        # From GitHub
-ccpm install skill-creator@1.0.0          # Specific version
+# Install skills: verify sourceStatus on CCPM first, then run its projectInstallCommand
+curl -sS "https://ccpm.dev/_edge/pkg?name=bilibili-source&namespace=ccpm-system"
+npx @daymade/ccpm install @ccpm-system/bilibili-source --project  # Example: verified projectInstallCommand
 
 # List and manage
 ccpm list                    # List installed skills

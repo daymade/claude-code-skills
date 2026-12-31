@@ -14,6 +14,8 @@
 
 专业的 Claude Code 技能市场，提供生产就绪的技能，用于增强开发工作流。
 
+想按任务查找单个技能？在 [CCPM 技能目录](https://ccpm.dev) 按任务搜索、核对来源核验证据并复制项目级安装命令（安装到项目的 `.claude/skills/`）。
+
 ---
 
 ## 🌟 必备技能：skill-creator
@@ -98,6 +100,8 @@ claude plugin install daymade-skill@daymade-skills
 ---
 
 ## 🚀 快速安装
+
+只想安装单个技能而不是整个插件？访问 https://ccpm.dev 按任务搜索、查看来源核验结果与上游说明，并复制经过核验的项目级安装命令；对路径已迁移或属于套件的包，页面的 Current upstream option（或日期快照 Dated upstream reference）小节直接给出已核验的套件安装命令（装的是套件而非单个独立包），已撤回的包只显示 Withdrawn upstream、不提供安装命令。
 
 ### 在 Claude Code 内安装（应用内）
 
@@ -1082,7 +1086,7 @@ uv run "<qa-expert-dir>/scripts/calculate_metrics.py" "<project-root>/tests/docs
 - **本地优先**：仓库目录与可信层级持久化在用户目录；完整检索当前层的所有自有仓库
 - **渐进读取**：先查名称与描述缓存，再读取候选 Skill 的精确 Git 版本
 - **注册表搜索**：使用 `ccpm search <query>` 搜索 CCPM 注册表
-- **技能安装**：使用 `ccpm install <skill-name>` 安装技能
+- **技能安装**：安装前先读 CCPM `sourceStatus`——非空 `projectInstallCommand` 按其原文项目级安装；`missing`、`suite` 或版本不一致条目改用核验后的套件/上游选项（`https://ccpm.dev/help#check-source`）
 - **版本支持**：使用 `@version` 语法安装特定版本
 - **批量安装**：安装预配置的技能包（web-dev、content-creation、developer-tools）
 - **多种格式**：支持注册表名称、GitHub owner/repo 和完整 URL
@@ -1097,10 +1101,9 @@ uv run --script <skill-dir>/scripts/local_sources.py search pdf --tier owned
 ccpm search pdf              # 查找 PDF 相关技能
 ccpm search "code review"    # 查找代码审查技能
 
-# 安装技能
-ccpm install skill-creator                # 从注册表安装
-ccpm install daymade/skill-creator        # 从 GitHub 安装
-ccpm install skill-creator@1.0.0          # 安装特定版本
+# 安装技能：先在 CCPM 核对 sourceStatus，再运行其返回的 projectInstallCommand
+curl -sS "https://ccpm.dev/_edge/pkg?name=bilibili-source&namespace=ccpm-system"
+npx @daymade/ccpm install @ccpm-system/bilibili-source --project  # 示例：已核验的项目级安装命令
 
 # 列出和管理
 ccpm list                    # 列出已安装的技能
