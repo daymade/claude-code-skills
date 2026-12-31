@@ -20,31 +20,53 @@ Choose sections by the requested delivery: public sanitization before public dis
 
 **Exception — private independent-review archives.** A review archive stored in a team-readable private repository follows the review-archive redaction rule in [sanitization_checklist.md](sanitization_checklist.md#include-tests-fixtures-and-private-review-artifacts): preserve commit SHAs, evidence coordinates and failure shape, but replace personal absolute paths and operational identifiers with role placeholders and run that repository's PII guard. Other private companion documents retain the owner-controlled policy above; do not generalize this exception to them.
 
-**Check the destination first.** Run
-`gh repo view --json isPrivate` on the repo the skill will live in (or read the note
-`quick_validate` already printed).
+**Check the destination audience tier first — `isPrivate` is only half of it.** Run
+`gh repo view --json isPrivate` on the repo the skill will live in. When it is
+`false`, the destination is public. When it is `true`, distinguish a
+**single-owner personal private** repo (only the author can read it) from a
+**multi-collaborator team-shared private** repo (multiple collaborators or an
+organization/team audience) using the owner/collaborator probe in Step 0 of
+[sanitization_checklist.md](sanitization_checklist.md). `quick_validate` prints the
+same `🔒 audience: private` note for both because its audience detection reads only
+the `isPrivate` boolean.
 
-**The trigger for sanitizing is the destination's `isPrivate`, not how much the task
-feels like publishing.** These come apart, and when they do the feeling wins unless you
-name it. Moving content *into a marketplace skill* feels like publishing — marketplaces
-are where things get distributed — so the sanitizing reflex fires even when both the
-source and the destination are private repos and nothing is going anywhere. Real case
-(2026-07): a migration from a project-level skill into a private marketplace skill
-generalized a real config path, a real hex value and a real named example into
-placeholders. `quick_validate` had printed `🔒 audience: private` on **every** run;
-the author read it every time and sanitized anyway, because the *activity* read as
-publication. The cost is not cosmetic — a real path is what lets the next reader go
-check the value; "the project's own token file" cannot be opened.
+**The trigger for sanitizing is who can read the destination, not how much the task
+feels like publishing — and not the `isPrivate` boolean alone.** These come apart,
+and when they do the feeling (or the boolean) wins unless you name the actual
+audience. Moving content *into a marketplace skill* feels like publishing —
+marketplaces are where things get distributed — so the sanitizing reflex fires even
+when the destination is a single-owner personal private repo and nothing is going
+anywhere. Real case (2026-07): a migration from a project-level skill into a
+personal-private marketplace skill generalized a real config path, a real hex value
+and a real named example into placeholders. `quick_validate` had printed
+`🔒 audience: private` on **every** run; the author read it every time and sanitized
+anyway, because the *activity* read as publication. The cost is not cosmetic — a real
+path is what lets the next reader go check the value; "the project's own token file"
+cannot be opened.
 
-So make it a lookup, not a judgment: **read `isPrivate` for the destination, and if it
-is `true`, sanitizing requires the owner to ask for it, except for private independent-review archives, which follow their explicit redaction contract above.** A private→private move is a
-move, not a release. **When neither probe answers** (no remote yet, `quick_validate` not
-run), you have no lookup — fall back to treating it as public *and say so*, because the
-asymmetry runs that way: an unnecessary question costs a sentence, an unnecessary leak
-does not come back. And `isPrivate` reports the destination's state **today** — a skill
-sitting in a private repo on its way to release gets its sanitization pass on the push
-that publishes it, not on this one. If you find yourself reasoning about whether something "should"
-be generalized in a private destination, that reasoning is the tell.
+So make it an audience lookup plus a scope decision: **for a single-owner personal
+private destination, sanitizing requires the owner to ask for it, except for private
+independent-review archives, which follow their explicit redaction contract above.**
+A personal→personal-private move within the same single-owner audience is a move,
+not a release. **A personal-private → team-shared-private move is a cross-audience
+release, not an exempt personal move, even though `isPrivate` stays `true` on both
+sides.** Apply Step 0's team-shared column in `sanitization_checklist.md`: strip
+non-team clients, personal finances/equity/IDs, colleague HR/compensation notes, and
+personal absolute paths while retaining explicitly approved team-owned entities via
+allowlist. Run `quick_validate --audience=public` on team-shared destinations so
+mechanical portability and identifier checks are not silenced by `isPrivate`, then
+apply the team allowlist judgment on top. A team-shared → public move gets the full
+public sanitization pass. **When a probe cannot answer** (no remote yet, `isPrivate`
+unknown, or collaborator scope unreadable on an `isPrivate == true` repo), you have
+no complete lookup — treat an unknown-visibility destination as public *and say so*,
+and an unreadable-collaborator private destination as team-shared, because the
+asymmetry runs that way: an unnecessary question costs a sentence, an unnecessary
+leak does not come back. And probe results describe the destination's audience
+**today** — a skill sitting in a private repo on its way to public release gets its
+public sanitization pass on the push that publishes it, not on this one. If you find
+yourself reasoning about whether a personal-private skill's real path "should" be
+generalized without owner request, or whether a team-shared destination "is private
+so it's fine" to keep personal facts in, both reasonings are the tell.
 
 Resolve a missing sanitization-scope decision through
 [Resolve the task before acting](../SKILL.md#resolve-the-task-before-acting).
@@ -58,8 +80,8 @@ with built-in [paired evaluation](paired-evaluation.md) as the public fallback.
 
 **Sanitization process — the read-through is the method, the scan is a helper:**
 
-1. **Read the entire skill yourself and judge semantically** (this is the real check): SKILL.md + every reference + every example. For each concrete noun / example / snippet ask "generic-placeholder-or-public-entity, or lifted-from-a-real-project/person/transcript?" Replace the latter — even if no scanner flagged it. This is the only thing that catches no-keyword leaks. Full guidance + the semantic question in [references/sanitization_checklist.md](sanitization_checklist.md).
-2. **Run scanners as a cheap first pass**: the checklist's grep patterns + `security_scan.py` (Step 6). They catch obvious secrets / paths / known names fast — but "no matches" is not a pass.
+1. **Read the entire skill yourself and judge semantically** (this is the real check): SKILL.md + every reference + every example. For each concrete noun / example / snippet ask "generic-placeholder-or-public-entity, or lifted-from-a-real-project/person/transcript?" Replace the latter — even if no scanner flagged it. Open and visually inspect every bundled image/screenshot as part of this read (binary files bypass text scanners) and reject reverse-searchable personal article titles or distinctive anecdotes. This is the only thing that catches no-keyword leaks. Full guidance + the semantic question in [references/sanitization_checklist.md](sanitization_checklist.md).
+2. **Run scanners as a cheap first pass**: the checklist's grep patterns + `security_scan.py` (Step 6). They catch obvious secrets / paths / known names fast — but "no matches" is not a pass, and they never read pixels in an image.
 3. **Replace** each finding with a generic equivalent that keeps the teaching point (real name → public figure or `<placeholder>`, real snippet → `<placeholder>`). Two rules learned the hard way: the placeholder itself must not encode the real value — `<acme-corp-domain>` leaks exactly the name it was supposed to hide; name the *role* instead (`<api-domain>`, `<upstream-provider>`). And when you script a bulk replace, give it an explicit file whitelist scoped to the skill directory — an unscoped find-and-replace will happily rewrite the project's own CLAUDE.md and force a git restore.
 4. **Verify by re-reading, not by re-grepping**: re-read the changed sections and confirm no broken references.
 
@@ -82,7 +104,7 @@ uv run --project "<skill-creator-path>" --frozen python "<skill-creator-path>/sc
 - Unsafe code patterns (command injection risks) in verbose mode
 - The complete shipping set is defined only by [scripts/packaging_policy.py](../scripts/packaging_policy.py). Packaging, security attestation, content hashing, and regression auditing must consume that shared policy; do not maintain a second exclusion list in prose or in a consumer-specific filter.
 
-**Interpret a successful scan within its declared scope.** Treat Gitleaks and verbose regex checks as known-pattern detection: they cannot establish that names, examples or transcript lines are public. Treat the code check as a bounded Python dataflow check, with the limitations in its linked scope. Keep Step 5's semantic read-through and behavior-specific verification; neither privacy nor general code safety follows from exit 0.
+**Interpret a successful scan within its declared scope.** Treat Gitleaks and verbose regex checks as known-pattern detection: they cannot establish that names, examples, transcript lines or binary image contents are public. Treat the code check as a bounded Python dataflow check, with the limitations in its linked scope. Keep Step 5's semantic read-through and behavior-specific verification; neither privacy nor general code safety follows from exit 0.
 
 **First-time setup:** Install gitleaks if not present:
 
