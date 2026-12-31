@@ -219,6 +219,8 @@ observations separate; this file does not define another batch recipe.
 For tunnel/proxy-path failures or slow throughput, enter
 [tunnel-doctor](tunnel-doctor/SKILL.md) first. For unresolved protocol, streaming or
 throughput investigations, use [debugging-network-issues](debugging-network-issues/SKILL.md).
+For several clients on one access switch losing upstream together with at least one
+self-assigning IPv4, use [wired NIC and switch-uplink checks](debugging-network-issues/references/device-throughput-fieldwork.md#wired-nic-packet-loss-sfp-transceiver-locks-and-linux-bridge-cutovers).
 For stalls or path changes in an active Tailscale app, or a mismatch between its
 address family and the reported transport, start with
 [live peer path diagnosis](tunnel-doctor/references/tailscale_peer_relay_acceptance.md#diagnose-the-live-peer-path)
