@@ -523,6 +523,26 @@ If the harness cannot establish real hiding and the relevant scheduling or
 cancellation evidence, report the gap. Do not close the user's production
 browser or alter network settings to manufacture the condition.
 
+### Verify background-tab work survives real throttling and paused BeginMainFrame
+
+- **Headless tab switches produce a false green on timer throttling.** In headless
+  Chromium, activating another tab (`chrome.tabs.update(..., { active: true })` or
+  opening a second tab) often leaves `document.hidden === false` and does **not**
+  trigger Chromium's 1s / 60s Intensive Wake Up Throttling. Overriding
+  `Object.defineProperty(document, 'hidden', ...)` only fakes JS property reads
+  and still leaves background timers unthrottled. To falsify content-script timer
+  throttling deterministically, wrap `globalThis.setTimeout` in an isolated test
+  harness to clamp delays (e.g., 60s) and assert the out-of-band scheduler (such
+  as a Manifest V3 service-worker port, including bounded reconnect/replay across
+  MV3's ~5-minute port disconnect and proactive rotation) still wakes on time.
+- **Hidden-tab paused `BeginMainFrame` breaks scroll-driven lazy loading.** In a
+  genuinely hidden tab, Blink pauses or throttles `BeginMainFrame`, which can
+  defer native `scroll` events after programmatic `scrollTop`/`scrollTo` updates
+  and stretch wake intervals past fixed poll deadlines. Infinite-scroll or history
+  pagination loops and their settle checks must re-read the settled DOM snapshot
+  after waking near a deadline rather than assuming programmatic scroll always
+  fires a native `scroll` event immediately while hidden.
+
 ### Long commands through a terminal can be truncated
 
 When a selected browser harness accepts JSONL, drive it from a file through
