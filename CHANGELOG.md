@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **skills-search** (`daymade-skill` v1.85.12 → v1.85.13). Fix CCPM install routing: replace the nonexistent `@daymade` namespace example with verified `@ccpm-system/...` packages, require reading `sourceStatus` on `https://ccpm.dev` (`pkg` JSON, `.md` pages, or `catalog.json`) before installing instead of defaulting to bare user-level `ccpm install`, run non-empty `sourceStatus.projectInstallCommand` verbatim with `--project`, and route `missing`, `Withdrawn upstream`, `suite`, or version-mismatched entries to their verified upstream/suite options via `https://ccpm.dev/help#check-source`. Link `https://ccpm.dev` from both READMEs and align README `skills-search` install examples.
+
 - **frontend-visual-qa** (`frontend-visual-qa` v1.24.8 → v1.24.9). Check split and overlay views against each full view at the same camera angle and scale to catch missing or doubled features. Reopen an off-center note through each supported entry and verify its revision, anchor, view and state.
 
 - **agent-message** (`agent-message` v2.2.5 → v2.2.6). Document fallback for Orca `terminal_not_found` replies and single-writer Item locks when coordinating shared network device changes.
