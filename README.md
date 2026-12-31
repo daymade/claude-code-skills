@@ -106,7 +106,7 @@ Claude Code, with skill-creator loaded, will guide you through the entire skill 
 
 ## 🚀 Quick Installation
 
-Prefer one skill rather than a whole plugin? Visit https://ccpm.dev to search by task, review source verification evidence and upstream notes, and copy the verified project-level install command. For suites, moved paths, or withdrawn releases, the page explains the current upstream or suite option.
+Prefer one skill rather than a whole plugin? Visit https://ccpm.dev to search by task, review source verification evidence and upstream notes, and copy the verified project-level install command. For moved paths or suites, the page's Current upstream option (or a Dated upstream reference snapshot) section gives verified suite install commands rather than a single package; withdrawn packages show Withdrawn upstream with no install command.
 
 ### Install Inside Claude Code (In-App)
 

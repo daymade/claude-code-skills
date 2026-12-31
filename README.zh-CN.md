@@ -101,7 +101,7 @@ claude plugin install daymade-skill@daymade-skills
 
 ## 🚀 快速安装
 
-只想安装单个技能而不是整个插件？访问 https://ccpm.dev 按任务搜索、查看来源核验结果与上游说明，并复制经过核验的项目级安装命令；对属于套件、路径已迁移或已撤回的包，页面也会给出现行的套件或上游处理选项。
+只想安装单个技能而不是整个插件？访问 https://ccpm.dev 按任务搜索、查看来源核验结果与上游说明，并复制经过核验的项目级安装命令；对路径已迁移或属于套件的包，页面的 Current upstream option（或日期快照 Dated upstream reference）小节直接给出已核验的套件安装命令（装的是套件而非单个独立包），已撤回的包只显示 Withdrawn upstream、不提供安装命令。
 
 ### 在 Claude Code 内安装（应用内）
 
