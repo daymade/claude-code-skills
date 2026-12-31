@@ -5,19 +5,40 @@ When extracting a skill from a business project for public distribution, remove 
 ## Step 0: decide the destination — this checklist may not apply at all
 
 Everything in this file describes what goes wrong when a skill reaches people who are not
-the author. **A skill living in the author's own private repo is a different artifact with a
-different failure mode**, and running this checklist against it does damage:
+the author or outside a shared team audience. **A skill living in the author's own
+single-owner personal private repo is a different artifact with a different failure mode**,
+and running this checklist against it does damage. **A team-shared private repo is not that
+artifact**: GitHub reports `isPrivate == true` for both, and moving from one to the other
+changes who can read the skill.
 
-| | Public destination | Private destination |
-|---|---|---|
-| A real absolute path | breaks on every other machine | **is why the script runs** |
-| A pre-filled credential / entity in a template | leak | saves the next run from re-filling it |
-| A real project name in an example | leak | the example everyone there recognizes |
-| Correct action | sanitize | **report, and let the owner decide** |
+| | Personal private destination | Team-shared private destination | Public destination |
+|---|---|---|---|
+| Who can read it | only the author (single-owner private repo) | multiple collaborators, or an organization/team audience (`isPrivate: true`) | anyone (`isPrivate: false`) |
+| A real absolute user path | **is why the script runs** | leaks home layout and breaks on teammates' machines | breaks on every other machine — leak |
+| A pre-filled personal credential / entity in a template | saves the next run from re-filling it | leak to collaborators — move secrets to the team's secret store | leak |
+| Non-team client or project names, personal finances/equity/IDs, colleague HR/compensation notes | recognizable private context for the author | **cross-audience leak — strip** | **leak — strip** |
+| Explicitly approved team-owned entities / facts | fine to keep when relevant | **retain via an explicit team allowlist** | retain only if explicitly approved for public use |
+| Correct action | **report, and let the owner decide** (never auto-sanitize) | **cross-audience sanitization**: strip personal and non-team layers, retain allowlisted team-owned entities | **full sanitization** (every category below) |
 
-How to tell: `gh repo view --json isPrivate` on the repo the skill lives in. `quick_validate`
-does this automatically and prints a `🔒 audience: private` note when it applies; pass
-`--audience=public` to force the strict pass when preparing a private skill for release.
+How to tell — probe the actual read audience, not just the `isPrivate` boolean:
+`gh repo view --json isPrivate` returns `true` for **both** single-owner personal private
+repos and multi-collaborator team-shared private repos, so `isPrivate == true` alone never
+proves an exempt personal destination. When `isPrivate` is `true`, check
+`gh api repos/<owner>/<repo> --jq .owner.type` (`Organization` ownership defaults to
+team-shared unless you prove only one person has access) and list direct/outside
+collaborators with `gh api "repos/<owner>/<repo>/collaborators?per_page=100" --paginate
+--jq '.[].login'` (plus organization team grants on org repos). Moving a Skill from a
+personal-private repo to a team-shared-private repo is a **cross-audience release, NOT an
+exempt personal move**: strip non-team clients, personal finances/equity/IDs, colleague
+HR/compensation notes, and personal absolute paths while retaining explicitly approved
+team-owned entities via allowlist. When collaborator scope cannot be verified, treat the
+destination as team-shared rather than assuming a personal-only audience.
+
+`quick_validate` maps `isPrivate` to a binary audience and prints a `🔒 audience: private`
+note for **any** `isPrivate == true` repo. Pass `--audience=public` to force the strict
+mechanical pass when preparing a team-shared or public skill (or a personal-private skill
+requested for release); on a team-shared private destination, pair that strict pass with
+the team allowlist judgment above rather than leaving non-team personal content in place.
 
 **Why this matters more than it looks.** A checker that flags healthy input teaches people to
 ignore it. The research is unambiguous: ~90% of developers accept a false-positive rate up to
@@ -35,7 +56,9 @@ script stopped running. The same pass rewrote a hardcoded assertion "to make it 
 silently dropped one branch of an `or`, so a case that used to pass began failing. The owner's
 words: 「这是我的私人仓库啊，按照我们已有的规则，不要管它，不然的话你反而去影响我自己的正常使用。」
 Everything was reverted. The warning had never said to fix it — it said `Skill is valid!` —
-the escalation from *warning* to *work order* was the whole error.
+the escalation from *warning* to *work order* was the whole error. That protection belongs
+to the personal-private tier; it never licenses carrying personal paths, non-team client
+data, or colleague compensation notes into a team-shared destination.
 
 ## The rule that matters most: read it yourself, don't just grep
 
@@ -49,6 +72,25 @@ Private material in the second category gets replaced unless explicitly approved
 for this public use — **even if no scanner flagged it.**
 
 **"grep returned no matches" is not a clean bill of health.** It only means the word list you guessed didn't fire. Run the scanners below as a cheap first pass for the obvious stuff, then do the read-through as the actual gate. If you only do one, do the read-through.
+
+### Two blind spots every text scanner skips
+
+- **Mandatory visual inspection of bundled images and screenshots.** `gitleaks` and
+  text greps globally skip binary image files (`.png`, `.jpg`, `.jpeg`, `.webp`, `.gif`).
+  Before moving a Skill to a team-shared or public repo, open and visually inspect every
+  bundled screenshot and UI image. Screenshots routinely expose live AppIDs,
+  merchant/service-provider IDs, order/refund IDs, account identifiers, and unrelated
+  business apps in sidebars, tabs, or account switchers even when surrounding text is clean.
+  Re-inspect the final exported image after any crop or redaction (confirm pixels are
+  flattened and metadata clean), or replace the screenshot with a synthetic mockup under
+  clean-room distillation. List candidates first so none are skipped:
+  `find <skill-dir> -type f \( -iname "*.png" -o -iname "*.jpg" -o -iname "*.jpeg" -o -iname "*.webp" -o -iname "*.gif" \)`.
+- **Reverse-searchable personal titles and distinctive quotes.** Even without proper
+  nouns, a verbatim personal published article title or a distinctive personal anecdote can
+  be pasted into a public search engine and traced straight back to the author. Treat
+  web-unique personal phrasing like an identifying name: paraphrase it into an invented
+  example that preserves the mechanism, or omit it, unless explicitly approved for this
+  audience. A passing secret/PII scan says nothing about reverse-searchability.
 
 ### Trace examples and verify required helpers
 
@@ -252,16 +294,17 @@ grep -rniE "pattern1|pattern2|pattern3" skill-folder/ > sanitization_report.txt
 ### Phase 2: Manual Review
 
 For each changed example and scan match, apply the source and helper checks above:
-1. Determine if it's truly business-specific or generic
+1. Determine if it's truly business-specific or generic (and approved for the destination tier — personal private, team-shared private, or public)
 2. Decide on appropriate replacement
 3. Check if replacement maintains meaning
 4. Verify no broken references
+5. Open every bundled binary image/screenshot from the `find` listing above and inspect it visually per [Two blind spots every text scanner skips](#two-blind-spots-every-text-scanner-skips)
 
 ### Phase 3: Verification (the read-through is the real gate)
 
 After sanitization:
-1. **Read the whole skill again yourself** — SKILL.md + every reference + every example — re-asking the semantic question above on each concrete noun and snippet. This is what catches the no-keyword leaks (a verbatim transcript line, a real spoken example) that scanners structurally cannot see. **This step, not the grep, is what "passes" sanitization.**
-2. Re-run the grep patterns + `security_scan.py` as a secondary check — but read "no matches" as "the obvious stuff is gone", never as "it's clean"
+1. **Read the whole skill again yourself** — SKILL.md + every reference + every example — re-asking the semantic question above on each concrete noun and snippet. This is what catches the no-keyword leaks (a verbatim transcript line, a real spoken example, a reverse-searchable personal article title or anecdote) that scanners structurally cannot see. **This step, not the grep, is what "passes" sanitization.**
+2. Re-run the grep patterns + `security_scan.py` as a secondary check — but read "no matches" as "the obvious text patterns are gone", never as "it's clean" (they still skip binary images)
 3. Test skill functionality still works through the distributed helpers or declared dependencies (no broken references after replacements)
 4. If you can, have a fresh reader — a person, or a subagent with no prior context — read it cold; fresh eyes catch what you've already read past
 
@@ -277,6 +320,7 @@ After sanitization:
 
 ## Checklist Before Completion
 
+- [ ] Destination tier verified (personal private vs team-shared private vs public); personal→team-shared moves strip non-team clients, personal finances/equity/IDs, colleague HR/compensation notes, and personal absolute paths while retaining only allowlisted team-owned entities
 - [ ] No product/project codenames remain
 - [ ] No private person names in examples without explicit publication approval
 - [ ] No business-specific entity names
@@ -290,5 +334,7 @@ After sanitization:
   `feat/<topic>-<internal-tool>`) to a generic public slug. Apply the same sanitization checks
   to commit messages and PR copy as to file diffs.
 - [ ] Examples are synthetic, verifiably public or explicitly approved for publication, and understandable to the intended reader
+- [ ] Every bundled image/screenshot (`.png`, `.jpg`, `.webp`, etc.) has been visually inspected for live AppIDs, merchant/service-provider IDs, order/refund IDs, and unrelated business apps
+- [ ] No verbatim personal published article titles or distinctive personal anecdotes that can be reverse-searched back to the author (without explicit approval for this audience)
 - [ ] Skill still functions correctly after changes
 - [ ] Someone unfamiliar with original project can understand it

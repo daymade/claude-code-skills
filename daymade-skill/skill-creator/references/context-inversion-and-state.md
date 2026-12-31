@@ -41,6 +41,27 @@ extract customer-specific facts into an injected context contract, and keep
 authorized recurring user/project settings in their existing local owner when
 persistence is useful. Support a complete run with supplied inputs alone.
 
+**Private-to-shared split lossless gate.** When migrating a personal Skill to a
+shared team or public repo and moving sensitive finalized samples, war stories, or
+visual assets into an unbundled private archive directory, archiving bytes alone
+is a lossy migration for the original author. Treat a split migration as lossless
+only when the shared Skill also ships an optional local context loader (for
+example `<skill-dir>/scripts/context_store.py` with an `import-pack` subcommand
+that resolves relative paths from an unbundled declarative `context-pack.json`
+manifest) that:
+
+- degrades cleanly on machines with no local profile configured
+  (`status="default_only"`, `ready=true`, exit `0`), and
+- live-verifies every configured local path when a profile or imported pack is
+  present, returning `ready=false` and exit `3` on missing sources under the same
+  `missing_local_sources` liveness rule as `resolve`, `show`, and `list`.
+
+Keep absolute pack roots and personal machine paths in per-machine local state or
+supply them to `import-pack` at import time, and keep paths inside
+`context-pack.json` relative to the unbundled pack root, so the shared bundle
+hardcodes no personal path while `import-pack` records live-verified local
+pointers in the local profile.
+
 Keep task receipts with the task. Use them to locate completed work and resume at
 the first unfinished step. Check current capability, account, provider, effective
 authorization and availability through the operation's owner before acting.
@@ -172,6 +193,29 @@ invariants:
   Preserve valid existing defaults and original records. Treat unverified
   provenance, scope or expiry conservatively. Keep a required fact unresolved or
   apply the existing strict fallback for an unknown grant.
+- **Distinctive aliases only:** Never register broad everyday words (such as
+  `"personal"`, `"work"`, or `"notes"`) as profile aliases. Once a second
+  workspace-bound profile exists, ordinary task wording containing that word
+  collides across index lookup and causes false `ambiguous` (exit `3`) ties.
+- **Slug-scoped `--unset-default`:** Verify `index.default_profile == slug` before
+  restoring `prior_default_profile` on an unset. Unsetting a non-default slug or
+  retrying the same unset twice must stay idempotent and never revoke another
+  profile's default.
+- **Symlink rejection before existence checks on every read command:** Check for
+  a symlinked `<state-dir>` or profiles directory before checking slug existence
+  on every read command, including `show` (not only `resolve` and `list`), so a
+  symlinked state or profiles directory exits `2` before any exit `3` for a
+  missing slug.
+- **Explicit write surface, cross-platform locks, and top-level `--state-dir`:**
+  Document every path the helper creates under `<state-dir>` (`index.json`,
+  `profiles/<slug>.json`, persistent `locks/store.lock`, `0o700` directories, and
+  transient `.tmp` files), distinguishing persistent lock files from transient
+  same-directory temporaries replaced atomically. Guard POSIX-only `os.fchmod`
+  with `hasattr` when shipping Windows lock fallbacks, and accept `--state-dir`
+  as a top-level flag before subcommands with precedence `--state-dir` > env
+  override > `XDG_CONFIG_HOME` > `~/.config` (appending `<skill-name>` under the
+  config-home bases) so managed hosts with a custom `XDG_CONFIG_HOME` stay
+  deterministic.
 
 ### Legacy profile lookup
 
