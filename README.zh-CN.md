@@ -199,6 +199,9 @@ codex plugin marketplace add daymade/claude-code-skills
 codex plugin add daymade-codex@daymade-skills
 ```
 
+在 Codex CLI 中，通过 `/skills` 或输入 `$` 查找已启用的技能。在 Claude Code
+中，使用下列带命名空间的命令。
+
 ```text
 /daymade-codex:codex-image-gallery
 /daymade-codex:local-codex
@@ -3664,10 +3667,11 @@ build or buy — evaluate the options
 
 ### **gpt-lower-iq-check** - 诊断 GPT 表现下降
 
-遇到 GPT 降智、疑似换模或长会话表现变差时，使用
-`/daymade-codex:gpt-lower-iq-check`。用预先确定的评分规则分别对照模型请求与
-继承上下文，使用现有且已授权的客户端和账号。
-[查看诊断流程](daymade-codex/gpt-lower-iq-check/SKILL.md)。
+遇到 GPT 降智、疑似换模或长会话表现变差时，用现有且已授权的客户端和账号
+分别对照模型请求与继承上下文。在 Claude Code 中运行
+`/daymade-codex:gpt-lower-iq-check`。在 Codex CLI 中，通过 `/skills` 或输入
+`$` 选择 `gpt-lower-iq-check`。如果客户端没有显示该技能，可
+[直接按诊断流程操作](daymade-codex/gpt-lower-iq-check/SKILL.md)。
 
 ---
 

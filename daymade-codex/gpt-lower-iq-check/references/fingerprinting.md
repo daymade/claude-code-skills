@@ -7,7 +7,7 @@ supports statistical resemblance, even when the closest label is an older GPT.
 1. Select an established public probe and reference library before sampling.
    Record the probe and scorer versions, reference snapshot, test conditions
    and library gaps, including absent models or unmatched collection settings.
-2. Run each published prompt verbatim in its own new session for each arm.
+2. Run each published prompt verbatim in its own verified isolated session per arm.
    Match the account, client/version, reasoning effort and tier. Disable tools
    and web access. Inspect original responses and exposed tool events. For
    numeric probes, use the method's own parser and validity criteria. Record the
