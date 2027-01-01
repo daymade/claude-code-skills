@@ -211,6 +211,7 @@ codex plugin add daymade-codex@daymade-skills
 /daymade-codex:design-style-picker
 /daymade-codex:interaction-design-board
 /daymade-codex:codex-1m-context-window-setup
+/daymade-codex:gpt-lower-iq-check
 ```
 
 These skills are bundle-only under `daymade-codex`.
@@ -3684,6 +3685,14 @@ build or buy — evaluate the options
 
 For local context inspection, threshold-only changes or full expansion, follow
 the [Codex context workflow](daymade-codex/codex-1m-context-window-setup/SKILL.md#route-the-request).
+
+### **gpt-lower-iq-check** - Diagnose GPT Quality Regressions
+
+Use `/daymade-codex:gpt-lower-iq-check` when GPT or Codex seems worse, a model
+fallback is suspected, or a long conversation underperforms a fresh session.
+Compare model requests separately from inherited context and score both with
+frozen task criteria. Use an existing authorized client and account.
+[Read the diagnostic workflow](daymade-codex/gpt-lower-iq-check/SKILL.md).
 
 ---
 

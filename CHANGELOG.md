@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **gpt-lower-iq-check** (`daymade-codex` v2.4.39 → v2.5.0). Add controlled comparisons for suspected GPT quality regressions. Compare model requests in fresh sessions and test inherited conversation context separately with a frozen rubric.
+
 - **frontend-visual-qa** (`frontend-visual-qa` v1.24.9 → v1.24.10). Add background-tab verification guidance under §8 of `references/browser-driving-and-observation-traps.md`: catch headless tab-switch false greens on Chromium Intensive Wake Up Throttling via an isolated `globalThis.setTimeout` delay-clamping harness (covering Manifest V3 service-worker port reconnect/replay and rotation), and handle Blink's paused `BeginMainFrame` deferring native `scroll` events and stretching poll wakes in hidden tabs.
 
 - **github-review-pr** (`github-review-pr` v1.4.17 → v1.4.18). Add two misleading-local-pass review probes to `references/behavioral-impact-review.md`: checking whether persistence, caching, or batch-metadata writers bypass a tightened identity/authorization resolver to read raw fallback fields directly, and checking ID-first lookup switches for duplicate display-name ambiguity (`.find()` first-match) and async ID-arrival polling races.

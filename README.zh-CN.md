@@ -205,6 +205,7 @@ codex plugin add daymade-codex@daymade-skills
 /daymade-codex:design-style-picker
 /daymade-codex:interaction-design-board
 /daymade-codex:codex-1m-context-window-setup
+/daymade-codex:gpt-lower-iq-check
 ```
 
 这些技能仅作为 `daymade-codex` 套件成员发布。
@@ -3660,6 +3661,13 @@ build or buy — evaluate the options
 
 查询本机上下文、只调整压缩阈值或执行完整扩容时，进入
 [Codex 上下文操作流程](daymade-codex/codex-1m-context-window-setup/SKILL.md#route-the-request)。
+
+### **gpt-lower-iq-check** - 诊断 GPT 表现下降
+
+遇到 GPT 降智、疑似换模或长会话表现变差时，使用
+`/daymade-codex:gpt-lower-iq-check`。用预先确定的评分规则分别对照模型请求与
+继承上下文，使用现有且已授权的客户端和账号。
+[查看诊断流程](daymade-codex/gpt-lower-iq-check/SKILL.md)。
 
 ---
 
