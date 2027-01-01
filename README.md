@@ -205,12 +205,16 @@ codex plugin marketplace add daymade/claude-code-skills
 codex plugin add daymade-codex@daymade-skills
 ```
 
+In Codex CLI, open `/skills` or type `$` to find an enabled skill. In Claude Code,
+use the namespaced commands below.
+
 ```text
 /daymade-codex:codex-image-gallery
 /daymade-codex:local-codex
 /daymade-codex:design-style-picker
 /daymade-codex:interaction-design-board
 /daymade-codex:codex-1m-context-window-setup
+/daymade-codex:gpt-lower-iq-check
 ```
 
 These skills are bundle-only under `daymade-codex`.
@@ -3684,6 +3688,15 @@ build or buy — evaluate the options
 
 For local context inspection, threshold-only changes or full expansion, follow
 the [Codex context workflow](daymade-codex/codex-1m-context-window-setup/SKILL.md#route-the-request).
+
+### **gpt-lower-iq-check** - Diagnose GPT Quality Regressions
+
+Compare model requests and inherited context when GPT seems worse, a fallback is
+suspected, or a long conversation underperforms a fresh session. Use an existing
+authorized client and account. In Claude Code, run
+`/daymade-codex:gpt-lower-iq-check`. In Codex CLI, select `gpt-lower-iq-check`
+via `/skills` or the `$` picker. If the skill is unavailable in your client,
+[follow the diagnostic workflow directly](daymade-codex/gpt-lower-iq-check/SKILL.md).
 
 ---
 
